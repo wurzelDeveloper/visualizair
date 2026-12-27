@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>server raster frames</title>
+<style>
+  html, body { margin: 0; background: #0d1117; color: #c9d1d9; font: 12px monospace; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+  #label { position: absolute; left: 0; bottom: 0; right: 0; padding: 4px 6px; background: rgba(13,17,23,.8); }
+</style>
+<canvas id="c"></canvas>
+<div id="label">loading</div>
+<script>
+// Shows frames rasterised by the server. URL parameters:
+//   scenarios=S1,S2,S3,S4   fmt=png_p1|jpeg_q85|raw_idx|...   par=<frames requested in parallel>   dur=<s> durS1=<s>   autorun=1
+// A frame counts when its image has been decoded, drawn into the 2D canvas, one pixel has been read back
+// (forces the canvas to finish, like gl.finish() + readPixels in the WebGL harness) and the next animation frame has started.
+const Q = new URLSearchParams(location.search);
+const P = {
+  scenarios: (Q.get('scenarios') || 'S1,S2,S3,S4').split(','),
+  fmt: Q.get('fmt') || 'png_p1',
+  par: Math.max(1, +(Q.get('par') || 1)),
+  dur: +(Q.get('dur') || 10), durS1: +(Q.get('durS1') || 5),
+  autorun: Q.get('autorun') === '1'
+};
+const R = {params: P, env: {}, scenarios: {}, errors: []};
+window.__benchResults = R; window.__benchDone = false;
+const cv = document.getElementById('c');
+cv.width = innerWidth; cv.height = innerHeight;
+const ctx = cv.getContext('2d', {alpha: false});
+const raf = () => new Promise(r => requestAnimationFrame(r));
+const pct = (a, p) => { const s = Float64Array.from(a).sort(); const i = (s.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); };
+const r2 = x => Math.round(x * 100) / 100;
+let palette = null, imgData = null;
+
+function glRenderer() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return 'no webgl2';
+  const e = gl.getExtension('WEBGL_debug_renderer_info');
+  return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+}
+
+async function getFrame(scn, u) {
+  const t0 = performance.now();
+  const resp = await fetch(`/frame?scn=${scn}&u=${u.toFixed(5)}&fmt=${P.fmt}`);
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const meta = {raster: +resp.headers.get('X-Raster-Ms'), encode: +resp.headers.get('X-Encode-Ms')};
+  let pic;
+  if (P.fmt === 'raw_idx') {
+    const idx = new Uint8Array(await resp.arrayBuffer());
+    meta.bytes = idx.length;
+    const out = new Uint32Array(idx.length);
+    for (let i = 0; i < idx.length; i++) out[i] = palette[idx[i]];
+    pic = {raw: out};
+  } else {
+    const blob = await resp.blob();
+    meta.bytes = blob.size;
+    pic = {bmp: await createImageBitmap(blob)};
+  }
+  meta.fetch_decode = performance.now() - t0;
+  return {pic, meta};
+}
+function draw(pic) {
+  if (pic.raw) {
+    if (!imgData) imgData = ctx.createImageData(cv.width, cv.height);
+    new Uint32Array(imgData.data.buffer).set(pic.raw);
+    ctx.putImageData(imgData, 0, 0);
+  } else {
+    ctx.drawImage(pic.bmp, 0, 0);
+    pic.bmp.close();
+  }
+  ctx.getImageData(cv.width >> 1, cv.height >> 1, 1, 1);
+}
+
+async function runScenario(scn) {
+  const dur = (scn === 'S1' ? P.durS1 : P.dur) * 1000;
+  const intervals = [], raster = [], encode = [], bytes = [], fd = [];
+  const pending = [];
+  // u follows wall-clock time, as in the WebGL harness: a slow server shows fewer, further-apart frames
+  const t0 = performance.now();
+  const ask = () => pending.push(getFrame(scn, Math.min(1, (performance.now() - t0) / dur)));
+  for (let i = 0; i < P.par; i++) ask();
+  let last = null;
+  for (;;) {
+    const f = await pending.shift();
+    ask();
+    draw(f.pic);
+    await raf();
+    const now = performance.now();
+    if (last !== null) { intervals.push(now - last); raster.push(f.meta.raster); encode.push(f.meta.encode); bytes.push(f.meta.bytes); fd.push(f.meta.fetch_decode); }
+    last = now;
+    if (now - t0 >= dur && intervals.length >= 2) break;
+  }
+  await Promise.allSettled(pending);
+  const med = pct(intervals, 0.5), p95 = pct(intervals, 0.95);
+  const out = {frames: intervals.length, seconds: r2((last - t0) / 1000), fps_median: r2(1000 / med), fps_p5: r2(1000 / p95), fps_mean: r2(intervals.length / ((last - t0) / 1000)),
+    interval_ms: {median: r2(med), p95: r2(p95), max: r2(Math.max(...intervals))},
+    server_raster_ms_median: r2(pct(raster, 0.5)), server_encode_ms_median: r2(pct(encode, 0.5)), request_to_decoded_ms_median: r2(pct(fd, 0.5)), bytes_median: Math.round(pct(bytes, 0.5))};
+  // leave the mid-scenario frame on screen for the screenshot and count what is drawn
+  const f = await getFrame(scn, 0.5); draw(f.pic); await raf();
+  const px = ctx.getImageData(0, 0, cv.width, cv.height).data;
+  let n = 0;
+  for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - 13) + Math.abs(px[i + 1] - 17) + Math.abs(px[i + 2] - 23) > 6) n++;
+  out.coverage = r2(100 * n / (cv.width * cv.height)) / 100;
+  return out;
+}
+
+async function main() {
+  try {
+    const info = await (await fetch('/info')).json();
+    R.info = {data: info.data, vertices: info.vertices, flights: info.flights, segments: info.segments, best_threads: info.best_threads, server_rss_mb: info.rss_mb};
+    palette = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) palette[i] = 0xff000000 | (info.palette[3 * i + 2] << 16) | (info.palette[3 * i + 1] << 8) | info.palette[3 * i];
+    R.env = {renderer: glRenderer(), userAgent: navigator.userAgent, window: [innerWidth, innerHeight], canvasPx: [cv.width, cv.height], devicePixelRatio: devicePixelRatio,
+      canvas: '2D canvas (drawImage of the decoded image); WebGL is not used for drawing, the renderer string is what a WebGL2 context reports in this browser'};
+    R.env.software = /llvmpipe|swiftshader|softpipe|software|lavapipe/i.test(R.env.renderer);
+    const ts = []; const t0 = performance.now();
+    while (performance.now() - t0 < 500) ts.push(await raf());
+    const d = []; for (let i = 1; i < ts.length; i++) d.push(ts[i] - ts[i - 1]);
+    R.env.rafBaselineHz = r2(1000 / pct(d, 0.5));
+    if (!P.autorun) { document.getElementById('label').textContent = 'ready (add autorun=1)'; return; }
+    for (const scn of P.scenarios) {
+      document.getElementById('label').textContent = `${info.data} | ${(info.vertices / 1e6).toFixed(2)}M vertices | server raster | ${scn} | ${P.fmt} | par ${P.par} | ${R.env.renderer} | ${cv.width}x${cv.height} dpr ${devicePixelRatio}`;
+      try {
+        R.scenarios[scn] = await runScenario(scn);
+        if (typeof window.__benchShot === 'function') await window.__benchShot(`${scn}__${P.fmt}__par${P.par}`);
+      } catch (e) { R.errors.push(String(e)); R.scenarios[scn] = {error: String(e)}; }
+    }
+  } catch (e) { R.errors.push(String(e && e.stack || e)); R.fatal = String(e); }
+  window.__benchDone = true;
+}
+main();
+</script>

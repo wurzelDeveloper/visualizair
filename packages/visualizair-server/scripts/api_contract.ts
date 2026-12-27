@@ -1,0 +1,24 @@
+/**
+ * Fails to compile if an answer of the server differs from what the page expects. Run by `scripts/api_types.py`.
+ */
+import type { components } from '../../../web/sdk/src/api.gen.ts';
+import type * as page from '../../../web/sdk/src/types.ts';
+
+type Server = components['schemas'];
+
+type Fits<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+/** Also the same names: a missing optional field would fit otherwise. */
+type Same<A, B> = Fits<A, B> extends true ? Fits<keyof A, keyof B> : false;
+
+const same = <_ extends true>(): void => undefined;
+
+same<Same<Server['SourceInfo'], page.SourceInfo>>();
+same<Same<Server['DatasetSummary'], page.DatasetSummary>>();
+same<Same<Server['ChunkInfo'], page.ChunkInfo>>();
+same<Same<Server['DatasetDetail'], page.DatasetDetail>>();
+same<Same<Server['ResolvedScale'], page.ResolvedScale>>();
+same<Same<Server['TrackRule'], page.TrackRule>>();
+same<Same<Server['TrackStyle'], page.ResolvedStyle['tracks']>>();
+same<Same<Server['ResolvedStyle'], page.ResolvedStyle>>();
+same<Same<Server['StyleProblem'], page.StyleProblem>>();
+same<Same<Server['StyleAnswer'], page.StyleAnswer>>();

@@ -1,0 +1,472 @@
+{
+  "about": "Rules and colours that Python and the browser must agree on. The style is style_default.json, dark, with the changes of the case. Expected per flight: colour (null: changes along the track; 'altitude 255': that colour of the scale) and opacity (0: hidden). The opacity of all tracks is 0.15 unless the case names another one.",
+  "auto_opacity": [
+    [0, 0.8],
+    [1, 0.8],
+    [30, 0.8],
+    [148, 0.5283],
+    [1000, 0.3215],
+    [5000, 0.2116],
+    [19895, 0.15],
+    [157684, 0.15]
+  ],
+  "cases": [
+    {
+      "name": "no rules: colour from the ramp, opacity of all tracks",
+      "tracks": {},
+      "flights": [{ "callsign": "DLH1" }, { "callsign": null }],
+      "expected": [
+        [null, 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "a plain colour",
+      "tracks": { "color": "#336699", "opacity": 0.5 },
+      "flights": [{ "callsign": "DLH1" }],
+      "expected": [["#336699", 0.5]]
+    },
+    {
+      "name": "text must be equal, with upper and lower case",
+      "tracks": { "rules": [{ "when": { "callsign": "DLH1" }, "color": "#ff0000" }] },
+      "flights": [
+        { "callsign": "DLH1" },
+        { "callsign": "dlh1" },
+        { "callsign": "DLH12" },
+        { "callsign": null }
+      ],
+      "expected": [
+        ["#ff0000", 0.15],
+        [null, 0.15],
+        [null, 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "a star stands for any characters, also none",
+      "tracks": { "rules": [{ "when": { "callsign": "DLH*" }, "color": "#ff0000" }] },
+      "flights": [
+        { "callsign": "DLH" },
+        { "callsign": "DLH4AB" },
+        { "callsign": "ADLH1" },
+        { "callsign": null }
+      ],
+      "expected": [
+        ["#ff0000", 0.15],
+        ["#ff0000", 0.15],
+        [null, 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "several stars: the parts in this order, none used twice",
+      "tracks": { "rules": [{ "when": { "callsign": "A*BA*A" }, "color": "#ff0000" }] },
+      "flights": [
+        { "callsign": "ABA" },
+        { "callsign": "ABAA" },
+        { "callsign": "AXBAXA" },
+        { "callsign": "ABBA" }
+      ],
+      "expected": [
+        [null, 0.15],
+        ["#ff0000", 0.15],
+        ["#ff0000", 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "start and end of a pattern do not overlap",
+      "tracks": { "rules": [{ "when": { "callsign": "AB*BA" }, "color": "#ff0000" }] },
+      "flights": [{ "callsign": "ABA" }, { "callsign": "ABBA" }],
+      "expected": [
+        [null, 0.15],
+        ["#ff0000", 0.15]
+      ]
+    },
+    {
+      "name": "a lone star matches every text, but no missing one",
+      "tracks": { "rules": [{ "when": { "callsign": "*" }, "color": "#ff0000" }] },
+      "flights": [{ "callsign": "X" }, { "callsign": null }],
+      "expected": [
+        ["#ff0000", 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "characters with a meaning in regular expressions are plain",
+      "tracks": { "rules": [{ "when": { "registration": "D-A.C+*" }, "color": "#ff0000" }] },
+      "flights": [
+        { "registration": "D-A.C+1" },
+        { "registration": "D-ABCC1" },
+        { "registration": "D-A.C+\n" }
+      ],
+      "expected": [
+        ["#ff0000", 0.15],
+        [null, 0.15],
+        ["#ff0000", 0.15]
+      ]
+    },
+    {
+      "name": "a list means one of these",
+      "tracks": { "rules": [{ "when": { "typecode": ["A320", "B7*"] }, "color": "#ff0000" }] },
+      "flights": [{ "typecode": "A320" }, { "typecode": "B738" }, { "typecode": "A321" }],
+      "expected": [
+        ["#ff0000", 0.15],
+        ["#ff0000", 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "a range includes both ends and leaves out missing values",
+      "tracks": { "rules": [{ "when": { "altitude_max_m": { "min": 100, "max": 200.5 } }, "opacity": 0.4 }] },
+      "flights": [
+        { "altitude_max_m": 100 },
+        { "altitude_max_m": 200.5 },
+        { "altitude_max_m": 99.9 },
+        { "altitude_max_m": 201 },
+        { "altitude_max_m": null }
+      ],
+      "expected": [
+        [null, 0.4],
+        [null, 0.4],
+        [null, 0.15],
+        [null, 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "a range with one end",
+      "tracks": { "rules": [{ "when": { "duration_s": { "max": 0 } }, "opacity": 1 }] },
+      "flights": [{ "duration_s": -5 }, { "duration_s": 0 }, { "duration_s": 1 }],
+      "expected": [
+        [null, 1],
+        [null, 1],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "a number equals the same number, whole or not",
+      "tracks": { "rules": [{ "when": { "callsigns": 2 }, "color": "#ff0000" }] },
+      "flights": [{ "callsigns": 2 }, { "callsigns": 3 }, { "callsigns": null }],
+      "expected": [
+        ["#ff0000", 0.15],
+        [null, 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "text is no number and a number is no text",
+      "tracks": {
+        "rules": [
+          { "when": { "as_text": 5 }, "color": "#ff0000" },
+          { "when": { "as_text": { "min": 0 } }, "color": "#ff0000" },
+          { "when": { "as_number": "5" }, "color": "#ff0000" }
+        ]
+      },
+      "flights": [{ "as_text": "5", "as_number": 5 }],
+      "expected": [[null, 0.15]]
+    },
+    {
+      "name": "true is not 1",
+      "tracks": {
+        "rules": [
+          { "when": { "military": true }, "color": "#ff0000" },
+          { "when": { "military": false }, "color": "#00ff00" },
+          { "when": { "count": true }, "opacity": 1 },
+          { "when": { "military": 1 }, "opacity": 1 },
+          { "when": { "military": { "min": 0 } }, "opacity": 1 }
+        ]
+      },
+      "flights": [
+        { "military": true, "count": 1 },
+        { "military": false, "count": 0 },
+        { "military": null, "count": 1 }
+      ],
+      "expected": [
+        ["#ff0000", 0.15],
+        ["#00ff00", 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "all conditions of a rule must hold",
+      "tracks": { "rules": [{ "when": { "callsign": "DLH*", "kind": "flight" }, "color": "#ff0000" }] },
+      "flights": [
+        { "callsign": "DLH1", "kind": "flight" },
+        { "callsign": "DLH2", "kind": "ground" },
+        { "callsign": "BAW1", "kind": "flight" }
+      ],
+      "expected": [
+        ["#ff0000", 0.15],
+        [null, 0.15],
+        [null, 0.15]
+      ]
+    },
+    {
+      "name": "no condition: all flights",
+      "tracks": { "rules": [{ "when": {}, "opacity": 0.7 }] },
+      "flights": [{ "callsign": "DLH1" }],
+      "expected": [[null, 0.7]]
+    },
+    {
+      "name": "of several rules, the last one that names a property wins",
+      "tracks": {
+        "rules": [
+          { "when": { "callsign": "DLH*" }, "color": "#ff0000", "opacity": 0.5 },
+          { "when": { "callsign": "DLH1*" }, "color": "#00ff00" },
+          { "when": { "callsign": "DLH2" }, "opacity": 0.9 }
+        ]
+      },
+      "flights": [{ "callsign": "DLH1" }, { "callsign": "DLH2" }, { "callsign": "DLH3" }],
+      "expected": [
+        ["#00ff00", 0.5],
+        ["#ff0000", 0.9],
+        ["#ff0000", 0.5]
+      ]
+    },
+    {
+      "name": "hidden stays hidden",
+      "tracks": {
+        "rules": [
+          { "when": { "kind": "ground" }, "show": false },
+          { "when": { "callsign": "DLH*" }, "color": "#ff0000", "opacity": 1 }
+        ]
+      },
+      "flights": [
+        { "callsign": "DLH1", "kind": "ground" },
+        { "callsign": "DLH1", "kind": "flight" }
+      ],
+      "expected": [
+        ["#ff0000", 0],
+        ["#ff0000", 1]
+      ]
+    },
+    {
+      "name": "opacity 0 hides, and a later rule can undo it",
+      "tracks": {
+        "rules": [
+          { "when": { "callsign": "DLH*" }, "opacity": 0 },
+          { "when": { "callsign": "DLH1" }, "opacity": 0.2 }
+        ]
+      },
+      "flights": [{ "callsign": "DLH1" }, { "callsign": "DLH2" }],
+      "expected": [
+        [null, 0.2],
+        [null, 0]
+      ]
+    },
+    {
+      "name": "a rule about a column that the dataset lacks does nothing",
+      "tracks": {
+        "rules": [
+          { "when": { "classification": "VFR" }, "color": "#ff0000" },
+          { "when": { "callsign": "DLH1", "classification": "*" }, "show": false }
+        ]
+      },
+      "flights": [{ "callsign": "DLH1" }],
+      "expected": [[null, 0.15]]
+    },
+    {
+      "name": "one colour per value, the rest and missing ones in the other colour",
+      "tracks": {
+        "color": {
+          "by": "classification",
+          "values": { "VFR": "#ff8800", "IFR": "#0088ff", "null": "#ff0000" },
+          "other": "#777777"
+        }
+      },
+      "flights": [
+        { "classification": "VFR" },
+        { "classification": "IFR" },
+        { "classification": "vfr" },
+        { "classification": null }
+      ],
+      "expected": [
+        ["#ff8800", 0.15],
+        ["#0088ff", 0.15],
+        ["#777777", 0.15],
+        ["#777777", 0.15]
+      ]
+    },
+    {
+      "name": "empty text is a missing value",
+      "tracks": {
+        "color": { "by": "classification", "values": { "": "#ff0000", "VFR": "#ff8800" }, "other": "#777777" }
+      },
+      "flights": [{ "classification": "VFR" }, { "classification": "" }],
+      "expected": [
+        ["#ff8800", 0.15],
+        ["#777777", 0.15]
+      ]
+    },
+    {
+      "name": "names that JavaScript objects have by nature are ordinary values",
+      "tracks": { "color": { "by": "operator", "values": { "A": "#ff0000" }, "other": "#777777" } },
+      "flights": [{ "operator": "constructor" }, { "operator": "__proto__" }, { "operator": "A" }],
+      "expected": [
+        ["#777777", 0.15],
+        ["#777777", 0.15],
+        ["#ff0000", 0.15]
+      ]
+    },
+    {
+      "name": "values of numbers and of true and false",
+      "tracks": {
+        "color": { "by": "group", "values": { "1": "#ff0000", "2.5": "#00ff00" }, "other": "#777777" }
+      },
+      "flights": [{ "group": 1 }, { "group": 2.5 }, { "group": 3 }, { "group": null }],
+      "expected": [
+        ["#ff0000", 0.15],
+        ["#00ff00", 0.15],
+        ["#777777", 0.15],
+        ["#777777", 0.15]
+      ]
+    },
+    {
+      "name": "true and false have a colour by their name",
+      "tracks": { "color": { "by": "military", "values": { "true": "#ff0000" }, "other": "#777777" } },
+      "flights": [{ "military": true }, { "military": false }],
+      "expected": [
+        ["#ff0000", 0.15],
+        ["#777777", 0.15]
+      ]
+    },
+    {
+      "name": "without named colours, the most frequent values get the palette; equal counts go by name",
+      "tracks": { "color": { "by": "typecode", "other": "#777777" } },
+      "flights": [
+        { "typecode": "Z" },
+        { "typecode": "Z" },
+        { "typecode": "B" },
+        { "typecode": "A" },
+        { "typecode": "C" },
+        { "typecode": "D" },
+        { "typecode": "E" },
+        { "typecode": null }
+      ],
+      "expected": [
+        ["#5b9ff5", 0.15],
+        ["#5b9ff5", 0.15],
+        ["#74dcd0", 0.15],
+        ["#ef8a4c", 0.15],
+        ["#f6de68", 0.15],
+        ["#9560ba", 0.15],
+        ["#777777", 0.15],
+        ["#777777", 0.15]
+      ]
+    },
+    {
+      "name": "a column that the dataset lacks: all flights grey",
+      "tracks": { "color": { "by": "classification", "values": { "VFR": "#ff0000" }, "other": "#777777" } },
+      "flights": [{ "callsign": "DLH1" }],
+      "expected": [["#8b9198", 0.15]]
+    },
+    {
+      "name": "a scale with given ends, in SI units; values outside get the nearest end",
+      "tracks": { "color": { "by": "altitude_max_m", "scale": "altitude" } },
+      "scales": { "altitude": { "domain": [0, 1000] } },
+      "flights": [
+        { "altitude_max_m": 0 },
+        { "altitude_max_m": 500 },
+        { "altitude_max_m": 1000 },
+        { "altitude_max_m": 9000 },
+        { "altitude_max_m": -10 },
+        { "altitude_max_m": null }
+      ],
+      "expected": [
+        ["altitude 0", 0.15],
+        ["altitude 128", 0.15],
+        ["altitude 255", 0.15],
+        ["altitude 255", 0.15],
+        ["altitude 0", 0.15],
+        ["#767c83", 0.15]
+      ]
+    },
+    {
+      "name": "kilometres are converted for a scale with a unit",
+      "tracks": { "color": { "by": "distance_km", "scale": "far" } },
+      "scales": {
+        "far": {
+          "type": "linear",
+          "domain": [0, 185200],
+          "unit": "NM",
+          "factor": 0.0005399568034557236
+        }
+      },
+      "flights": [{ "distance_km": 0 }, { "distance_km": 92.6 }, { "distance_km": 185.2 }],
+      "expected": [
+        ["number 0", 0.15],
+        ["number 128", 0.15],
+        ["number 255", 0.15]
+      ]
+    },
+    {
+      "name": "a log scale; 0 has no logarithm and gets the lowest colour",
+      "tracks": { "color": { "by": "duration_s", "scale": "far" } },
+      "scales": { "far": { "type": "log", "domain": [1, 100], "unit": "", "factor": 1 } },
+      "flights": [{ "duration_s": 1 }, { "duration_s": 10 }, { "duration_s": 100 }, { "duration_s": 0 }],
+      "expected": [
+        ["number 0", 0.15],
+        ["number 128", 0.15],
+        ["number 255", 0.15],
+        ["number 0", 0.15]
+      ]
+    },
+    {
+      "name": "the range of the data, rounded: 0 to 100",
+      "tracks": { "color": { "by": "points", "scale": "number" } },
+      "flights": [{ "points": 4 }, { "points": 50 }, { "points": 99.7 }, { "points": 100.4 }],
+      "expected": [
+        ["number 10", 0.15],
+        ["number 128", 0.15],
+        ["number 254", 0.15],
+        ["number 255", 0.15]
+      ]
+    },
+    {
+      "name": "all values equal",
+      "tracks": { "color": { "by": "points", "scale": "number" } },
+      "flights": [{ "points": 7 }, { "points": 7 }],
+      "expected": [
+        ["number 0", 0.15],
+        ["number 0", 0.15]
+      ]
+    },
+    {
+      "name": "a rule over a colour from data",
+      "tracks": {
+        "color": { "by": "altitude_max_m", "scale": "altitude" },
+        "rules": [{ "when": { "callsign": "DLH*" }, "color": "#ff0000", "opacity": 0.5 }]
+      },
+      "scales": { "altitude": { "domain": [0, 1000] } },
+      "flights": [
+        { "callsign": "DLH1", "altitude_max_m": 1000 },
+        { "callsign": "BAW1", "altitude_max_m": 1000 }
+      ],
+      "expected": [
+        ["#ff0000", 0.5],
+        ["altitude 255", 0.15]
+      ]
+    },
+    {
+      "name": "automatic opacity counts the flights that are not hidden, and rules replace it",
+      "tracks": {
+        "opacity": "auto",
+        "rules": [
+          { "when": { "kind": "ground" }, "show": false },
+          { "when": { "callsign": "DLH2" }, "opacity": 0.05 }
+        ]
+      },
+      "flights": [
+        { "callsign": "DLH1", "kind": "flight" },
+        { "callsign": "DLH2", "kind": "flight" },
+        { "callsign": "DLH3", "kind": "ground" }
+      ],
+      "expected": [
+        [null, 0.8],
+        [null, 0.05],
+        [null, 0]
+      ]
+    }
+  ]
+}

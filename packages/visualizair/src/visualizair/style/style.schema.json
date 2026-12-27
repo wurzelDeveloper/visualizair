@@ -1,0 +1,1127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Basemap": {
+      "additionalProperties": false,
+      "properties": {
+        "land": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Land"
+        },
+        "water": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Water"
+        },
+        "urban": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Urban"
+        },
+        "rivers": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Rivers"
+        },
+        "roads": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Roads"
+        },
+        "borders": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Borders"
+        },
+        "regions": {
+          "description": "Borders inside countries",
+          "type": "string",
+          "title": "Regions"
+        },
+        "labels": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Labels"
+        },
+        "label_halo": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Label Halo"
+        },
+        "label_size": {
+          "maximum": 40,
+          "minimum": 6,
+          "type": "number",
+          "description": "Pixels",
+          "title": "Label Size"
+        }
+      },
+      "title": "Basemap",
+      "type": "object"
+    },
+    "ColorBy": {
+      "additionalProperties": false,
+      "description": "A colour that depends on the data.",
+      "properties": {
+        "by": {
+          "description": "altitude, speed, vertical_rate, time, or a column of the flight table",
+          "title": "By",
+          "type": "string",
+          "anyOf": [
+            {
+              "enum": [
+                "altitude",
+                "speed",
+                "vertical_rate",
+                "time",
+                "flight_id",
+                "track_key",
+                "icao24",
+                "callsign",
+                "callsigns",
+                "registration",
+                "typecode",
+                "start",
+                "end",
+                "duration_s",
+                "n_points_raw",
+                "n_points_5s",
+                "n_points_30s",
+                "west",
+                "south",
+                "east",
+                "north",
+                "altitude_min_m",
+                "altitude_max_m",
+                "distance_km",
+                "kind",
+                "start_reason",
+                "end_reason",
+                "origin",
+                "destination",
+                "source_flight",
+                "split_by"
+              ]
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "scale": {
+          "type": "string",
+          "description": "Name of a section in [scales]; for numbers",
+          "title": "Scale"
+        },
+        "values": {
+          "additionalProperties": {
+            "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+            "type": "string"
+          },
+          "maxProperties": 1000,
+          "type": "object",
+          "description": "One colour per value of the column",
+          "title": "Values"
+        },
+        "other": {
+          "description": "For all other values, and flights without one",
+          "type": "string",
+          "title": "Other"
+        }
+      },
+      "required": [
+        "by"
+      ],
+      "title": "ColorBy",
+      "type": "object"
+    },
+    "Dimmed": {
+      "additionalProperties": false,
+      "description": "All other flights while something is selected.",
+      "properties": {
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number",
+          "description": "Multiplied with the opacity of the track",
+          "title": "Opacity"
+        }
+      },
+      "title": "Dimmed",
+      "type": "object"
+    },
+    "Marker": {
+      "additionalProperties": false,
+      "description": "The arrow for each aircraft during playback. It has the colour of the track.",
+      "properties": {
+        "size": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number",
+          "title": "Size"
+        },
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number",
+          "title": "Opacity"
+        },
+        "outline": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Outline"
+        }
+      },
+      "title": "Marker",
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Background"
+        },
+        "panel": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Panel"
+        },
+        "text": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Text"
+        },
+        "text_muted": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Text Muted"
+        },
+        "border": {
+          "description": "Thin lines",
+          "type": "string",
+          "title": "Border"
+        },
+        "control": {
+          "description": "Edges of buttons and inputs",
+          "type": "string",
+          "title": "Control"
+        },
+        "hover": {
+          "description": "Row under the pointer",
+          "type": "string",
+          "title": "Hover"
+        },
+        "selected": {
+          "description": "Selected row",
+          "type": "string",
+          "title": "Selected"
+        },
+        "accent": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Accent"
+        },
+        "accent_text": {
+          "description": "Text on the accent colour",
+          "type": "string",
+          "title": "Accent Text"
+        },
+        "warning": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Warning"
+        },
+        "error": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Error"
+        },
+        "font": {
+          "type": "string",
+          "title": "Font"
+        },
+        "font_size": {
+          "maximum": 32,
+          "minimum": 8,
+          "type": "number",
+          "description": "Pixels",
+          "title": "Font Size"
+        }
+      },
+      "title": "Page",
+      "type": "object"
+    },
+    "RangeCondition": {
+      "additionalProperties": false,
+      "description": "Numbers from ``min`` to ``max``, both included.",
+      "properties": {
+        "min": {
+          "type": "number",
+          "title": "Min"
+        },
+        "max": {
+          "type": "number",
+          "title": "Max"
+        }
+      },
+      "title": "RangeCondition",
+      "type": "object"
+    },
+    "Scale": {
+      "additionalProperties": false,
+      "description": "Turns numbers into colours.",
+      "properties": {
+        "colors": {
+          "oneOf": [
+            {
+              "enum": [
+                "viridis",
+                "magma",
+                "inferno",
+                "plasma"
+              ],
+              "type": "string"
+            },
+            {
+              "items": {
+                "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "minItems": 2,
+              "type": "array"
+            }
+          ],
+          "description": "A list of colours for low to high, evenly spaced, or a named scale",
+          "title": "Colors"
+        },
+        "trim": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+          "description": "Use only a part of the colours, such as [0.2, 1.0]",
+          "title": "Trim"
+        },
+        "reverse": {
+          "type": "boolean",
+          "title": "Reverse"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "const": "data"
+            },
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          ],
+          "description": "[low, high] in the unit of the scale, or \"data\" for the range of the data",
+          "title": "Domain"
+        },
+        "unit": {
+          "enum": [
+            "",
+            "NM",
+            "UTC",
+            "ft",
+            "ft/min",
+            "h",
+            "km",
+            "km/h",
+            "kt",
+            "m",
+            "m/s",
+            "min",
+            "s"
+          ],
+          "type": "string",
+          "description": "Unit of the domain and of the legend",
+          "title": "Unit"
+        },
+        "type": {
+          "enum": [
+            "linear",
+            "log"
+          ],
+          "type": "string",
+          "title": "Type"
+        },
+        "missing": {
+          "description": "For points or flights without a value",
+          "type": "string",
+          "title": "Missing"
+        }
+      },
+      "title": "Scale",
+      "type": "object"
+    },
+    "Sections": {
+      "additionalProperties": false,
+      "properties": {
+        "palette": {
+          "maxProperties": 200,
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]*$": {
+              "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 50
+          },
+          "type": "object",
+          "description": "Names for colours, to be used everywhere below",
+          "title": "Palette"
+        },
+        "page": {
+          "$ref": "#/$defs/Page",
+          "description": "Buttons, panels and charts"
+        },
+        "scales": {
+          "maxProperties": 50,
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]*$": {
+              "$ref": "#/$defs/Scale"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 50
+          },
+          "type": "object",
+          "description": "Scales for numbers, shared by map, legend and charts",
+          "title": "Scales"
+        },
+        "tracks": {
+          "$ref": "#/$defs/Tracks"
+        },
+        "basemap": {
+          "$ref": "#/$defs/Basemap",
+          "description": "Background map"
+        }
+      },
+      "title": "Sections",
+      "type": "object"
+    },
+    "Selected": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Color"
+        },
+        "width": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number",
+          "title": "Width"
+        },
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number",
+          "title": "Opacity"
+        },
+        "casing": {
+          "description": "A line below, so that the selection stands out",
+          "type": "string",
+          "title": "Casing"
+        },
+        "casing_width": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number",
+          "description": "Width of the line below, more than width",
+          "title": "Casing Width"
+        }
+      },
+      "title": "Selected",
+      "type": "object"
+    },
+    "TrackRule": {
+      "additionalProperties": false,
+      "description": "Changes the look of the flights for which all conditions in ``when`` hold.",
+      "properties": {
+        "when": {
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              {
+                "items": {},
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "$ref": "#/$defs/RangeCondition"
+              }
+            ]
+          },
+          "description": "Column = value, list of values, { min = 0, max = 10 }, or a text with \"*\" for any characters",
+          "title": "When",
+          "type": "object",
+          "properties": {
+            "flight_id": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "track_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "icao24": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "callsign": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "callsigns": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "registration": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "typecode": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "start": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "duration_s": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "n_points_raw": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "n_points_5s": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "n_points_30s": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "west": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "south": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "east": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "north": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "altitude_min_m": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "altitude_max_m": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "distance_km": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/RangeCondition"
+                }
+              ]
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "flight",
+                        "ground",
+                        "vehicle"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "\\*"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "flight",
+                          "ground",
+                          "vehicle"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "\\*"
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "start_reason": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "ground",
+                        "air",
+                        "area_edge",
+                        "altitude_limit",
+                        "time_edge"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "\\*"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ground",
+                          "air",
+                          "area_edge",
+                          "altitude_limit",
+                          "time_edge"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "\\*"
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "end_reason": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "ground",
+                        "air",
+                        "area_edge",
+                        "altitude_limit",
+                        "time_edge"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "\\*"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ground",
+                          "air",
+                          "area_edge",
+                          "altitude_limit",
+                          "time_edge"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "\\*"
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "origin": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "destination": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "source_flight": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
+            "split_by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                }
+              ]
+            }
+          }
+        },
+        "color": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Color"
+        },
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number",
+          "title": "Opacity"
+        },
+        "show": {
+          "const": false,
+          "title": "Show"
+        }
+      },
+      "required": [
+        "when"
+      ],
+      "title": "TrackRule",
+      "type": "object"
+    },
+    "Tracks": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "oneOf": [
+            {
+              "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ColorBy"
+            }
+          ],
+          "description": "One colour, or a colour that depends on the data",
+          "title": "Color"
+        },
+        "width": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number",
+          "description": "Pixels; the same for all tracks",
+          "title": "Width"
+        },
+        "opacity": {
+          "oneOf": [
+            {
+              "const": "auto",
+              "type": "string"
+            },
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          ],
+          "description": "0 to 1, or \"auto\": the fewer flights the map shows, the stronger each one, from 0.15 to 0.8",
+          "title": "Opacity"
+        },
+        "dimmed": {
+          "$ref": "#/$defs/Dimmed"
+        },
+        "selected": {
+          "$ref": "#/$defs/Selected"
+        },
+        "marker": {
+          "$ref": "#/$defs/Marker"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/TrackRule"
+          },
+          "maxItems": 200,
+          "type": "array",
+          "title": "Rules"
+        }
+      },
+      "title": "Tracks",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "visualizAIR style",
+  "properties": {
+    "palette": {
+      "maxProperties": 200,
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_-]*$": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 50
+      },
+      "type": "object",
+      "description": "Names for colours, to be used everywhere below",
+      "title": "Palette"
+    },
+    "page": {
+      "$ref": "#/$defs/Page",
+      "description": "Buttons, panels and charts"
+    },
+    "scales": {
+      "maxProperties": 50,
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_-]*$": {
+          "$ref": "#/$defs/Scale"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 50
+      },
+      "type": "object",
+      "description": "Scales for numbers, shared by map, legend and charts",
+      "title": "Scales"
+    },
+    "tracks": {
+      "$ref": "#/$defs/Tracks"
+    },
+    "basemap": {
+      "$ref": "#/$defs/Basemap",
+      "description": "Background map"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer",
+      "title": "Version"
+    },
+    "dark": {
+      "$ref": "#/$defs/Sections",
+      "description": "Only in dark mode"
+    },
+    "light": {
+      "$ref": "#/$defs/Sections",
+      "description": "Only in light mode"
+    }
+  },
+  "title": "StyleFile",
+  "type": "object"
+}

@@ -1,0 +1,151 @@
+# The built-in style of visualizAIR.
+# Do not edit it. Write what you want to change into your own style.toml; everything else stays as it is here.
+#
+# A colour is "#rrggbb", a name from [palette], or a colour name of CSS. Opacity is always a separate number, 0 to 1.
+# A section holds for dark and light mode. With "dark." or "light." before its name it holds for that mode only.
+version = 1
+
+# ---------------------------------------------------------------- named colours
+# The first five and grey are the colours for values. They stay apart with red-green colour blindness.
+# Green does not occur in the altitude scale, so it is the colour for what shall stand out from it.
+
+[dark.palette]
+blue    = "#5b9ff5"
+orange  = "#ef8a4c"
+green   = "#74dcd0"
+yellow  = "#f6de68"
+purple  = "#9560ba"
+grey    = "#8b9198"
+unknown = "#767c83"
+ink     = "#e3e8ed"
+paper   = "#0f1318"
+
+[light.palette]
+blue    = "#2961ce"
+orange  = "#a04300"
+green   = "#0b9a8c"
+yellow  = "#988011"
+purple  = "#67298c"
+grey    = "#5d6269"
+unknown = "#868c92"
+ink     = "#1b2127"
+paper   = "#ffffff"
+
+# ---------------------------------------------------------------- page: buttons, panels, charts
+[page]
+text        = "ink"
+accent      = "blue"
+accent_text = "paper"
+font        = "system-ui, sans-serif"
+font_size   = 13
+
+[dark.page]
+background = "#0b0e12"
+panel      = "#14181d"
+text_muted = "#9aa5b0"
+border     = "#2b323a"
+control    = "#6b7580"
+hover      = "#1e242b"
+selected   = "#1d3149"
+warning    = "#f2b84b"
+error      = "#ff8a80"
+
+[light.page]
+background = "#eceeef"
+panel      = "#ffffff"
+text_muted = "#57616b"
+border     = "#d5dadf"
+control    = "#838d97"
+hover      = "#f0f3f5"
+selected   = "#dce8f8"
+warning    = "#8a5a00"
+error      = "#b3261e"
+
+# ---------------------------------------------------------------- scales: numbers to colours
+# "domain" is [low, high] in the given unit. Values outside get the colour of the nearest end.
+# "data" takes the range of the open dataset: 1st to 99th percentile over all flights, rounded. The filter does not
+# change it. Give two numbers to compare datasets with each other.
+
+[scales.altitude]               # low traffic stands out, cruising traffic stays in the background
+domain  = "data"
+unit    = "ft"
+missing = "unknown"
+
+[scales.speed]                  # over ground
+domain  = [0, 550]
+unit    = "kt"
+missing = "unknown"
+
+[scales.vertical_rate]          # descent, level, climb
+domain  = [-3000, 3000]
+unit    = "ft/min"
+missing = "purple"             # level flight is grey here
+
+[scales.time]
+domain  = "data"
+unit    = "UTC"
+missing = "unknown"
+
+[scales.number]                 # any other column of numbers, taken as it is
+domain  = "data"
+missing = "unknown"
+
+[dark.scales]
+altitude.colors      = ["#ffeda8", "#fbb465", "#e08d99", "#b47ed6", "#7c66c8", "#46729f"]
+speed.colors         = ["#f8f3a0", "#b7d981", "#6db898", "#3a92a8", "#3870b4"]
+vertical_rate.colors = ["#ff9a4d", "#7d8389", "#5fb8ff"]
+time.colors          = ["#3a68b8", "#378fa7", "#72b69a", "#b5db8c", "#f8f3a0"]
+number.colors        = ["#3a68b8", "#378fa7", "#72b69a", "#b5db8c", "#f8f3a0"]
+
+[light.scales]
+altitude.colors      = ["#5a0620", "#8a1412", "#ac343f", "#965088", "#7066be", "#4680de"]
+speed.colors         = ["#3a200c", "#4a4a08", "#3c6a52", "#2673a0", "#1a7ce0"]
+vertical_rate.colors = ["#a63c00", "#7d8389", "#1f5fc4"]
+time.colors          = ["#1a7ce0", "#2673a0", "#3c6a52", "#4a4a08", "#3a200c"]
+number.colors        = ["#1a7ce0", "#2673a0", "#3c6a52", "#4a4a08", "#3a200c"]
+
+# ---------------------------------------------------------------- tracks
+[tracks]
+color   = { by = "altitude" }   # altitude, speed, vertical_rate, time, or a column of the flight table
+width   = 1.5                   # pixels
+opacity = "auto"                # 0.15 for a whole day over a country, more for fewer flights; or a number
+
+[tracks.dimmed]                 # all other flights while something is selected
+opacity = 0.3                   # multiplied with the opacity above
+
+[tracks.selected]
+color        = "ink"
+width        = 3
+opacity      = 1
+casing       = "paper"          # a line below, so that the selection stands out from dense traffic
+casing_width = 3
+
+[tracks.marker]                 # aircraft during playback, in the colour of their track
+size    = 14
+opacity = 1
+outline = "paper"
+
+# ---------------------------------------------------------------- background map
+[basemap]
+label_halo = "paper"
+label_size = 12
+
+[dark.basemap]
+land    = "#181c22"
+water   = "#0d131a"
+urban   = "#262c34"
+rivers  = "#1b2b3a"
+roads   = "#2c333c"
+borders = "#5b6672"
+regions = "#323a44"
+labels  = "#aab4be"
+
+[light.basemap]
+land    = "#f5f4f0"
+water   = "#e1e9ee"
+urban   = "#e6e2d9"
+rivers  = "#b7cad8"
+roads   = "#dcd6ca"
+borders = "#98a1a9"
+regions = "#cdd1d4"
+labels  = "#4d5761"

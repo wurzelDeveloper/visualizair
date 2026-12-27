@@ -1,0 +1,25 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#111">
+<script src="../vendor/deck.gl-9.4.3.min.js"></script>
+<script type="importmap">{"imports":{"@deck.gl/core":"./shim/deck-core.js","@deck.gl/layers":"./shim/deck-layers.js","@luma.gl/engine":"./shim/luma-engine.js"}}</script>
+<script type="module">
+import {Deck, Layer} from '@deck.gl/core';
+window.R = {};
+try {
+  const url = './plugins/rings.js?v=1';                       // address only known at run time, as with a plugin list from the server
+  const plugin = (await import(url)).default;
+  const events = [];
+  const host = {onSelect: e => events.push(e)};
+  const rows = {lon: new Float32Array([8.57, 11.79, 13.5]), lat: new Float32Array([50.03, 48.35, 52.36])};
+  const layer = plugin.layers.rings({id: 'p1', rows, host});
+  const panel = document.createElement('div'); document.body.append(panel);
+  const unmount = plugin.panels.count.mount(panel, {rows, host});
+  const d = new Deck({width: 800, height: 600, initialViewState: {longitude: 11, latitude: 50.5, zoom: 5}, controller: true, layers: [layer]});
+  await new Promise(r => setTimeout(r, 1200));
+  const vp = d.getViewports()[0];
+  const picked = [0, 1, 2].map(i => { const [x, y] = vp.project([rows.lon[i], rows.lat[i]]); return d.pickObject({x, y, radius: 4})?.index; });
+  panel.querySelector('button').click();
+  R = {sameLayerClass: layer instanceof Layer, custom: layer.constructor.layerName, picked, panel: panel.textContent, events};
+  unmount(); R.unmounted = panel.childElementCount === 0;
+} catch (e) { R = {error: String(e.stack || e)}; }
+window.done = true;
+</script>

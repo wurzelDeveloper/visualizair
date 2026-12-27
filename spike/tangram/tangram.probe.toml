@@ -1,0 +1,23 @@
+# tangram spike configuration (stock 0.6.0 from PyPI)
+[core]
+redis_url = "redis://127.0.0.1:46379"
+plugins = ["tangram_explore", "tangram_system", "tangram_vzprobe"]
+log_level = "INFO"
+
+[server]
+host = "127.0.0.1"
+port = 42356
+
+[channel]
+host = "127.0.0.1"
+port = 42357
+jwt_secret = "spike-local-only-secret"
+jwt_expiration_secs = 315360000
+
+[map]
+center_lat = 51.2
+center_lon = 10.4
+zoom = 5.6
+
+[plugins.tangram_vzprobe]
+arrow = "probedata/real_probe_100k.arrow"  # relative to the directory tangram is started from

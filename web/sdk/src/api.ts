@@ -1,0 +1,194 @@
+import { readAirborne, readChunk, readFlight, readFlights } from './arrow.ts';
+import type {
+  Airborne,
+  DatasetDetail,
+  DatasetSummary,
+  FlightDetail,
+  FlightTable,
+  Level,
+  StyleAnswer,
+  TrackChunk,
+} from './types.ts';
+
+export interface AreaSearch {
+  polygon: [number, number][];
+  start?: number;
+  end?: number;
+  altitudeMin?: number;
+  altitudeMax?: number;
+}
+
+export interface SavedView {
+  name: string;
+  /** Exactly as the server delivers it: ISO 8601 text. */
+  modified: string;
+}
+
+export interface ServerConfig {
+  version: string;
+  basemap: { style: string | null };
+}
+
+export type ServerEvent = { type: 'style' } | { type: 'datasets' };
+
+/** An answer that is not a success. `message` is a sentence for the user. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+/** True for the error that an aborted request ends with. */
+export function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+/** The server of visualizAIR. The session cookie does the authorisation, so there is no token here. */
+export class Api {
+  /** Address of the server without a slash at the end; empty for the server of the page. */
+  readonly address: string;
+
+  constructor(address = '') {
+    this.address = address.replace(/\/$/, '');
+  }
+
+  datasets(signal?: AbortSignal): Promise<DatasetSummary[]> {
+    return this.json('/api/datasets', { signal });
+  }
+
+  dataset(id: string, signal?: AbortSignal): Promise<DatasetDetail> {
+    return this.json(`/api/datasets/${encodeURIComponent(id)}`, { signal });
+  }
+
+  async flights(id: string, signal?: AbortSignal): Promise<FlightTable> {
+    return readFlights(await this.bytes(`/api/datasets/${encodeURIComponent(id)}/flights.arrow`, signal));
+  }
+
+  async airborne(id: string, signal?: AbortSignal): Promise<Airborne> {
+    return readAirborne(await this.bytes(`/api/datasets/${encodeURIComponent(id)}/airborne.arrow`, signal));
+  }
+
+  async chunk(id: string, key: string, level: Level, signal?: AbortSignal): Promise<TrackChunk> {
+    const [day, hour] = key.split('/') as [string, string];
+    const path = `/api/datasets/${encodeURIComponent(id)}/tracks/${day}/${level}/${hour}.arrow`;
+    return readChunk(await this.bytes(path, signal), key, level);
+  }
+
+  async flight(id: string, flightId: number, signal?: AbortSignal): Promise<FlightDetail> {
+    const path = `/api/datasets/${encodeURIComponent(id)}/flights/${flightId}.arrow`;
+    return readFlight(await this.bytes(path, signal), flightId);
+  }
+
+  async search(id: string, area: AreaSearch, signal?: AbortSignal): Promise<number[]> {
+    const path = `/api/datasets/${encodeURIComponent(id)}/flights/search`;
+    const answer = await this.json<{ flights: number[] }>(path, { ...send('POST', area), signal });
+    return answer.flights;
+  }
+
+  style(signal?: AbortSignal): Promise<StyleAnswer> {
+    return this.json('/api/style', { signal });
+  }
+
+  config(signal?: AbortSignal): Promise<ServerConfig> {
+    return this.json('/api/config', { signal });
+  }
+
+  sessions(dataset: string): Promise<SavedView[]> {
+    return this.json(`/api/sessions?dataset=${encodeURIComponent(dataset)}`);
+  }
+
+  session(dataset: string, name: string): Promise<unknown> {
+    return this.json(sessionPath(dataset, name));
+  }
+
+  async saveSession(dataset: string, name: string, state: object): Promise<void> {
+    await this.request(sessionPath(dataset, name), send('PUT', state));
+  }
+
+  async deleteSession(dataset: string, name: string): Promise<void> {
+    await this.request(sessionPath(dataset, name), { method: 'DELETE' });
+  }
+
+  /**
+   * Listens to the server until the returned function is called. After a lost connection it tries again, and
+   * `onReconnect` tells the caller that it may have missed something.
+   */
+  events(onEvent: (event: ServerEvent) => void, onReconnect: () => void): () => void {
+    const url = new URL(`${this.address}/api/events`, location.href);
+    url.protocol = url.protocol.replace('http', 'ws');
+    let socket: WebSocket;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    let closed = false;
+
+    const connect = (): void => {
+      socket = new WebSocket(url);
+      socket.onopen = () => {
+        if (failures > 0) onReconnect();
+        failures = 0;
+      };
+      socket.onmessage = (message) => {
+        const event = parse(message.data);
+        if (event) onEvent(event);
+      };
+      socket.onclose = () => {
+        if (closed) return;
+        failures += 1;
+        timer = setTimeout(connect, Math.min(1000 * 2 ** (failures - 1), 30_000));
+      };
+    };
+    connect();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      socket.close();
+    };
+  }
+
+  private async json<T>(path: string, init?: RequestInit): Promise<T> {
+    return (await this.request(path, init)).json() as Promise<T>;
+  }
+
+  private async bytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
+    return new Uint8Array(await (await this.request(path, { signal })).arrayBuffer());
+  }
+
+  private async request(path: string, init?: RequestInit): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetch(this.address + path, init);
+    } catch (error) {
+      if (isAbort(error)) throw error;
+      throw new ApiError('The server does not answer. Is "visualizair serve" still running?', 0);
+    }
+    if (!response.ok) throw new ApiError(await explain(response), response.status);
+    return response;
+  }
+}
+
+function sessionPath(dataset: string, name: string): string {
+  return `/api/sessions/${encodeURIComponent(dataset)}/${encodeURIComponent(name)}`;
+}
+
+function send(method: string, body: object): RequestInit {
+  return { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
+}
+
+async function explain(response: Response): Promise<string> {
+  const answer = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+  if (typeof answer?.detail === 'string') return answer.detail;
+  return `The server answered with an error (${response.status}).`;
+}
+
+function parse(data: unknown): ServerEvent | null {
+  try {
+    const event = JSON.parse(String(data)) as { type?: unknown } | null;
+    return event?.type === 'style' || event?.type === 'datasets' ? { type: event.type } : null;
+  } catch {
+    return null;
+  }
+}

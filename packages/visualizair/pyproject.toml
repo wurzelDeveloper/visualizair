@@ -1,0 +1,35 @@
+[project]
+name = "visualizair"
+version = "0.1.0.dev0"
+description = "Import, store and query recorded air traffic"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["duckdb>=2.0.1,<2.1", "pyarrow>=21", "pydantic>=2.7"]
+
+[project.scripts]
+visualizair = "visualizair.cli:main"
+
+[project.entry-points."visualizair.trajectory_readers"]
+tables = "visualizair.sources.tables:TableReader"
+readsb = "visualizair.sources.readsb:ReadsbReader"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/visualizair"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

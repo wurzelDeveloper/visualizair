@@ -1,0 +1,253 @@
+.notices {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: calc(var(--details-width) + 10px);
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-height: calc(100% - 20px);
+  pointer-events: none;
+}
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 620px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 7px 8px 7px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  pointer-events: auto;
+}
+.notice.error {
+  border-color: var(--error);
+}
+.notice > .icon {
+  margin-top: 2px;
+  color: var(--warning);
+}
+.notice.error > .icon {
+  color: var(--error);
+}
+.notice > div {
+  flex: 1;
+  min-width: 0;
+  padding-block: 1px;
+  overflow-wrap: anywhere;
+}
+.notice .icon-button {
+  height: 22px;
+}
+.notice button.quiet {
+  height: 22px;
+}
+.notice .path {
+  display: block;
+  color: var(--text-muted);
+}
+.problems {
+  margin-top: 4px;
+}
+.problems li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  padding: 3px 0;
+}
+.problems .line {
+  color: var(--text-muted);
+}
+
+.stage-foot {
+  position: absolute;
+  left: 10px;
+  right: calc(var(--details-width) + 10px);
+  bottom: 8px;
+  max-height: calc(100% - 64px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.stage > .stage-foot {
+  pointer-events: none;
+}
+.stage-foot > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.stage-foot > .legend,
+.stage-foot > div > * {
+  pointer-events: auto;
+}
+
+.load-status {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.load-status > button.quiet {
+  height: 22px;
+  gap: 0.35em;
+  text-decoration: none;
+}
+.load-status progress {
+  width: 90px;
+  height: 6px;
+  margin: 0 4px;
+}
+.load-status .limited {
+  color: var(--warning);
+}
+.budget {
+  width: 320px;
+}
+.budget p {
+  margin-bottom: 10px;
+}
+
+.attribution {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(100%, 520px);
+  margin-left: auto;
+  padding-right: 8px;
+  font-size: var(--small);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.attribution > button {
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+}
+.attribution > button.quiet {
+  text-decoration: none;
+}
+.attribution > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-source {
+  flex: none;
+  color: var(--text-muted);
+}
+.sources {
+  width: 380px;
+  font-size: var(--vz-font-size);
+}
+.sources h3 {
+  margin: 0;
+}
+.sources p + h3 {
+  margin-top: 12px;
+}
+.sources p {
+  overflow-wrap: anywhere;
+}
+
+.hover-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.hover-label > div {
+  position: absolute;
+  display: flex;
+  gap: 8px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.hover-label.right > div {
+  left: 14px;
+}
+.hover-label.left > div {
+  right: 14px;
+}
+.hover-label.below > div {
+  top: 10px;
+}
+.hover-label.above > div {
+  bottom: 10px;
+}
+
+.empty-map {
+  position: absolute;
+  inset: 38% calc(var(--details-width) + 10px) auto 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  width: fit-content;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: 12px 16px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.empty-map p {
+  flex-basis: 100%;
+}
+
+.welcome {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: start center;
+  padding: clamp(20px, 9vh, 90px) 20px 20px;
+  overflow: auto;
+  background: var(--vz-background);
+}
+.welcome > div {
+  width: min(560px, 100%);
+}
+.welcome h2 {
+  margin-bottom: 6px;
+  font-size: 1.7em;
+}
+.welcome h3 {
+  margin: 20px 0 4px;
+}
+.welcome p + p,
+.welcome p + button {
+  margin-top: 8px;
+}
+.command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  margin-top: 8px;
+  padding: 2px 6px 2px 12px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+.opening {
+  position: absolute;
+  inset: 45% 0 auto;
+  text-align: center;
+  color: var(--text-muted);
+}

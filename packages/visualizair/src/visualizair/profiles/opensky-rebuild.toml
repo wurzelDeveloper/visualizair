@@ -1,0 +1,30 @@
+# Output of pyopensky's rebuild(), which decodes raw messages again.
+title = "OpenSky messages decoded by pyopensky rebuild()"
+source_name = "OpenSky Network"
+notes = [
+  "The column 'geoaltitude' is left out: rebuild() adds a difference in metres to an altitude that is in feet when a decoder was used.",
+  "The column 'groundspeed' is left out: it is in knots and filled for ground positions only. 'velocity' is used.",
+]
+ignore = ["geoaltitude", "groundspeed", "geominurbaro", "mintime", "maxtime", "rawmsg", "frame", "df", "bds", "tc", "parity", "lat_cpr", "lon_cpr", "odd", "hour"]
+
+[match]
+columns = ["timestamp", "icao24", "altitude", "velocity", "vertical_rate", "geominurbaro"]
+
+[licence]
+name = "OpenSky Network terms of use: non-profit research and education only, data must not be passed on"
+attribution = "Schäfer et al. (2014), Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research, IPSN'14"
+url = "https://opensky-network.org/about/terms-of-use"
+redistributable = false
+
+[columns]
+time          = "timestamp"
+icao24        = "icao24"
+latitude      = ["lat", "latitude"]
+longitude     = ["lon", "longitude"]
+altitude      = { column = "altitude", unit = ["m", "ft"] }   # ft with a decoder, m without
+groundspeed   = { column = "velocity", unit = "m/s" }
+vertical_rate = { column = "vertical_rate", unit = "m/s" }
+track         = "track"
+on_ground     = "onground"
+callsign      = "callsign"
+squawk        = "squawk"

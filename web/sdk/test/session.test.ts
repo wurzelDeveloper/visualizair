@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import { readSession, sessionOf } from '../src/session.ts';
+import { cameraFor, fitState, initialState } from '../src/state.ts';
+import type { ViewerState } from '../src/types.ts';
+
+const full: ViewerState = {
+  dataset: 'germany-day',
+  timeWindow: [100, 200.5],
+  cursor: 150,
+  playback: { speed: 300, trail: 50, window: [100, 180] },
+  altitude: [null, 3000],
+  filter: {
+    text: 'dlh*',
+    columns: { typecode: { in: ['A320', null] }, altitude_max_m: { min: 5 } },
+    area: {
+      polygon: [
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ],
+    },
+  },
+  selection: [1, 9_757_006_339],
+  camera: { longitude: 10, latitude: 50, zoom: 5.5, pitch: 40, bearing: -20 },
+  view: { mode: '3d', exaggeration: 15 },
+  theme: 'dark',
+  style: { width: 2, opacity: 0.5, color: { by: 'typecode', values: { A320: '#ff0000' }, other: 'grey' } },
+};
+
+describe('saved views', () => {
+  it('come back as they were, also as text', () => {
+    expect(readSession(JSON.parse(JSON.stringify(sessionOf(full))))).toEqual(full);
+    expect(readSession(sessionOf(initialState()))).toEqual(initialState());
+  });
+
+  it('lose only the parts that make no sense', () => {
+    const broken = {
+      ...sessionOf(full),
+      timeWindow: [200, 100],
+      cursor: 'now',
+      playback: { speed: 0, trail: 5 },
+      altitude: [3000, 10],
+      camera: { ...full.camera, latitude: 950 },
+      view: { mode: '4d', exaggeration: 1 },
+      theme: 'pink',
+      selection: [1, 'x'],
+      surprise: true,
+    };
+    expect(Object.keys(readSession(broken)).sort()).toEqual(['dataset', 'filter', 'style']);
+  });
+
+  it('lose single conditions, areas and style values that make no sense', () => {
+    const read = readSession({
+      filter: {
+        text: 5,
+        columns: { a: { in: [{}] }, b: { min: '3' }, c: { max: 3, min: null }, d: null, e: { in: [] } },
+        area: {
+          polygon: [
+            [1, 2],
+            [3, 4],
+            [5, NaN],
+          ],
+        },
+      },
+      style: { width: -1, opacity: 5, color: { by: 'altitude', scale: 7, values: { x: 1, y: '#fff' } } },
+    });
+    expect(read).toEqual({
+      filter: { text: '', columns: { c: { max: 3 }, e: { in: [] } }, area: null },
+      style: { color: { by: 'altitude', values: { y: '#fff' } } },
+    });
+  });
+
+  it('lose lists and texts that would keep the page busy', () => {
+    const many = (length: number) => Array.from({ length }, (_, i) => i);
+    const columns = Object.fromEntries(many(80).map((i) => [`c${i}`, { min: i }]));
+    const read = readSession({ filter: { text: 'x '.repeat(5000), columns } });
+    expect(read.filter!.text).toHaveLength(300);
+    expect(Object.keys(read.filter!.columns)).toHaveLength(50);
+    const long = readSession({
+      filter: {
+        columns: { a: { in: many(1001) } },
+        area: { polygon: many(201).map((i) => [i / 10, i % 7]) },
+      },
+    });
+    expect(long.filter).toEqual({ text: '', columns: {}, area: null });
+  });
+
+  it('keep an automatic opacity', () => {
+    expect(readSession({ style: { opacity: 'auto' } }).style).toEqual({ opacity: 'auto' });
+  });
+
+  it('cannot reach the prototype of objects', () => {
+    const read = readSession(JSON.parse('{"filter": {"columns": {"__proto__": {"min": 1}}}}'));
+    expect(Object.getPrototypeOf(read.filter!.columns)).toBe(Object.prototype);
+    expect(({} as { min?: number }).min).toBeUndefined();
+  });
+
+  it('are refused if they are something else', () => {
+    for (const value of [null, 'text', 7, [], {}, { hello: 1 }]) {
+      expect(() => readSession(value)).toThrow('not a saved view');
+    }
+    expect(() => readSession({ ...sessionOf(full), version: 2 })).toThrow('newer version');
+  });
+});
+
+describe('fitState', () => {
+  const recording = { start: 1000, end: 2000 };
+  const flights = { indexOf: (id: number) => (id < 10 ? id : -1) };
+  const fit = (state: Partial<ViewerState>) => fitState(state, recording, flights);
+
+  it('leaves a view alone that fits', () => {
+    const state: Partial<ViewerState> = {
+      timeWindow: [1400, 1500],
+      cursor: 1500,
+      playback: { speed: 10, trail: 100, window: [1200, 1800] },
+      selection: [3],
+    };
+    expect(fit(state)).toEqual({ state, outside: false });
+  });
+
+  it('cuts times to the recording and drops flights that are gone, and the name of the dataset', () => {
+    const { state } = fit({ dataset: 'other', timeWindow: [500, 1100], selection: [3, 99] });
+    expect(state).toEqual({ timeWindow: [1000, 1100], cursor: null, selection: [3] });
+  });
+
+  it('shows the whole recording if nothing of the period is left', () => {
+    for (const cursor of [null, 5000]) {
+      const { state, outside } = fit({ timeWindow: [4000, 5000], cursor });
+      expect(outside).toBe(true);
+      expect(state).toMatchObject({ timeWindow: [1000, 2000], cursor: null });
+    }
+  });
+
+  it('takes the trail from the window of an old view that was saved during playback', () => {
+    expect(fit({ timeWindow: [1300, 1500], cursor: 1500 }).state.playback).toEqual({
+      speed: 60,
+      trail: 200,
+      window: [1000, 2000],
+    });
+  });
+
+  it('adds nothing that the view does not have', () => {
+    expect(fit({ theme: 'dark' })).toEqual({ state: { theme: 'dark' }, outside: false });
+  });
+});
+
+describe('cameraFor', () => {
+  /** Pixels from the middle of the map to a point, in the Mercator projection with 512 pixels at zoom 0. */
+  const pixels = (camera: ViewerState['camera'], longitude: number, latitude: number): [number, number] => {
+    const y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * (180 / Math.PI);
+    const scale = (512 * 2 ** camera.zoom) / 360;
+    return [(longitude - camera.longitude) * scale, (y(latitude) - y(camera.latitude)) * scale];
+  };
+
+  it('shows the whole box, as large as possible', () => {
+    const camera = cameraFor([5.5, 47, 15.5, 55.5], 1600, 900);
+    const [, top] = pixels(camera, 5.5, 55.5);
+    const [left, bottom] = pixels(camera, 5.5, 47);
+    expect(top).toBeGreaterThan(380);
+    expect(top).toBeLessThanOrEqual(450);
+    expect(bottom).toBeCloseTo(-top, 3);
+    expect(left).toBeGreaterThan(-800);
+  });
+
+  it('works across the 180th meridian, for the whole world and for a single point', () => {
+    expect(cameraFor([170, -10, -170, 10], 1000, 1000).longitude).toBeCloseTo(-180);
+    expect(cameraFor([-180, -90, 180, 90], 1000, 600).zoom).toBeGreaterThanOrEqual(0);
+    expect(cameraFor([10, 50, 10, 50], 1000, 1000).zoom).toBe(12);
+    expect(cameraFor([10, 50, 11, 51], 0, 0).zoom).toBeGreaterThanOrEqual(0);
+  });
+});

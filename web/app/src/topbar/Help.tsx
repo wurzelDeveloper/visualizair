@@ -1,0 +1,82 @@
+import { useEffect, useRef } from 'react';
+import { IconButton } from '../ui/controls';
+
+const KEYS: [string, string][] = [
+  ['Space', 'Play or pause'],
+  ['[ and ]', 'Time window or playback earlier and later'],
+  ['/', 'Search flights'],
+  ['F', 'Show the whole area'],
+  ['G', 'Go to the selected flight'],
+  ['2 and 3', 'Flat map or 3D'],
+  ['H', 'Hide or show all panels'],
+  ['Esc', 'Clear the selection, or cancel drawing'],
+  ['?', 'This help'],
+];
+
+const POINTER: [string, string][] = [
+  ['Click a track', 'Select the flight. With Ctrl or Shift, several'],
+  ['Drag on the timeline', 'New time window, or move the one there. In playback, another moment'],
+  ['Wheel on the timeline', 'Zoom in time. With Shift, move along'],
+  ['Double-click the timeline', 'Whole recording'],
+  ['Right-drag the map in 3D', 'Tilt and turn'],
+  ['Click a flight in the list', 'Select. A double click also goes there'],
+];
+
+export function Help({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) dialog.current!.showModal();
+    else dialog.current!.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={dialog}
+      className="help"
+      aria-labelledby="help-title"
+      onClose={onClose}
+      onClick={(event) => {
+        // Only the backdrop belongs to the dialog itself; its content fills the rest.
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div>
+        <header>
+          <h2 id="help-title">Help</h2>
+          <IconButton icon="close" label="Close" onClick={onClose} />
+        </header>
+        <h3>Keys</h3>
+        <dl>
+          {KEYS.map(([key, text]) => (
+            <div key={key}>
+              <dt>
+                {key.split(' and ').map((part, i) => (
+                  <span key={part}>
+                    {i > 0 && ' and '}
+                    <kbd>{part}</kbd>
+                  </span>
+                ))}
+              </dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+        <h3>Mouse</h3>
+        <dl>
+          {POINTER.map(([action, text]) => (
+            <div key={action}>
+              <dt>{action}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="hint">
+          All times are UTC. Altitudes are pressure altitudes. The look of tracks and page can be changed in a
+          style file: start with <code>visualizair serve --style FILE</code>.{' '}
+          <a href="/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noreferrer">
+            Licences of the programs, fonts and maps in this page
+          </a>
+        </p>
+      </div>
+    </dialog>
+  );
+}

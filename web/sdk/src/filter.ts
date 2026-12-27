@@ -1,0 +1,126 @@
+import type { ColumnCondition, FlightFilter, FlightTable, Range } from './types.ts';
+
+type Value = string | number | boolean | null;
+
+const SEARCHED = ['callsign', 'registration', 'icao24', 'typecode'];
+
+/**
+ * 1 for each flight that passes the filter, by flight index. `areaIds` are the flights that cross the area of the
+ * filter, as the server found them; null if there is no answer yet, and then the area does not hide anything. Of the
+ * altitude band, flights pass that reach it at any time.
+ */
+export function visibleFlights(
+  flights: FlightTable,
+  filter: FlightFilter,
+  areaIds: ArrayLike<number> | null,
+  [lowest, highest]: Range = [null, null],
+): Uint8Array {
+  const visible = new Uint8Array(flights.length);
+  if (filter.area && areaIds) {
+    for (let i = 0; i < areaIds.length; i++) {
+      const index = flights.indexOf(areaIds[i]!);
+      if (index >= 0) visible[index] = 1;
+    }
+  } else {
+    visible.fill(1);
+  }
+  for (const [column, condition] of Object.entries(filter.columns)) {
+    applyCondition(visible, flights.column(column), condition);
+  }
+  if (lowest !== null) applyCondition(visible, flights.column('altitude_max_m'), { min: lowest });
+  if (highest !== null) applyCondition(visible, flights.column('altitude_min_m'), { max: highest });
+  const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length > 0) {
+    const texts = searchTexts(flights);
+    for (const word of words) {
+      const matches = matcher(word);
+      for (let i = 0; i < visible.length; i++) {
+        if (visible[i] === 1 && !matches(texts[i]!)) visible[i] = 0;
+      }
+    }
+  }
+  return visible;
+}
+
+export interface FacetValue {
+  value: Value;
+  /** All flights with this value, and those of them that are in `visible`. */
+  count: number;
+  visible: number;
+}
+
+/** The values of a column with the number of flights, the most frequent first. Empty for an unknown column. */
+export function facet(flights: FlightTable, column: string, visible?: Uint8Array): FacetValue[] {
+  const values = flights.column(column);
+  const facets = new Map<Value, FacetValue>();
+  if (!values) return [];
+  for (let i = 0; i < flights.length; i++) {
+    const value = known(values[i]);
+    let entry = facets.get(value);
+    if (!entry) facets.set(value, (entry = { value, count: 0, visible: 0 }));
+    entry.count += 1;
+    if (!visible || visible[i] === 1) entry.visible += 1;
+  }
+  return [...facets.values()].sort(
+    (a, b) => b.count - a.count || String(a.value).localeCompare(String(b.value)),
+  );
+}
+
+/** NaN and empty text both mean "no value". */
+function known(value: Value | undefined): Value {
+  return value === undefined || value === '' || Number.isNaN(value) ? null : value;
+}
+
+function applyCondition(
+  visible: Uint8Array,
+  values: ReturnType<FlightTable['column']>,
+  condition: ColumnCondition,
+): void {
+  if ('in' in condition) {
+    const wanted = new Set<Value>(condition.in);
+    for (let i = 0; i < visible.length; i++) {
+      if (visible[i] === 1 && !wanted.has(known(values?.[i]))) visible[i] = 0;
+    }
+    return;
+  }
+  let { min = -Infinity, max = Infinity } = condition;
+  if (values instanceof Float32Array) {
+    // 37,000 ft typed as a limit and 37,000 ft stored in metres differ in the last digit of such a number.
+    min -= Math.abs(min) * 1e-6;
+    max += Math.abs(max) * 1e-6;
+  }
+  for (let i = 0; i < visible.length; i++) {
+    const value = values?.[i];
+    if (!(typeof value === 'number' && value >= min && value <= max)) visible[i] = 0;
+  }
+}
+
+/** The searched columns of each flight in one text, each value between line breaks: "\ndlh123\nd-aiab\n3c6444\n". */
+const texts = new WeakMap<FlightTable, string[]>();
+
+function searchTexts(flights: FlightTable): string[] {
+  let all = texts.get(flights);
+  if (!all) {
+    const columns = SEARCHED.map((name) => flights.column(name)).filter((column) => column !== null);
+    all = Array.from({ length: flights.length }, (_, i) => {
+      let text = '\n';
+      for (const column of columns) if (known(column[i])) text += `${column[i]}\n`;
+      return text.toLowerCase();
+    });
+    texts.set(flights, all);
+  }
+  return all;
+}
+
+/** A plain word is found anywhere in a value. With `*` it describes the whole value: "dlh*" starts with "dlh". */
+function matcher(word: string): (text: string) => boolean {
+  if (!word.includes('*')) return (text) => text.includes(word);
+  const parts = word.split('*').map((part) => part.replace(/[\\^$.+?()[\]{}|]/g, '\\$&'));
+  // Without a star in front or at the end, plain search for a line break is much faster than an expression.
+  if (parts.length === 2 && parts[1] === '') {
+    const start = `\n${word.slice(0, -1)}`;
+    return (text) => text.includes(start);
+  }
+  const pattern = new RegExp(`\\n${parts.join('[^\\n]*')}\\n`);
+  return (text) => pattern.test(text);
+}

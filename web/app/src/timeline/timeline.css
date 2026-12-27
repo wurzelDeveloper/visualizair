@@ -1,0 +1,177 @@
+.timeline {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.timeline-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 38px;
+  padding: 0 8px;
+  white-space: nowrap;
+  user-select: none;
+}
+.time-field {
+  position: relative;
+}
+.time-field input {
+  width: 11.6em;
+  text-align: center;
+}
+.time-field .mistake {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 3;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+}
+.timeline .length {
+  color: var(--text-muted);
+}
+.timeline .moment {
+  font-size: 1.23em;
+  font-weight: 600;
+}
+
+.timeline-plot {
+  position: relative;
+  height: 82px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.timeline-plot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.timeline-plot > [data-part] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 18px;
+}
+/* These are one pixel wide and stretched by the script, which costs no layout. */
+.timeline-plot [data-part='before'],
+.timeline-plot [data-part='after'],
+.timeline-plot [data-part='body'],
+.timeline-plot [data-part='trail'] {
+  width: 1px;
+  transform-origin: left;
+}
+.timeline-plot [data-part='before'],
+.timeline-plot [data-part='after'] {
+  background: var(--surface);
+  opacity: 0.68;
+  pointer-events: none;
+}
+.timeline-plot [data-part='body'] {
+  border-top: 2px solid var(--accent);
+  cursor: grab;
+}
+.timeline-plot[data-drag='move'],
+.timeline-plot[data-drag='move'] [data-part='body'] {
+  cursor: grabbing;
+}
+.timeline-plot[data-drag='pan'] {
+  cursor: grabbing;
+}
+/* The handles are wider than they look, so that they can be hit. */
+.timeline-plot [data-part='start'],
+.timeline-plot [data-part='end'] {
+  width: 16px;
+  margin-left: -8px;
+  cursor: ew-resize;
+}
+.timeline-plot [data-part='start']::before,
+.timeline-plot [data-part='end']::before {
+  content: '';
+  position: absolute;
+  inset: 0 7px;
+  background: var(--accent);
+}
+.timeline-plot [data-part='start']::after,
+.timeline-plot [data-part='end']::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 11px) 4px auto;
+  height: 22px;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+}
+.timeline-plot [role='slider']:focus-visible {
+  outline: none;
+}
+.timeline-plot [role='slider']:focus-visible::after {
+  background: var(--accent);
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.timeline-plot [data-part='trail'] {
+  background: var(--accent);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.timeline-plot [data-part='cursor'] {
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.timeline-plot [data-part^='scale'] {
+  left: auto;
+  right: 11px;
+  bottom: auto;
+  padding: 0 3px;
+  border-radius: 2px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text-muted);
+  /* Readable on the columns too. */
+  background: var(--surface);
+  pointer-events: none;
+}
+.timeline-plot [data-part='readout'] {
+  top: 6px;
+  bottom: auto;
+  padding: 1px 7px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+@media (max-width: 1179px) {
+  .timeline-bar {
+    gap: 8px;
+  }
+  .timeline .length {
+    display: none;
+  }
+}
+@media (max-width: 899px) {
+  .timeline-bar {
+    flex-wrap: wrap;
+    padding-block: 5px;
+    row-gap: 4px;
+  }
+  .timeline-plot {
+    height: 58px;
+  }
+}
+@media (max-height: 480px) {
+  /* 1280x720 at 200 %: the map needs the room more than the text fields, which the handles replace. */
+  .timeline .window-times {
+    display: none;
+  }
+  .timeline-plot {
+    height: 46px;
+  }
+}

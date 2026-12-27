@@ -1,0 +1,39 @@
+# OpenSky data as saved by the Python library "traffic". The same column names hold ft, kt and ft/min by default,
+# but SI units with nautical_units=False, so the units are always measured.
+title = "OpenSky data saved by traffic"
+source_name = "OpenSky Network"
+notes = [
+  "The table repeats the last position every second until a new one arrives. The time of the position is used, not the time of the row.",
+]
+ignore = ["hour", "day", "serials", "lastcontact", "last_contact"]
+
+[match]
+columns = ["timestamp", "icao24", "latitude", "longitude", "altitude", "groundspeed", "last_position"]
+
+[licence]
+name = "OpenSky Network terms of use: non-profit research and education only, data must not be passed on"
+attribution = "Schäfer et al. (2014), Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research, IPSN'14"
+url = "https://opensky-network.org/about/terms-of-use"
+redistributable = false
+
+[columns]
+time              = "timestamp"
+position_time     = "last_position"
+icao24            = "icao24"
+latitude          = "latitude"
+longitude         = "longitude"
+altitude          = { column = "altitude", unit = ["ft", "m"] }
+geoaltitude       = { column = "geoaltitude", unit = ["ft", "m"] }
+groundspeed       = { column = "groundspeed", unit = ["kt", "m/s"] }
+vertical_rate     = { column = "vertical_rate", unit = ["ft/min", "m/s"] }
+track             = "track"
+on_ground         = "onground"
+callsign          = "callsign"
+squawk            = "squawk"
+source_flight     = "flight_id"
+flight_start      = "firstseen"
+flight_end        = "lastseen"
+origin            = "origin"
+destination       = "destination"
+registration      = "registration"
+typecode          = "typecode"

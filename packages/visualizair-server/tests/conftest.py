@@ -1,0 +1,79 @@
+"""A small dataset, imported once from a generated file, and a server in front of a copy of it."""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import shutil
+from pathlib import Path
+
+import pytest
+import visualizair as vz
+from starlette.testclient import TestClient
+
+from visualizair_server.app import Settings, create_app
+from visualizair_server.library import Library
+from visualizair_server.sessions import Sessions
+
+T0 = dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)
+TOKEN = "a-token-for-the-tests"
+HOST = "127.0.0.1:8765"
+BEARER = {"authorization": f"Bearer {TOKEN}"}
+
+
+def write_csv(file: Path, flights: int = 4) -> Path:
+    """Aircraft that fly north from 53 N, one after the other at 10, 10.1, ... E, ten minutes each."""
+    with file.open("w", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow(["time", "icao24", "lat", "lon", "baroaltitude", "velocity", "callsign", "rules"])
+        for i in range(flights):
+            for second in range(0, 600, 5):
+                time = (T0 + dt.timedelta(minutes=40 * i, seconds=second)).timestamp()
+                row = [int(time), f"3c000{i}", 53 + second * 100 / 111_195, 10 + i / 10, 1000 + i * 500, 100]
+                writer.writerow([*row, f"TEST{i}", "VFR" if i % 2 else "IFR"])
+    return file
+
+
+@pytest.fixture(scope="session")
+def imported(tmp_path_factory) -> Path:
+    folder = tmp_path_factory.mktemp("imported")
+    vz.import_tracks(
+        write_csv(folder / "tracks.csv"),
+        folder / "small day",
+        units={"altitude": "m", "groundspeed": "m/s"},
+        source_name="Generated",
+        licence="CC0-1.0",
+    )
+    return folder / "small day"
+
+
+@pytest.fixture
+def data(imported, tmp_path) -> Path:
+    """A folder with one dataset, which a test may change."""
+    folder = tmp_path / "data"
+    shutil.copytree(imported, folder / "small day")
+    return folder
+
+
+@pytest.fixture
+def settings(data, tmp_path) -> Settings:
+    return Settings(
+        library=Library([data]),
+        token=TOKEN,
+        style=tmp_path / "style.toml",
+        sessions=Sessions(tmp_path / "views"),
+    )
+
+
+@pytest.fixture
+def client(settings):
+    """A program that knows the token. ``raise_server_exceptions`` is off, so that errors are seen as a page sees them."""
+    app = create_app(settings)
+    with TestClient(app, base_url=f"http://{HOST}", headers=BEARER, raise_server_exceptions=False) as client:
+        yield client
+
+
+@pytest.fixture
+def stranger(client):
+    """The same server for someone without a token."""
+    return TestClient(client.app, base_url=f"http://{HOST}", raise_server_exceptions=False)

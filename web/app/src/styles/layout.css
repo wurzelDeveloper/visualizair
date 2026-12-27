@@ -1,0 +1,53 @@
+/* The map takes what the bars and the side panel leave. Details and legend lie on it, so a click never moves the map. */
+#root {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
+  grid-template-areas: 'top top' 'side map' 'time time';
+  height: 100dvh;
+}
+/* deck.gl takes the outline away in the style attribute of the canvas. */
+.map canvas:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: -2px;
+}
+.topbar {
+  grid-area: top;
+}
+.sidebar {
+  grid-area: side;
+}
+.map,
+.stage {
+  grid-area: map;
+  min-width: 0;
+  min-height: 0;
+}
+.timeline {
+  grid-area: time;
+}
+.stage {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  --details-width: 0px;
+}
+.stage > * {
+  pointer-events: auto;
+}
+.stage[data-details='true'] {
+  --details-width: 356px;
+}
+
+@media (max-width: 899px) {
+  /* Side panel and details cover the map instead of squeezing it. */
+  .sidebar {
+    grid-area: map;
+    justify-self: start;
+    z-index: 2; /* above the stage with details and legend */
+    max-width: calc(100% - 48px);
+  }
+  .stage[data-details='true'] {
+    --details-width: min(356px, 100vw - 48px);
+  }
+}

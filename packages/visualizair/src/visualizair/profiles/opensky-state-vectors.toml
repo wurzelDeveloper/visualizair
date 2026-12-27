@@ -1,0 +1,38 @@
+# OpenSky's own table, as exported by Trino or pyopensky. The table is documented in SI units.
+# https://openskynetwork.github.io/opensky-api/trino.html
+title = "OpenSky state vectors"
+source_name = "OpenSky Network"
+notes = [
+  "The table repeats the last position every second until a new one arrives. The time of the position is used, not the time of the row.",
+]
+ignore = ["hour", "serials", "lastcontact", "time_utc"]
+
+[match]
+columns = ["time", "icao24", "lat", "lon", "baroaltitude"]
+# The ADS-C table has the same names but contested units. It lacks all of these.
+any = ["lastposupdate", "onground", "geoaltitude", "lastcontact"]
+
+[licence]
+name = "OpenSky Network terms of use: non-profit research and education only, data must not be passed on"
+attribution = "Schäfer et al. (2014), Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research, IPSN'14"
+url = "https://opensky-network.org/about/terms-of-use"
+redistributable = false
+
+[columns]
+time          = "time"
+position_time = "lastposupdate"
+icao24        = "icao24"
+latitude      = "lat"
+longitude     = "lon"
+altitude      = { column = "baroaltitude", unit = "m" }
+geoaltitude   = { column = "geoaltitude", unit = "m" }
+groundspeed   = { column = "velocity", unit = "m/s" }
+vertical_rate = { column = "vertrate", unit = "m/s" }
+track         = "heading"            # despite its name the direction of movement
+on_ground     = "onground"
+callsign      = "callsign"
+squawk        = "squawk"
+flight_start  = "firstseen"          # present when joined with the flight table
+flight_end    = "lastseen"
+origin        = ["origin", "estdepartureairport", "departure"]
+destination   = ["destination", "estarrivalairport", "arrival"]

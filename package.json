@@ -1,0 +1,41 @@
+{
+  "name": "visualizair-web",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "web/tracks",
+    "web/sdk",
+    "web/app"
+  ],
+  "scripts": {
+    "dev": "vite --config web/app/vite.config.ts",
+    "build": "vite build --config web/app/vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:gpu": "playwright test --config web/tracks/test/playwright.config.ts",
+    "test:e2e": "playwright test --config web/e2e/playwright.config.ts",
+    "format": "prettier --write web package.json tsconfig.json vitest.config.ts",
+    "format:check": "prettier --check web package.json tsconfig.json vitest.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^26.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "happy-dom": "^21.0.4",
+    "prettier": "^3.0.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "prettier": {
+    "printWidth": 110,
+    "singleQuote": true,
+    "bracketSpacing": true
+  }
+}

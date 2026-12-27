@@ -1,0 +1,15 @@
+env/
+browsers/
+vendor/
+basemap/
+results/
+shots/
+logs/
+profiles/
+gltf/
+dl/
+data/out/
+data/stage/
+node_modules/
+__pycache__/
+gpu.lock

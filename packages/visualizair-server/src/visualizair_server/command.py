@@ -1,0 +1,196 @@
+"""``visualizair serve``: find the datasets, choose a port, print the address, open the browser."""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import os
+import re
+import secrets
+import socket
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+import uvicorn
+from visualizair.sources.base import ReaderError
+
+from .app import Settings, create_app
+from .basemap import hosts_in
+from .library import Library
+
+PORT = 8765
+#: How many further ports are tried if nobody asked for a certain one.
+MORE_PORTS = 20
+#: Sets the token instead of a random one, for development and for containers.
+TOKEN_VARIABLE = "VISUALIZAIR_TOKEN"
+MIN_TOKEN = 16
+
+#: The second one is what Windows reports for a port that belongs to a server with other rights.
+_PORT_TAKEN = (errno.EADDRINUSE, errno.EACCES)
+_HOST = re.compile(r"(https?://)?(\*\.)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
+
+
+def serve(parser: argparse.ArgumentParser) -> None:
+    """Adds the arguments. The engine finds this function through the entry point ``visualizair.commands``."""
+    parser.description = "Show datasets in the browser. Ctrl+C ends the server."
+    parser.add_argument(
+        "paths", nargs="*", default=["."], metavar="PATH", help="dataset, or folder with datasets [.]"
+    )
+    parser.add_argument("--port", type=_port, help=f"[{PORT}, or the next free one]")
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="address to listen on [127.0.0.1: only this computer]"
+    )
+    parser.add_argument("--no-open", action="store_true", help="do not open the browser")
+    parser.add_argument(
+        "--style", metavar="FILE", help="style file; default: the one in your configuration folder"
+    )
+    parser.add_argument(
+        "--basemap",
+        metavar="URL-or-FILE",
+        help="MapLibre style (JSON) instead of the bundled map. An address needs a connection to the internet.",
+    )
+    parser.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        type=_host,
+        metavar="HOST",
+        help="another host from which --basemap may load tiles and fonts, such as '*.example.org'",
+    )
+    parser.set_defaults(run=run)
+
+
+def _port(text: str) -> int:
+    if not (text.isdecimal() and 1 <= int(text) <= 65535):
+        raise argparse.ArgumentTypeError("needs a number from 1 to 65535")
+    return int(text)
+
+
+def _host(text: str) -> str:
+    if not _HOST.fullmatch(
+        text
+    ):  # it goes into a security rule, where a space or semicolon would add another one
+        raise argparse.ArgumentTypeError("needs a host such as tiles.example.org or *.example.org")
+    return text
+
+
+def run(args: argparse.Namespace) -> int:
+    token = os.environ.get(TOKEN_VARIABLE) or secrets.token_urlsafe(24)
+    if len(token) < MIN_TOKEN or not re.fullmatch(r"[A-Za-z0-9_.~-]+", token):
+        raise ReaderError(
+            f"{TOKEN_VARIABLE} needs at least {MIN_TOKEN} characters, only letters, digits and _ . ~ -"
+        )
+    basemap, hosts = _basemap(args.basemap, args.allow_host)
+    library = Library(args.paths)
+    listener = _listen(args.host, args.port)
+    port = listener.getsockname()[1]
+    settings = Settings(
+        library=library,
+        token=token,
+        host=args.host,
+        port=port,
+        style=Path(args.style).expanduser().absolute() if args.style else None,
+        basemap=basemap,
+        hosts=hosts,
+    )
+    address = f"http://{_shown_host(args.host)}:{port}/?token={token}"
+    try:
+        _print_start(library, address, args.host)
+        if not args.no_open:
+            # Some browsers block until their window is closed. The port is open already, so an early request waits.
+            threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
+        _run_server(settings, listener)
+    except KeyboardInterrupt:  # the usual end, possible as soon as the address is printed
+        pass
+    print("\nStopped.", file=sys.stderr)
+    return 0
+
+
+def _run_server(settings: Settings, listener: socket.socket) -> None:
+    config = uvicorn.Config(
+        create_app(settings),
+        log_level="warning",
+        access_log=False,  # it would show the token
+        server_header=False,
+        proxy_headers=False,
+        ws_max_size=65536,
+        timeout_graceful_shutdown=2,
+    )
+    uvicorn.Server(config).run(sockets=[listener])
+
+
+def _basemap(given: str | None, allowed: list[str]) -> tuple[str | Path | None, tuple[str, ...]]:
+    """The style as an address or a file, and the hosts that the page may contact for it."""
+    if given is None:
+        if allowed:
+            raise ReaderError("--allow-host is only useful together with --basemap")
+        return None, ()
+    if re.match(r"https?://", given):
+        own = re.match(r"https?://[^/?#]+", given)[0]
+        return given, (_checked_host(own), *allowed)
+    file = Path(given).expanduser().absolute()
+    try:
+        needed = hosts_in(file)
+    except (OSError, ValueError) as error:
+        raise ReaderError(f"{file} cannot be used as a map style: {error}") from None
+    known = {re.sub(r"https?://", "", host) for host in allowed}
+    missing = [host for host in needed if not _is_allowed(host, known)]
+    if missing:
+        flags = " ".join(f"--allow-host {host}" for host in missing)
+        print(f"Note: {file.name} loads data from the internet. To allow it, add: {flags}", file=sys.stderr)
+    return file, tuple(allowed)
+
+
+def _checked_host(host: str) -> str:
+    if not _HOST.fullmatch(host):
+        raise ReaderError(f"--basemap: {host} is not a usable address")
+    return host
+
+
+def _is_allowed(host: str, known: set[str]) -> bool:
+    return host in known or any(name.startswith("*.") and host.endswith(name[1:]) for name in known)
+
+
+def _listen(host: str, port: int | None) -> socket.socket:
+    """An open port. Without a wish it is the first free one from ``PORT`` on."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    candidates = [port] if port else range(PORT, PORT + MORE_PORTS)
+    for candidate in candidates:
+        listener = socket.socket(family, socket.SOCK_STREAM)
+        if os.name != "nt":  # there it would allow two servers on one port
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind((host, candidate))
+            listener.listen(128)
+            return listener
+        except OSError as error:
+            listener.close()
+            if isinstance(error, socket.gaierror) or error.errno not in _PORT_TAKEN:
+                raise ReaderError(f"Cannot listen on {host}, port {candidate}: {error.strerror}") from None
+    if port:
+        raise ReaderError(f"Port {port} is in use. Choose another one with --port, or leave the option out.")
+    raise ReaderError(f"The ports {PORT} to {PORT + MORE_PORTS - 1} are in use. Choose one with --port.")
+
+
+def _shown_host(host: str) -> str:
+    """An address for the browser: a server that listens everywhere is reached on this computer."""
+    if host in ("0.0.0.0", "::"):
+        return "127.0.0.1"
+    return f"[{host}]" if ":" in host else host
+
+
+def _print_start(library: Library, address: str, host: str) -> None:
+    for problem in library.problems:
+        print(f"Note: {problem}", file=sys.stderr)
+    names = [entry.id for entry in library.entries()]
+    if names:
+        print(f"Datasets: {', '.join(names)}")
+    elif not library.problems:
+        print("There is no dataset here yet. Import one with: visualizair import FILES --out NAME")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "Note: other computers can reach this server. The connection is not encrypted.", file=sys.stderr
+        )
+    print(f"Open {address}\nCtrl+C ends the server.", flush=True)

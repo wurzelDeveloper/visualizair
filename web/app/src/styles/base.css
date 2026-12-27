@@ -1,0 +1,330 @@
+/*
+ * The --vz-* variables come from the style file (cssVariables in the SDK). The values here are only for the moment
+ * before it arrives. Everything else is derived from them, so that a changed style file changes the whole page.
+ */
+:root {
+  --vz-background: #0d1117;
+  --vz-panel: #0d1117;
+  --vz-text: #e6edf3;
+  --vz-text-muted: #9aa6b2;
+  --vz-border: #2f3843;
+  --vz-control: #6b7681;
+  --vz-hover: #1a212a;
+  --vz-selected: #22303f;
+  --vz-accent: #4aa3ff;
+  --vz-accent-text: #0d1117;
+  --vz-warning: #f0a35e;
+  --vz-error: #ff8f80;
+  --vz-font: system-ui, sans-serif;
+  --vz-font-size: 13px;
+
+  --surface: var(--vz-panel);
+  --field: color-mix(in oklab, var(--vz-text) 5%, var(--vz-panel));
+  --hover: var(--vz-hover);
+  --selected: var(--vz-selected);
+  --text: var(--vz-text);
+  --text-muted: var(--vz-text-muted);
+  --line: var(--vz-border);
+  --line-strong: var(--vz-control);
+  --grid: color-mix(in oklab, var(--vz-text) 9%, transparent);
+  --accent: var(--vz-accent);
+  --warning: var(--vz-warning);
+  --error: var(--vz-error);
+  --plot-all: color-mix(in oklab, var(--vz-text) 20%, var(--vz-panel));
+  --plot-filtered: color-mix(in oklab, var(--vz-text) 58%, var(--vz-panel));
+  --plot-gap: color-mix(in oklab, var(--vz-text) 42%, var(--vz-panel));
+
+  --small: 0.923em;
+  --control-height: 26px;
+  --radius: 4px;
+
+  color-scheme: dark;
+  font: var(--vz-font-size) / 1.45 var(--vz-font);
+}
+:root[data-mode='light'] {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-mode]) {
+    --vz-background: #ffffff;
+    --vz-panel: #ffffff;
+    --vz-text: #1c2126;
+    --vz-text-muted: #5a6570;
+    --vz-border: #d3d9de;
+    --vz-control: #808b95;
+    color-scheme: light;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+body {
+  background: var(--vz-background);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+h2 {
+  font-size: 1.077em;
+  font-weight: 600;
+}
+h3 {
+  font-size: 1em;
+  font-weight: 600;
+}
+a {
+  color: inherit;
+}
+code {
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: 0.95em;
+}
+.icon {
+  display: block;
+  flex: none;
+}
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input[type='text'],
+input[type='search'] {
+  height: var(--control-height);
+  padding: 0 8px;
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover:not(:disabled),
+select:hover:not(:disabled) {
+  background: var(--hover);
+}
+select {
+  padding: 0 4px;
+  cursor: pointer;
+}
+option,
+optgroup {
+  background: var(--surface);
+  color: var(--text);
+}
+:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.quiet {
+  padding: 0 5px;
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+button.quiet:hover:not(:disabled) {
+  background: var(--hover);
+}
+button.icon-button {
+  width: var(--control-height);
+  padding: 0;
+  background: none;
+  border-color: transparent;
+}
+button.icon-button:hover:not(:disabled),
+button.icon-button[aria-pressed='true'],
+button[aria-expanded='true']:not(.more) {
+  background: var(--selected);
+}
+button.primary {
+  background: var(--accent);
+  color: var(--vz-accent-text);
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--accent) 85%, var(--text));
+}
+input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+input[type='search']::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+input[type='checkbox'],
+input[type='range'],
+progress {
+  accent-color: var(--accent);
+}
+input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex: none;
+}
+input[type='range'] {
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+}
+input[type='color'] {
+  width: 34px;
+  height: var(--control-height);
+  padding: 2px;
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+[aria-invalid='true'] {
+  border-color: var(--error) !important;
+}
+
+.hint,
+.unit {
+  color: var(--text-muted);
+}
+.mistake {
+  color: var(--error);
+}
+.spacer {
+  flex: 1;
+}
+.scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.segments {
+  display: flex;
+}
+.segments button {
+  border-radius: 0;
+  background: none;
+}
+.segments button + button {
+  margin-left: -1px;
+}
+.segments button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.segments button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.segments button[aria-pressed='true'] {
+  background: var(--selected);
+  font-weight: 600;
+  /* The state must not depend on the shade alone. */
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 62px 1fr 52px;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-height);
+}
+.slider output {
+  text-align: right;
+}
+
+.popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 12px;
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
+}
+.popover h3 {
+  margin-bottom: 8px;
+}
+.popover li > button:not(.icon-button) {
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  justify-content: space-between;
+  text-align: left;
+  background: none;
+  border-color: transparent;
+}
+.popover li > button:hover {
+  background: var(--hover);
+}
+.popover .hint {
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

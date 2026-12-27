@@ -1,0 +1,144 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test as base, expect, type Page } from '@playwright/test';
+import { cameraFor } from '../sdk/src/state';
+import { VISUALIZAIR, WORK } from './paths';
+
+export interface Server {
+  /** With the token, as the terminal shows it. */
+  address: string;
+  origin: string;
+  style: string;
+}
+
+/** The real server on a free port, with its own style file and an empty folder for saved views. */
+export async function startServer(
+  folders: string[],
+  options: string[] = [],
+): Promise<Server & { stop(): Promise<void> }> {
+  const settings = mkdtempSync(join(tmpdir(), 'visualizair-e2e-'));
+  const style = join(settings, 'style.toml');
+  writeFileSync(style, 'version = 1\n');
+  // Without --port the server looks for a free one itself, starting at its usual port.
+  const child = spawn(VISUALIZAIR, ['serve', ...folders, '--no-open', '--style', style, ...options], {
+    env: { ...process.env, XDG_DATA_HOME: settings, XDG_CONFIG_HOME: settings, LOCALAPPDATA: settings },
+  });
+  const address = await printedAddress(child);
+  const stop = async () => {
+    const ended = new Promise((resolve) => child.once('exit', resolve));
+    child.kill();
+    await ended;
+    rmSync(settings, { recursive: true, force: true });
+  };
+  return { address, origin: new URL(address).origin, style, stop };
+}
+
+function printedAddress(child: ChildProcess): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let output = '';
+    const read = (data: Buffer) => {
+      output += data.toString();
+      const address = /http:\S+token=\S+/.exec(output);
+      if (address) resolve(address[0]);
+    };
+    child.stdout!.on('data', read);
+    child.stderr!.on('data', read);
+    child.on('exit', (code, signal) =>
+      reject(new Error(`The server ended with ${code ?? signal}:\n${output}`)),
+    );
+  });
+}
+
+/** The box of the recording "day", see make_dataset.py. */
+const BOX: [number, number, number, number] = [8, 49.2, 12, 52.985];
+
+export class ViewerPage {
+  constructor(readonly page: Page) {}
+
+  async loaded(): Promise<void> {
+    await expect(this.page.locator('.load-status')).toContainText('points, every position');
+  }
+
+  /** Where a place is on the screen while the map shows the whole recording from above. */
+  async at(longitude: number, latitude: number): Promise<{ x: number; y: number }> {
+    const map = (await this.page.locator('.map').boundingBox())!;
+    const camera = cameraFor(BOX, map.width, map.height);
+    const pixels = (512 * 2 ** camera.zoom) / 360;
+    const north = (degrees: number) =>
+      (Math.log(Math.tan(Math.PI / 4 + (degrees * Math.PI) / 360)) * 180) / Math.PI;
+    return {
+      x: map.x + map.width / 2 + (longitude - camera.longitude) * pixels,
+      y: map.y + map.height / 2 - (north(latitude) - north(camera.latitude)) * pixels,
+    };
+  }
+
+  /** The name that the map shows for the flight at a place, or null if none is drawn there. */
+  async flightAt(longitude: number, latitude: number): Promise<string | null> {
+    const { x, y } = await this.at(longitude, latitude);
+    // From outside: the map only looks again when the pointer moves.
+    await this.page.mouse.move(x + 30, y + 30);
+    await this.page.mouse.move(x, y);
+    const label = this.page.locator('.hover-label strong');
+    // On a busy computer the answer takes longer. Afterwards a label of the place before has time to go.
+    await label.waitFor({ timeout: 1500 }).catch(() => undefined);
+    await this.page.waitForTimeout(200);
+    return (await label.count()) > 0 ? label.textContent() : null;
+  }
+
+  async click(longitude: number, latitude: number, modifier?: 'Control'): Promise<void> {
+    const { x, y } = await this.at(longitude, latitude);
+    if (modifier) await this.page.keyboard.down(modifier);
+    await this.page.mouse.click(x, y);
+    if (modifier) await this.page.keyboard.up(modifier);
+  }
+
+  count = () => this.page.locator('.flight-count p');
+  /** For a click or a drag on the timeline: a share of its width, and the height that is not covered by handles. */
+  async timeline(share: number): Promise<{ x: number; y: number }> {
+    const plot = (await this.page.locator('.timeline-plot').boundingBox())!;
+    return { x: plot.x + share * plot.width, y: plot.y + 20 };
+  }
+
+  tab = (name: 'Filters' | 'Flights') => this.page.getByRole('tab', { name }).click();
+  details = () => this.page.getByRole('complementary', { name: 'Selected flight' });
+  row = (callsign: string) => this.page.getByRole('row').filter({ hasText: callsign });
+}
+
+interface Fixtures {
+  /** The recording "day", open and loaded. */
+  viewer: ViewerPage;
+  /** Errors of the browser in this test. They fail it, unless the test empties the list. */
+  problems: string[];
+}
+
+export const test = base.extend<Fixtures, { server: Server }>({
+  server: [
+    async ({}, use) => {
+      const server = await startServer([join(WORK, 'datasets')]);
+      await use(server);
+      await server.stop();
+    },
+    { scope: 'worker' },
+  ],
+  problems: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('pageerror', (error) => problems.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') problems.push(message.text());
+    });
+    await use(problems);
+    expect(problems).toEqual([]);
+  },
+  viewer: async ({ page, server, problems }, use) => {
+    void problems;
+    writeFileSync(server.style, 'version = 1\n');
+    await page.goto(server.address);
+    const viewer = new ViewerPage(page);
+    await viewer.loaded();
+    await use(viewer);
+  },
+});
+
+export { expect };

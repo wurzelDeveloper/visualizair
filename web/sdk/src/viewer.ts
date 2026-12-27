@@ -1,0 +1,797 @@
+import type { TrackRamp } from '@visualizair/tracks';
+import { Api, ApiError, type AreaSearch, isAbort, type ServerConfig } from './api.ts';
+import { Emitter } from './emitter.ts';
+import { visibleFlights } from './filter.ts';
+import { FlightLayers } from './flightLayers.ts';
+import { Hover } from './hover.ts';
+import { DEFAULT_BUDGET, Loader } from './loader.ts';
+import { flightsOnMap } from './onMap.ts';
+import { PlaybackClock } from './playback.ts';
+import { type Insets, Stage } from './stage.ts';
+import {
+  type Box,
+  cameraFor,
+  datasetDefaults,
+  fitState,
+  initialState,
+  PITCH_3D,
+  sameCamera,
+} from './state.ts';
+import { createStore, equal } from './store.ts';
+import { autoOpacity, flightColors, trackLook, trackRamp } from './style/index.ts';
+import type {
+  DatasetDetail,
+  FlightDetail,
+  FlightTable,
+  OpenDataset,
+  ResolvedStyle,
+  Store,
+  StyleAnswer,
+  TrackChunk,
+  ViewerApi,
+  ViewerEvents,
+  ViewerState,
+} from './types.ts';
+
+export interface ViewerParts {
+  api: Api;
+  style: StyleAnswer;
+  config: ServerConfig;
+}
+
+/** Smaller than this, not even one airport day fits. */
+const SMALLEST_BUDGET = 500_000;
+/** Selected flights beyond this many are drawn from the loaded chunks and not at the finest level. */
+const MOST_DETAILS = 20;
+/** Details of flights that stay in memory. */
+const KEPT_DETAILS = 50;
+const TILT_MS = 700;
+/** An area is searched only when time window and altitude band have rested for so long. */
+const SEARCH_DELAY_MS = 150;
+/** The flights on the map are counted this often while something moves. */
+const COUNT_INTERVAL_MS = 100;
+/** The automatic opacity comes this much closer to its goal: about two thirds of the way in this time. */
+const FADE_MS = 250;
+/** A difference in opacity that nobody sees. */
+const SAME_OPACITY = 0.002;
+/** Losing the graphics card twice within this time means that starting again does not help. */
+const CONTEXT_LOSS_MS = 20_000;
+
+/** Asks the server for style and settings and puts the map into an element. Rejects if either is impossible. */
+export async function createViewer(container: HTMLElement, api = new Api()): Promise<Viewer> {
+  const [style, config] = await Promise.all([api.style(), api.config()]);
+  return new Viewer(container, { api, style, config });
+}
+
+export class Viewer implements ViewerApi {
+  readonly store: Store<ViewerState> = createStore(initialState());
+  readonly playback: PlaybackClock;
+  insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  private readonly container: HTMLElement;
+  private readonly api: Api;
+  private readonly config: ServerConfig;
+  private readonly emitter = new Emitter<ViewerEvents>();
+  private readonly hover: Hover;
+  private readonly prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+  /** Follows only the event. Whoever reads `matches` in between could make the browser leave out the event. */
+  private systemIsDark = this.prefersDark.matches;
+  private readonly prefersStill = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private readonly stopEvents: () => void;
+  private stage: Stage | null = null;
+  private lostContextAt = -Infinity;
+  private readonly toldErrors = new Set<string>();
+  /** Errors from the time before anybody listened. */
+  private untoldErrors: ViewerEvents['error'][] = [];
+  private destroyed = false;
+
+  private answer: StyleAnswer;
+  private stylesAsked: AbortController | null = null;
+  private open: OpenDataset | null = null;
+  private opening: AbortController | null = null;
+  private loader: Loader | null = null;
+  private layers: FlightLayers | null = null;
+  private maxPoints = DEFAULT_BUDGET;
+
+  private chunks: TrackChunk[] = [];
+  private colors: Uint8Array = new Uint8Array();
+  private ramp: TrackRamp | null = null;
+  /** What the map shows. During playback the state follows this a few times per second. */
+  private live: { window: [number, number]; cursor: number | null };
+  private altitudeScale = 0;
+  private tilt: { from: number; to: number; begin: number } | null = null;
+  private hovered: number | null = null;
+  private highlighted: number | null = null;
+  private moment: { flight: number; time: number } | null = null;
+  private details = new Map<number, Promise<FlightDetail>>();
+  /** Ends with the open dataset. */
+  private closing = new AbortController();
+  private search: { area: AreaSearch; controller: AbortController } | null = null;
+
+  private onMapNow = 0;
+  private shownNow: Uint8Array | null = null;
+  private countTimer: ReturnType<typeof setTimeout> | undefined;
+  private countedAt = -Infinity;
+  /** After one that took long, the next count waits longer. */
+  private countPause = COUNT_INTERVAL_MS;
+  private opacityNow = autoOpacity(0);
+  private fadedAt: number | null = null;
+
+  private frame: number | null = null;
+  private dirty = false;
+  /** True while the state of a new dataset is set. */
+  private switching = false;
+
+  constructor(container: HTMLElement, { api, style, config }: ViewerParts) {
+    this.container = container;
+    this.api = api;
+    this.answer = style;
+    this.config = config;
+    this.live = { window: this.store.get().timeWindow, cursor: null };
+    this.playback = new PlaybackClock({
+      period: () => (this.open ? [this.open.detail.start, this.open.detail.end] : [0, 0]),
+      window: () => this.store.get().timeWindow,
+      show: (window, cursor, settled) => {
+        this.live = { window, cursor };
+        this.followWindow();
+        if (settled) this.store.set({ timeWindow: window, cursor });
+      },
+      onSettings: (playback) => this.store.set({ playback }),
+      requestFrame: () => this.requestFrame(),
+    });
+    this.hover = new Hover({
+      pick: (x, y) => this.pick(x, y),
+      isBusy: () => this.playback.playing || (this.stage?.isMoving ?? false),
+      onHover: (hover) => {
+        if (this.hovered !== (hover?.index ?? null)) {
+          this.hovered = hover?.index ?? null;
+          this.stage?.setCursor(hover ? 'pointer' : '');
+          this.redraw();
+        }
+        this.emitter.emit('hover', hover);
+      },
+    });
+    this.stage = this.createStage();
+    this.store.subscribe(null, (state, changed) => this.onState(state, changed));
+    this.prefersDark.addEventListener('change', this.onPrefersDark);
+    this.stopEvents = api.events(
+      ({ type }) => void (type === 'style' ? this.reloadStyle() : this.reloadDatasets()),
+      () => {
+        void this.reloadStyle();
+        void this.reloadDatasets();
+      },
+    );
+  }
+
+  get current(): OpenDataset | null {
+    return this.open;
+  }
+
+  get style(): StyleAnswer {
+    return this.answer;
+  }
+
+  get mode(): 'dark' | 'light' {
+    const { theme } = this.store.get();
+    if (theme !== 'auto') return theme;
+    return this.systemIsDark ? 'dark' : 'light';
+  }
+
+  get onMap(): number {
+    return this.onMapNow;
+  }
+
+  get shown(): Uint8Array | null {
+    return this.shownNow;
+  }
+
+  get opacity(): number {
+    return this.opacityNow;
+  }
+
+  get foreignMap(): string | null {
+    return this.stage?.foreignMap ?? null;
+  }
+
+  get budget(): number {
+    return this.maxPoints;
+  }
+
+  set budget(points: number) {
+    this.maxPoints = Math.max(points, SMALLEST_BUDGET);
+    this.loader?.setBudget(this.maxPoints);
+  }
+
+  on<K extends keyof ViewerEvents>(event: K, listener: (value: ViewerEvents[K]) => void): () => void {
+    const stop = this.emitter.on(event, listener);
+    if (event === 'error') {
+      const untold = this.untoldErrors;
+      this.untoldErrors = [];
+      for (const error of untold) this.emitter.emit('error', error);
+    }
+    return stop;
+  }
+
+  // ---------------------------------------------------------------- dataset
+
+  /** The old dataset stays on the map until the new one can replace it. A later call ends an earlier one silently. */
+  async openDataset(id: string, state: Partial<ViewerState> = {}): Promise<void> {
+    this.opening?.abort();
+    const controller = new AbortController();
+    this.opening = controller;
+    try {
+      const { signal } = controller;
+      const [detail, flights] = await Promise.all([
+        this.api.dataset(id, signal),
+        this.api.flights(id, signal),
+      ]);
+      if (this.opening === controller) this.showDataset(detail, flights, state);
+    } catch (error) {
+      if (this.opening === controller) throw error;
+    } finally {
+      if (this.opening === controller) this.opening = null;
+    }
+  }
+
+  restore(state: Partial<ViewerState>): boolean {
+    if (!this.open) return false;
+    const { state: fitting, outside } = fitState(state, this.open.detail, this.open.flights);
+    this.playback.pause();
+    this.store.set(fitting);
+    return !outside;
+  }
+
+  private showDataset(detail: DatasetDetail, flights: FlightTable, wanted: Partial<ViewerState>): void {
+    this.closeDataset();
+    const { state } = fitState(wanted, detail, flights);
+    const old = this.store.get();
+    const view = state.view ?? old.view;
+    const flat = view.mode === '2d';
+    const defaults = datasetDefaults(detail, cameraFor(detail.box, ...this.size(), !flat));
+    const camera = state.camera ?? defaults.camera;
+    const next: Partial<ViewerState> = {
+      ...defaults,
+      ...state,
+      dataset: detail.id,
+      camera: flat ? { ...camera, pitch: 0, bearing: 0 } : camera,
+    };
+
+    const visible = new Uint8Array(flights.length).fill(1);
+    this.open = {
+      ...{ detail, flights, visible, visibleCount: flights.length },
+      ...{ areaIds: null, searching: false, airborne: null },
+    };
+    this.layers = new FlightLayers(detail.chunks);
+    this.loader = new Loader({
+      chunks: detail.chunks,
+      budget: this.maxPoints,
+      fetch: (key, level, signal) => this.api.chunk(detail.id, key, level, signal),
+      onChunks: (chunks) => {
+        this.chunks = chunks;
+        this.countSoon();
+        this.redraw();
+      },
+      onProgress: (progress) => this.emitter.emit('progress', progress),
+    });
+    this.switching = true;
+    try {
+      this.store.set(next);
+    } finally {
+      this.switching = false;
+    }
+    const { timeWindow, cursor, playback } = this.store.get();
+    this.live = { window: timeWindow, cursor: null };
+    this.playback.configure(playback);
+    if (cursor !== null) this.playback.seek(cursor);
+    this.applyView(false);
+    this.stage?.jumpTo(this.store.get().camera);
+    this.filter();
+    this.restyle();
+    this.loadDetails();
+    this.followWindow();
+    this.count();
+    this.opacityNow = this.wantedOpacity();
+    this.emitter.emit('dataset', this.open);
+    void this.loadAirborne(detail);
+  }
+
+  /** Only the timeline needs it, and it takes longer than the rest, so the map does not wait for it. */
+  private async loadAirborne(detail: DatasetDetail): Promise<void> {
+    try {
+      const airborne = await this.api.airborne(detail.id, this.closing.signal);
+      if (this.open?.detail !== detail) return;
+      this.open = { ...this.open, airborne };
+      this.emitter.emit('filtered', this.open);
+    } catch (error) {
+      if (this.open?.detail === detail) this.tell(error, 'The number of aircraft in the air is missing');
+    }
+  }
+
+  private closeDataset(): void {
+    this.loader?.destroy();
+    this.loader = null;
+    this.layers = null;
+    this.closing.abort();
+    this.closing = new AbortController();
+    clearTimeout(this.countTimer);
+    this.countTimer = undefined;
+    this.search?.controller.abort();
+    this.search = null;
+    this.open = null;
+    this.shownNow = null;
+    this.chunks = [];
+    this.details = new Map();
+    this.highlighted = null;
+    this.moment = null;
+    this.hover.leave();
+    this.playback.reset();
+  }
+
+  private async reloadDatasets(): Promise<void> {
+    try {
+      this.emitter.emit('datasets', await this.api.datasets());
+      const { open } = this;
+      if (!open) return;
+      const { detail } = open;
+      const { version } = await this.api.dataset(detail.id);
+      // The numbers of the flights may have changed, so nothing of the old files can be kept. `open` itself is another
+      // object after every change of a filter.
+      if (version !== detail.version && this.open?.detail === detail) {
+        await this.openDataset(detail.id, this.store.get());
+      }
+    } catch (error) {
+      if (!this.destroyed) this.tell(error);
+    }
+  }
+
+  // ---------------------------------------------------------------- state
+
+  private onState(state: Readonly<ViewerState>, changed: ReadonlySet<keyof ViewerState>): void {
+    // `showDataset` brings the rest up to date afterwards, all at once.
+    if (this.switching) {
+      if (changed.has('theme')) this.showMode();
+      return;
+    }
+    if (changed.has('playback')) this.playback.configure(state.playback);
+    if (changed.has('timeWindow') || changed.has('cursor')) this.adoptTime(state);
+    if (changed.has('camera') && this.stage && !sameCamera(state.camera, this.stage.camera)) {
+      this.stage.jumpTo(state.camera);
+    }
+    if (changed.has('view')) this.applyView(!changed.has('camera'));
+    if (changed.has('theme')) this.showMode();
+    if (changed.has('filter') || changed.has('altitude')) this.filter();
+    else if (changed.has('timeWindow') || changed.has('playback')) this.searchArea();
+    if (changed.has('selection')) {
+      this.paint();
+      this.loadDetails();
+    }
+    if (changed.has('style')) this.restyle();
+  }
+
+  /** The clock writes the time into the state too. Then both agree already, and there is nothing to do. */
+  private adoptTime({ timeWindow, cursor }: Readonly<ViewerState>): void {
+    if (equal({ window: timeWindow, cursor }, this.live)) return;
+    if (cursor !== null && cursor !== this.live.cursor) this.playback.seek(cursor);
+    // In playback the window is the trail. Whoever sets another one wants to see that and not the playback.
+    else if (this.live.cursor !== null) this.playback.leave(timeWindow);
+    else {
+      this.live = { window: timeWindow, cursor: null };
+      this.followWindow();
+    }
+  }
+
+  /** After the window or the cursor moved. */
+  private followWindow(): void {
+    const { window, cursor } = this.live;
+    this.loader?.update(window, cursor ?? window[0]);
+    this.countSoon();
+    this.redraw();
+  }
+
+  // ---------------------------------------------------------------- filter
+
+  private filter(): void {
+    if (!this.open) return;
+    this.stage?.showArea(this.store.get().filter.area?.polygon ?? null);
+    this.searchArea();
+    this.applyFilter();
+  }
+
+  /** Asks the server for the flights in the area, if the question is a new one. */
+  private searchArea(): void {
+    const { open } = this;
+    if (!open) return;
+    const area = this.areaSearch(open.detail);
+    if (equal(this.search?.area ?? null, area)) return;
+    const isOther = !equal(this.search?.area.polygon ?? null, area?.polygon ?? null);
+    this.search?.controller.abort();
+    const search = area && { area, controller: new AbortController() };
+    this.search = search;
+    // The flights of the same area at another time stay until the new ones are known, those of another area do not.
+    this.open = { ...open, areaIds: isOther ? null : open.areaIds, searching: area !== null };
+    if (search) setTimeout(() => void this.askForArea(open.detail, search), isOther ? 0 : SEARCH_DELAY_MS);
+  }
+
+  /** The area with the limits that count now. During playback that is the time window from before. */
+  private areaSearch({ start, end }: DatasetDetail): AreaSearch | null {
+    const { filter, timeWindow, playback, altitude } = this.store.get();
+    if (!filter.area) return null;
+    const [from, to] = playback.window ?? timeWindow;
+    return {
+      polygon: filter.area.polygon,
+      ...((from > start || to < end) && { start: from, end: to }),
+      ...(altitude[0] !== null && { altitudeMin: altitude[0] }),
+      ...(altitude[1] !== null && { altitudeMax: altitude[1] }),
+    };
+  }
+
+  private async askForArea(detail: DatasetDetail, search: NonNullable<Viewer['search']>): Promise<void> {
+    if (this.search !== search) return;
+    let areaIds = this.open!.areaIds;
+    try {
+      areaIds = await this.api.search(detail.id, search.area, search.controller.signal);
+    } catch (error) {
+      if (this.search === search) this.tell(error, 'The flights in the area could not be found');
+    }
+    if (this.search !== search) return;
+    this.open = { ...this.open!, areaIds, searching: false };
+    this.applyFilter();
+  }
+
+  private applyFilter(): void {
+    const open = this.open!;
+    const { filter, altitude } = this.store.get();
+    const visible = visibleFlights(open.flights, filter, open.areaIds, altitude);
+    const visibleCount = visible.reduce((sum, flag) => sum + flag, 0);
+    this.open = { ...open, visible, visibleCount };
+    if (this.hovered !== null && visible[this.hovered] === 0) this.hover.leave();
+    this.paint();
+    this.emitter.emit('filtered', this.open);
+  }
+
+  // ---------------------------------------------------------------- what is on the map
+
+  private countSoon(): void {
+    if (this.destroyed || this.countTimer !== undefined || !this.open) return;
+    const wait = Math.max(0, this.countedAt + this.countPause - performance.now());
+    this.countTimer = setTimeout(() => this.count(), wait);
+  }
+
+  private count(): void {
+    clearTimeout(this.countTimer);
+    this.countTimer = undefined;
+    if (!this.open) return;
+    const { detail, flights } = this.open;
+    const begin = performance.now();
+    const shown = flightsOnMap({
+      flights,
+      infos: detail.chunks,
+      chunks: this.chunks,
+      colors: this.colors,
+      timeWindow: this.live.window,
+      altitude: this.store.get().altitude,
+    });
+    this.countedAt = performance.now();
+    this.countPause = Math.max(COUNT_INTERVAL_MS, 10 * (this.countedAt - begin));
+    const before = this.shownNow;
+    if (before?.length === shown.length && shown.every((flag, i) => flag === before[i])) return;
+    this.shownNow = shown;
+    this.onMapNow = shown.reduce((sum, flag) => sum + flag, 0);
+    this.emitter.emit('onMap', this.onMapNow);
+    this.redraw();
+  }
+
+  private wantedOpacity(): number {
+    const { opacity } = trackLook(this.look, this.store.get().style);
+    return opacity === 'auto' ? autoOpacity(this.onMapNow) : opacity;
+  }
+
+  /** Moves the opacity towards its goal. Only a number of the layer changes, so this costs no more than any frame. */
+  private fade(now: number): void {
+    const goal = this.wantedOpacity();
+    if (goal === this.opacityNow) return void (this.fadedAt = null);
+    const isAuto = trackLook(this.look, this.store.get().style).opacity === 'auto';
+    const step = this.fadedAt === null ? 0 : now - this.fadedAt;
+    this.fadedAt = now;
+    this.opacityNow += (goal - this.opacityNow) * (1 - Math.exp(-step / FADE_MS));
+    // The slider has to follow the hand.
+    if (!isAuto || this.prefersStill.matches || Math.abs(goal - this.opacityNow) < SAME_OPACITY)
+      this.opacityNow = goal;
+    this.redraw();
+  }
+
+  // ---------------------------------------------------------------- style
+
+  private get look(): ResolvedStyle {
+    return this.answer[this.mode];
+  }
+
+  private async reloadStyle(): Promise<void> {
+    // Two answers could arrive in the wrong order.
+    this.stylesAsked?.abort();
+    this.stylesAsked = new AbortController();
+    try {
+      this.answer = await this.api.style(this.stylesAsked.signal);
+      this.showMode();
+    } catch (error) {
+      if (!this.destroyed) this.tell(error);
+    }
+  }
+
+  private readonly onPrefersDark = ({ matches }: MediaQueryListEvent): void => {
+    this.systemIsDark = matches;
+    if (this.store.get().theme === 'auto') this.showMode();
+  };
+
+  /** Applies the style file in the mode that is wanted now, to map and page. */
+  private showMode(): void {
+    if (this.destroyed) return;
+    this.stage?.applyStyle(this.look);
+    this.restyle();
+    this.emitter.emit('style', this.answer);
+  }
+
+  private restyle(): void {
+    this.ramp = trackRamp(this.look, this.store.get().style, this.open?.flights ?? null);
+    this.paint();
+  }
+
+  /** One colour per flight, from style, filter and selection. */
+  private paint(): void {
+    if (this.open) {
+      const { flights, visible } = this.open;
+      this.colors = flightColors(this.look, this.store.get().style, flights, visible, this.selected());
+      this.countSoon();
+    }
+    this.redraw();
+  }
+
+  /** Flight indices of the selection. */
+  private selected(): number[] {
+    const { open } = this;
+    if (!open) return [];
+    return this.store
+      .get()
+      .selection.map((flight) => open.flights.indexOf(flight))
+      .filter((index) => index >= 0);
+  }
+
+  // ---------------------------------------------------------------- single flights
+
+  detail(flightId: number): Promise<FlightDetail> {
+    if (!this.open) return Promise.reject(new Error('No dataset is open'));
+    const { details } = this;
+    let detail = details.get(flightId);
+    if (!detail) {
+      detail = this.api.flight(this.open.detail.id, flightId);
+      detail.catch(() => details.delete(flightId));
+      const oldest = details.keys().next();
+      if (details.size >= KEPT_DETAILS && !oldest.done) details.delete(oldest.value);
+    } else {
+      details.delete(flightId);
+    }
+    // The last one in the map is the most recently used.
+    details.set(flightId, detail);
+    return detail;
+  }
+
+  /** The selected flights are drawn with every recorded point. */
+  private loadDetails(): void {
+    const { layers, open } = this;
+    for (const flight of this.store.get().selection.slice(-MOST_DETAILS)) {
+      this.detail(flight).then(
+        (detail) => {
+          if (this.layers !== layers) return;
+          layers!.setDetail(open!.flights.indexOf(flight), detail);
+          this.redraw();
+        },
+        (error: unknown) => {
+          if (this.layers === layers) this.tell(error, 'The selected flight could not be loaded');
+        },
+      );
+    }
+  }
+
+  highlight(index: number | null): void {
+    if (index === this.highlighted) return;
+    this.highlighted = index;
+    this.redraw();
+  }
+
+  highlightMoment(flightId: number | null, time?: number): void {
+    const flight = flightId === null ? -1 : (this.open?.flights.indexOf(flightId) ?? -1);
+    const moment = flight >= 0 && time !== undefined ? { flight, time } : null;
+    if (equal(moment, this.moment)) return;
+    this.moment = moment;
+    this.redraw();
+  }
+
+  private pick(x: number, y: number): number | null {
+    return this.stage?.pick(x, y) ?? null;
+  }
+
+  private onClick(x: number, y: number, add: boolean): void {
+    if (!this.open) return;
+    const index = this.pick(x, y);
+    const { selection } = this.store.get();
+    if (index === null) {
+      if (!add) this.store.set({ selection: [] });
+      return;
+    }
+    const flight = this.open.flights.idOf(index);
+    const others = selection.filter((id) => id !== flight);
+    if (!add) this.store.set({ selection: [flight] });
+    else this.store.set({ selection: others.length < selection.length ? others : [...others, flight] });
+  }
+
+  // ---------------------------------------------------------------- camera
+
+  flyToFlight(flightId: number): void {
+    const { flights } = this.open ?? {};
+    const index = flights?.indexOf(flightId) ?? -1;
+    if (!flights || index < 0) return;
+    const box = ['west', 'south', 'east', 'north'].map((side) => flights.value(side, index));
+    if (box.every((value) => typeof value === 'number')) this.stage?.flyTo(box as Box, this.insets);
+  }
+
+  fitDataset(): void {
+    const box = this.open?.detail.box;
+    if (box) this.stage?.flyTo(box, this.insets);
+  }
+
+  private applyView(animated: boolean): void {
+    const { mode, exaggeration } = this.store.get().view;
+    const to = mode === '3d' ? exaggeration : 0;
+    const wasFlat = (this.tilt?.to ?? this.altitudeScale) === 0;
+    this.stage?.allowTilt(mode === '3d');
+    // Only the switch itself is animated. The slider for the exaggeration has to follow the hand.
+    if (!animated || this.prefersStill.matches || wasFlat === (to === 0)) {
+      this.tilt = null;
+      this.altitudeScale = to;
+    } else {
+      this.tilt = { from: this.altitudeScale, to, begin: performance.now() };
+    }
+    if (animated && wasFlat !== (to === 0)) {
+      this.stage?.easeTo({ pitch: to === 0 ? 0 : PITCH_3D, bearing: 0 }, TILT_MS);
+    }
+    this.redraw();
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  private redraw(): void {
+    this.dirty = true;
+    this.requestFrame();
+  }
+
+  private requestFrame(): void {
+    if (this.destroyed) return;
+    this.frame ??= requestAnimationFrame(this.onFrame);
+  }
+
+  /** Runs only while something changes. */
+  private readonly onFrame = (now: number): void => {
+    this.frame = null;
+    this.playback.advance(now);
+    if (this.tilt) this.advanceTilt(this.tilt);
+    this.fade(now);
+    if (!this.dirty || !this.stage) return;
+    this.dirty = false;
+    this.stage.setLayers(this.buildLayers(this.stage));
+  };
+
+  private advanceTilt({ from, to, begin }: NonNullable<Viewer['tilt']>): void {
+    const share = Math.min(1, Math.max(0, performance.now() - begin) / TILT_MS);
+    this.altitudeScale = from + (to - from) * (1 - (1 - share) ** 3);
+    if (share === 1) this.tilt = null;
+    this.redraw();
+  }
+
+  private buildLayers(stage: Stage): ReturnType<FlightLayers['build']> {
+    if (!this.layers) return [];
+    const { style, altitude } = this.store.get();
+    return this.layers.build({
+      chunks: this.chunks,
+      flightColors: this.colors,
+      ramp: this.ramp,
+      style: this.look,
+      overrides: style,
+      opacity: this.opacityNow,
+      timeWindow: this.live.window,
+      cursor: this.live.cursor,
+      altitude,
+      altitudeScale: this.altitudeScale,
+      selected: this.selected(),
+      highlighted: this.highlighted ?? this.hovered,
+      moment: this.moment,
+      labelLayer: stage.labelLayer,
+    });
+  }
+
+  screenshot(): Promise<Blob> {
+    return this.stage?.screenshot() ?? Promise.reject(new Error('The map is not there'));
+  }
+
+  drawPolygon(): Promise<[number, number][] | null> {
+    this.hover.leave();
+    return this.stage?.drawArea() ?? Promise.resolve(null);
+  }
+
+  cancelDrawing(): void {
+    this.stage?.cancelDrawing();
+  }
+
+  // ---------------------------------------------------------------- map
+
+  private size(): [number, number] {
+    return [this.container.clientWidth, this.container.clientHeight];
+  }
+
+  private createStage(): Stage {
+    const { camera, filter, view } = this.store.get();
+    const stage = new Stage({
+      container: this.container,
+      style: this.look,
+      server: this.api.address,
+      foreignStyle: this.config.basemap.style,
+      camera,
+      onCamera: (moved) => {
+        if (!sameCamera(moved, this.store.get().camera)) this.store.set({ camera: moved });
+      },
+      onPointer: (x, y) => this.hover.move(x, y),
+      onPointerLeave: () => this.hover.leave(),
+      onClick: (x, y, add) => this.onClick(x, y, add),
+      onReady: () => this.redraw(),
+      onFallback: () => this.emitter.emit('style', this.answer),
+      onTooFewCorners: (corners) => this.emitter.emit('tooFewCorners', corners),
+      onContextLost: () => this.onContextLost(),
+      onError: (message, detail) => this.tell(new Error(detail), message),
+    });
+    stage.allowTilt(view.mode === '3d');
+    stage.showArea(filter.area?.polygon ?? null);
+    return stage;
+  }
+
+  /** The driver of the graphics card was reset, for example after standby. All data is still in memory. */
+  private onContextLost(): void {
+    if (this.destroyed || !this.stage) return;
+    const again = performance.now() - this.lostContextAt < CONTEXT_LOSS_MS;
+    this.lostContextAt = performance.now();
+    this.stage.destroy();
+    this.stage = null;
+    try {
+      if (again) throw new Error('The graphics card stopped twice in a short time');
+      this.stage = this.createStage();
+    } catch (error) {
+      this.tell(error, 'The map had to stop. Try a smaller limit for points, then reload the page');
+    }
+  }
+
+  /** Each message once: a broken map tile or a missing server would repeat it many times. */
+  private tell(error: unknown, summary?: string): void {
+    if (this.destroyed || isAbort(error)) return;
+    const text = error instanceof Error ? error.message : String(error);
+    const message = summary ?? text;
+    if (this.toldErrors.has(message + text)) return;
+    this.toldErrors.add(message + text);
+    if (error instanceof ApiError) setTimeout(() => this.toldErrors.delete(message + text), 10_000);
+    const told = summary ? { message, detail: text } : { message };
+    if (this.emitter.has('error')) this.emitter.emit('error', told);
+    else this.untoldErrors.push(told);
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.opening?.abort();
+    this.opening = null;
+    this.stylesAsked?.abort();
+    this.stopEvents();
+    this.prefersDark.removeEventListener('change', this.onPrefersDark);
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.closeDataset();
+    this.stage?.destroy();
+    this.stage = null;
+    this.emitter.clear();
+  }
+}

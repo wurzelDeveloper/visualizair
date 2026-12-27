@@ -1,0 +1,53 @@
+# Fallback for any other table. Every role lists the usual names; the first one present is used.
+# A unit is given only where the column name states it. All other units are measured, or asked for.
+title = "Table with usual column names"
+notes = [
+  "The file does not say where the data comes from. Set source_name and licence if you know them.",
+]
+ignore = ["hour", "serials", "lastcontact", "last_contact", "last_seen"]
+
+[match]
+columns = []
+
+[columns]
+time          = ["timestamp", "time", "datetime", "date_time", "time_utc", "timestamp_utc", "datetime_utc", "utc", "ts", "epoch", "unix_time", "unixtime"]
+position_time = ["position_time", "last_position", "lastposupdate", "time_position"]
+icao24        = ["icao24", "icao", "hex", "icao_address", "icao24bit"]
+latitude      = ["latitude", "lat", "latitude_deg", "lat_deg"]
+longitude     = ["longitude", "lon", "lng", "long", "longitude_deg", "lon_deg"]
+altitude      = [
+  { column = "altitude_m", unit = "m" },
+  { column = "altitude_ft", unit = "ft" },
+  { column = "alt_ft", unit = "ft" },
+  { column = "alt_m", unit = "m" },
+  { column = "baroaltitude_ft", unit = "ft" },
+  "baroaltitude", "baro_altitude", "alt_baro", "altitude", "alt",
+]
+geoaltitude   = [
+  { column = "geoaltitude_m", unit = "m" },
+  { column = "geoaltitude_ft", unit = "ft" },
+  "geoaltitude", "geo_altitude", "alt_geom",
+]
+groundspeed   = [
+  { column = "groundspeed_ms", unit = "m/s" },
+  { column = "groundspeed_kt", unit = "kt" },
+  { column = "groundspeed_kts", unit = "kt" },
+  "groundspeed", "ground_speed", "velocity", "gs", "speed",
+]
+vertical_rate = [
+  { column = "vertical_rate_ms", unit = "m/s" },
+  { column = "vertical_rate_fpm", unit = "ft/min" },
+  "vertical_rate", "vertrate", "baro_rate", "verticalrate", "vertical_speed", "rocd",
+]
+track         = ["track", "true_track", "track_deg", "course", "cog"]
+on_ground     = ["on_ground", "onground"]
+callsign      = ["callsign", "call_sign"]
+squawk        = ["squawk"]
+source_flight = ["source_flight", "flight_id"]
+flight_start  = "firstseen"
+flight_end    = "lastseen"
+origin        = ["origin", "departure"]
+destination   = ["destination", "arrival"]
+registration  = ["registration", "tail_number"]
+typecode      = ["typecode", "icao_type"]
+emitter_category = ["emitter_category", "category"]

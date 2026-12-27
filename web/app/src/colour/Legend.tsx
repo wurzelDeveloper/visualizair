@@ -1,0 +1,126 @@
+import { useMemo, useState } from 'react';
+import type { LegendEntry, LegendModel, OpenDataset } from '@visualizair/sdk';
+import { categoryLabel, columnLabel, count } from '../format';
+import { useStateKey } from '../hooks';
+import { Icon } from '../ui/Icon';
+import { Popover } from '../ui/Popover';
+import { LookPanel } from './LookPanel';
+import './colour.css';
+
+const SHORT = 8;
+
+/** What the colours on the map mean. Its button opens the controls for them. */
+export function Legend({ model, current }: { model: LegendModel; current: OpenDataset }) {
+  const overrides = useStateKey('style');
+  const changed = Object.keys(overrides).length > 0;
+  // Columns of the engine get the same words as in the filters.
+  const column = model.by !== null && !model.unit && !model.ramp ? model.by : null;
+  return (
+    <section className="legend" aria-label="Legend">
+      <header>
+        <h2>
+          {column
+            ? columnLabel(column)
+            : model.by && current.flights.column(model.by)
+              ? columnLabel(model.by)
+              : model.title}
+          {model.unit && <span className="unit"> {model.unit}</span>}
+        </h2>
+        <Popover
+          label="Change colours and lines"
+          button={
+            <>
+              Change
+              {changed && <span className="changed" title="Differs from the style file" />}
+            </>
+          }
+          buttonClass="quiet"
+          align="end"
+          side="above"
+          beside=".legend"
+          className="look-panel"
+        >
+          {() => <LookPanel current={current} />}
+        </Popover>
+      </header>
+      {model.ramp && <Ramp ramp={model.ramp} />}
+      <Entries entries={model.entries} label={(text) => (column ? categoryLabel(column, text) : text)} />
+      {model.missing && (
+        <ul className="entries">
+          <Entry entry={model.missing} />
+        </ul>
+      )}
+      {model.rules.length > 0 && (
+        <>
+          <h3>Rules of the style file</h3>
+          <Entries entries={model.rules} label={(text) => text} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function Ramp({ ramp }: { ramp: NonNullable<LegendModel['ramp']> }) {
+  const image = useMemo(() => {
+    const stops = Array.from(
+      { length: 33 },
+      (_, i) => ramp.colors[Math.round((i / 32) * (ramp.colors.length - 1))],
+    );
+    return `linear-gradient(to right, ${stops.join(', ')})`;
+  }, [ramp]);
+  return (
+    <div className="ramp">
+      <div className="ramp-bar" style={{ backgroundImage: image }} />
+      <ol>
+        {ramp.ticks.map((tick) => (
+          <li
+            key={tick.at}
+            style={{ left: `${tick.at * 100}%` }}
+            data-edge={
+              tick.label.length < 7 ? undefined : tick.at < 0.1 ? 'first' : tick.at > 0.9 ? 'last' : undefined
+            }
+          >
+            {tick.label}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function Entries({ entries, label }: { entries: LegendEntry[]; label: (text: string) => string }) {
+  const [open, setOpen] = useState(false);
+  if (entries.length === 0) return null;
+  const many = entries.length > SHORT + 1;
+  return (
+    <>
+      <ul className="entries">
+        {(many && !open ? entries.slice(0, SHORT) : entries).map((entry, i) => (
+          <Entry key={i} entry={{ ...entry, label: label(entry.label) }} />
+        ))}
+      </ul>
+      {many && (
+        <button type="button" className="quiet more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show fewer' : `${entries.length - SHORT} more`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Entry({ entry }: { entry: LegendEntry }) {
+  return (
+    <li>
+      {entry.color ? (
+        <span className="swatch" style={{ background: entry.color }} />
+      ) : (
+        <span className="swatch none">{entry.hidden && <Icon name="close" />}</span>
+      )}
+      <span className="name" title={entry.label}>
+        {entry.label}
+      </span>
+      {entry.hidden && <span className="hint">hidden</span>}
+      {entry.count !== null && !entry.hidden && <span className="count">{count(entry.count)}</span>}
+    </li>
+  );
+}

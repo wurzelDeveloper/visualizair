@@ -1,0 +1,164 @@
+.details {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 2;
+  width: var(--details-width);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+.details .scroll {
+  flex: 1;
+  min-height: 0;
+}
+.selection-steps {
+  display: flex;
+  align-items: center;
+  padding: 3px 6px 3px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.selection-steps span {
+  flex: 1;
+  color: var(--text-muted);
+}
+
+/* Laid out like the paper strips of air traffic control: fixed fields, separated by thin lines. */
+.strip {
+  border-bottom: 1px solid var(--line-strong);
+}
+.strip-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 6px 6px 14px;
+}
+.strip-name h2 {
+  font-size: 1.54em;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.strip-row > div {
+  padding: 4px 6px 6px 14px;
+}
+.strip-row > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+.strip-row dt,
+.facts dt {
+  color: var(--text-muted);
+}
+.strip-row dt {
+  font-size: var(--small);
+}
+.strip-row dd {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip-row dd.absent {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.strip-row.times dd:not(.reason) {
+  font-size: 1.15em;
+}
+.strip-row dd .unit {
+  font-size: 0.85em;
+  font-weight: 400;
+}
+.strip-row .reason {
+  font-size: var(--small);
+  font-weight: 400;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.details .actions {
+  display: flex;
+  gap: 6px;
+  padding: 10px 14px;
+}
+.details .actions button {
+  flex: 1;
+  padding: 0 6px;
+}
+
+.flight-chart {
+  padding: 0 14px 8px 8px;
+}
+.chart-readout {
+  min-height: 1.45em;
+  padding: 0 0 6px 6px;
+  white-space: pre-wrap;
+}
+.chart-box {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.chart-box canvas {
+  display: block;
+}
+.chart-line {
+  position: absolute;
+  top: 20px;
+  bottom: 18px;
+  left: 0;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.chart-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 0 0 6px;
+}
+.chart-note svg {
+  color: var(--warning);
+}
+.chart-waiting {
+  height: 300px;
+}
+.chart-problem {
+  padding: 4px 14px 14px;
+}
+
+.facts {
+  padding: 6px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 10px;
+  padding: 4px 0;
+}
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 560px) {
+  /* The strip alone would fill the panel. */
+  .details {
+    overflow: auto;
+  }
+  .details .scroll {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+.outside-window {
+  padding: 0 12px 10px;
+  color: var(--text-muted);
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@visualizair/app",
+  "version": "0.1.0-dev.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@visualizair/sdk": "0.1.0-dev.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
