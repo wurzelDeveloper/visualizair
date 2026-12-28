@@ -247,7 +247,7 @@ test('sorts the list, chooses columns, and works with the keyboard', async ({ pa
   await page.keyboard.press('Enter');
   await expect(viewer.details().getByRole('heading', { level: 2 })).toHaveText('TST138');
 
-  await page.getByRole('checkbox', { name: 'Only in the time window' }).check();
+  await page.getByRole('checkbox', { name: 'Only those on the map' }).check();
   const end = page.getByRole('textbox', { name: 'End of the time window' });
   await end.fill('00:30');
   await end.press('Enter');
@@ -426,7 +426,7 @@ test('counts what is on the map, and explains an empty map', async ({ page, view
   await expect(viewer.count()).toHaveText('1 of 43 flights on the map');
   await end.fill('05:00');
   await end.press('Enter');
-  await expect(viewer.count()).toHaveText('0 of 43 flights on the map1 pass the filters');
+  await expect(viewer.count()).toHaveText('0 of 43 flights on the map1 pass the filters at any time');
   const why = page.locator('.empty-map');
   await expect(why).toContainText('No flight is in the time window');
   await why.getByRole('button', { name: 'Go to the nearest flights' }).click();

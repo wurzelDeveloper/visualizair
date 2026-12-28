@@ -1,0 +1,37 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "title": "Quiet valley", "floor": 0, "ceiling": 3000, "colour": "green" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.3, 51.6],
+            [9.0, 51.6],
+            [9.0, 52.0],
+            [8.3, 52.0],
+            [8.3, 51.6]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "title": "Quiet hills", "floor": 1000, "ceiling": 5000, "colour": "blue" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.8, 51.7],
+            [9.6, 51.7],
+            [9.6, 52.1],
+            [8.8, 52.1],
+            [8.8, 51.7]
+          ]
+        ]
+      }
+    }
+  ]
+}

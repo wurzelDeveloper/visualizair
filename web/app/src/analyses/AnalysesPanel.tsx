@@ -6,7 +6,8 @@ import { Icon } from '../ui/Icon';
 import { useAnalyses, usePlugins } from './hooks';
 import { PanelCard } from './PanelCard';
 import { ParamForm } from './ParamForm';
-import { ResultCard, Traceback } from './ResultCard';
+import { PluginProblems } from './PluginProblems';
+import { ResultCard } from './ResultCard';
 import './analyses.css';
 
 /** The results, all that can be run, or the form of one analysis. */
@@ -78,7 +79,7 @@ export function AnalysesPanel() {
   return (
     // Its own element for each view, so that each begins at its top.
     <div key={showsList ? 'list' : 'results'} ref={box} className="analyses scroll">
-      <Problems problems={plugins.problems.filter(({ hint }) => !hint)} />
+      <PluginProblems />
       {showsList ? (
         <AnalysisList
           plugins={plugins.list}
@@ -208,35 +209,5 @@ function AnalysisList({ plugins, panels, shown, hints, onBack, onAnalysis, onPan
         </p>
       )}
     </>
-  );
-}
-
-/** The end of a path: enough to know the file, and it fits into the line. */
-const shortPath = (path: string, parts: number) => path.split(/[\\/]/).slice(-parts).join('/');
-
-/** What is wrong with plugins, for whoever writes them: where it is, and the way there. */
-function Problems({ problems }: { problems: readonly PluginProblem[] }) {
-  if (problems.length === 0) return null;
-  return (
-    <ul className="plugin-problems" aria-label="Problems of plugins">
-      {problems.map(({ plugin, message, file, line, detail }, i) => (
-        <li key={i} role="alert">
-          <Icon name="warning" />
-          <div>
-            <p>
-              {!message.includes(plugin) && <strong title={plugin}>{shortPath(plugin, 1)} </strong>}
-              {message}
-            </p>
-            {file && (
-              <p className="hint path" title={file}>
-                {shortPath(file, 2)}
-                {line !== null && `, line ${line}`}
-              </p>
-            )}
-            <Traceback text={detail} />
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }

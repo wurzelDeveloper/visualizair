@@ -1,19 +1,9 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { TestPage } from './page/main.ts';
+import { test } from './run.ts';
 
 /** Exists in the browser, where the functions given to `run` are executed. */
 declare const stage: TestPage;
-
-const test = base.extend<{ run: Page['evaluate'] }>({
-  run: async ({ page }, use) => {
-    const messages: string[] = [];
-    page.on('pageerror', (error) => messages.push(error.message));
-    await page.goto('/');
-    await page.waitForFunction('window.stage');
-    await use(page.evaluate.bind(page) as Page['evaluate']);
-    expect(messages).toEqual([]);
-  },
-});
 
 const WHITE = [255, 255, 255];
 const BLACK = [0, 0, 0];
@@ -623,6 +613,7 @@ test('no errors from deck.gl or WebGL with every prop in use', async ({ run }) =
         altitude: [0, 900],
         altitudeScale: 10,
         timeWindow: [EPOCH, EPOCH + 40],
+        periods: Float64Array.of(EPOCH, EPOCH + 10, EPOCH + 20, EPOCH + 35),
       },
       {
         chunks,

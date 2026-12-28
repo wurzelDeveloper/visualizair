@@ -24,8 +24,8 @@ from ..style.colors import suggest
 from .chart_check import check_chart
 from .errors import PluginError
 from .layers import Hexagons, Layer, Look, layer_of, specifications
-from .page import page_table, write_arrow
-from .scope import Scope
+from .page import MAX_ROWS, page_table, write_arrow
+from .scope import Scope, in_words
 from .tables import Column, Table, plain_value
 
 #: What a notebook and a terminal show of a table.
@@ -91,6 +91,8 @@ class Result:
         self.origin: dict[str, Any] = {}
         #: Specifications of the layers, with the scales of the style that was used.
         self._layer_specs: list[dict[str, Any]] | None = None
+        #: How many rows of a table the page gets.
+        self._page_rows = MAX_ROWS
 
     def _complete(self) -> None:
         """Check everything, and bring it into one form."""
@@ -147,7 +149,7 @@ class Result:
                 cells[layer.table.name].append(layer.cell)
         tables = []
         for table in self.tables:
-            page = page_table(table, cells[table.name])
+            page = page_table(table, cells[table.name], self._page_rows)
             write_arrow(page.arrow, folder / f"{table.name}.arrow")
             pq.write_table(table.arrow, folder / f"{table.name}.parquet", compression="zstd")
             tables.append(page.info)
@@ -180,7 +182,9 @@ class Result:
             for column in entry["columns"]:
                 time_ = "time" if column["kind"] == "time" else None
                 table.columns[column["name"]] = Column(
-                    column["title"], column["unit"], column["decimals"], column["hidden"], time_
+                    *(column[name] for name in ("title", "unit", "decimals", "hidden")),
+                    time_,
+                    column.get("event", False),  # results from before there was this field are still good
                 )
         for entry in info["tables"]:
             if link := entry["flights"]:
@@ -213,6 +217,8 @@ class Result:
         parts = []
         if self.origin.get("title"):
             parts.append(self.origin["title"])
+        if only := in_words(self.origin.get("scope", {})):
+            parts.append(f"Only: {only}")
         if self.facts:
             width = max(map(len, self.facts))
             parts.append(
@@ -231,6 +237,8 @@ class Result:
         parts = []
         if self.origin.get("title"):
             parts.append(f"<h4>{html.escape(self.origin['title'])}</h4>")
+        if only := in_words(self.origin.get("scope", {})):
+            parts.append(f"<p>Only: {html.escape(only)}</p>")
         if self.facts:
             rows = "".join(
                 f"<tr><th style='text-align:left'>{html.escape(label)}</th><td>{html.escape(format_value(value))}</td></tr>"

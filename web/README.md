@@ -51,14 +51,33 @@ sources. The build copies the types of the plugin interface to `types/`.
 Charts are Vega-Lite. Its library is larger than the rest of the page and is only loaded with the first chart. It runs
 without `eval`, and what a chart wants to load from an address is refused.
 
+## Airspaces, airports and attributes
+
+`viewer.aero` of the SDK loads and draws the aeronautical data; what of it is shown is the key `aero` of the state. The
+browser keeps the last choice for the next recording, a saved view brings its own. The parts in `app/src/airspace` are the
+tab, the card of a place, the search, the download and the import of files. Colours come from the style, in
+`[airspaces.groups]`. The page never loads anything from the internet itself: downloads are jobs of the server.
+
+`viewer.attributes` has the tables that plugins calculate about flights, such as landings. A flight passes if one of its
+rows has all chosen values, so the numbers beside each value are counted under the other choices of the same table
+(`app/src/filters`). If a table has a column with the moment of its events, only rows within the time window and the
+recurring times count, and the page says so. `viewer.moments` has these times; without a limit it is null and costs
+nothing.
+
+What a saved view names can be gone: a table, a column, a set of airspaces, the airspace of a filter. Such a condition
+hides nothing, its chip says why, and no analysis starts while the area of the filter is unknown.
+
 ## Test
 
 | Command                                     | What it tests                                                                      |
 | ------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `npm run typecheck`, `npm run format:check` | types and format                                                                   |
 | `npm test`                                  | logic, without a browser                                                           |
-| `npm run test:gpu`                          | the layer, pixel by pixel, on the graphics card                                    |
+| `npm run test:gpu`                          | the layers of tracks and airspaces, pixel by pixel, on the graphics card           |
 | `npm run test:e2e`                          | builds the page, imports small invented recordings and uses the page like a person |
+
+The end-to-end tests never use the internet. `e2e/downloads.ts` plays the address of openAIP, and the files in `e2e/files`
+are made up. `npm run test:e2e -- airspace filters` runs two of the files alone.
 
 The types of the server's answers are generated: after a change there, run
 `packages/visualizair-server/.venv/bin/python packages/visualizair-server/scripts/api_types.py`.
@@ -74,6 +93,6 @@ node web/bench/page.mjs 'http://127.0.0.1:8765/?token=development-token' my-day
 ```
 
 This measures the finished page, with all panels open: standing still, panning, playback, filter and 3D, and how long
-loading takes. `--density 5` does the same with a density map of about 5 km. The goal is 40 frames per second for a
-full day over Germany on the graphics chip of a laptop. Close other programs first, and compare only results of the
-same computer. `tracks/bench/run.mjs` measures the layer alone.
+loading takes. `--density 5` does the same with a density map of about 5 km, `--state` with a part of the state that you
+give as JSON, such as a time of day. The goal is 40 frames per second for a full day over Germany on the graphics chip of
+a laptop. Close other programs first, and compare only results of the same computer. `tracks/bench/run.mjs` measures the layer alone.

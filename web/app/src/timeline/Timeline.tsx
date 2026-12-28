@@ -57,7 +57,7 @@ export function Timeline() {
         <canvas
           ref={canvas}
           role="img"
-          aria-label="Aircraft in the air over time. The strong part passes the filters, hatching marks hours without data."
+          aria-label="Aircraft in the air over time. The strong part passes the filters, hatching marks hours without data, and times that are left out are pale."
         />
         <div data-part="before" />
         <div data-part="after" />

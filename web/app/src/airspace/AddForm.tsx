@@ -1,0 +1,171 @@
+import { useId, useMemo, useState } from 'react';
+import type { AeroInspection, AeroSetFields } from '@visualizair/sdk';
+import { drafts, FieldRow } from '../analyses/ParamForm';
+import { draftOf, fieldsOf, readDraft, type Draft, type Field } from '../analyses/schema';
+import { count } from '../format';
+import { NumberField } from '../ui/NumberField';
+import { isoDate, parseTime } from '../time';
+import { useAero } from './useAero';
+
+interface AddFormProps {
+  found: AeroInspection;
+  busy: boolean;
+  /** What the server said to the last attempt. */
+  mistake: string | null;
+  onBack: () => void;
+  onAdd: (options: Record<string, unknown>, set: AeroSetFields) => void;
+}
+
+/** What is in the files, what the user has to check, and from whom the data is. */
+export function AddForm({ found, busy, mistake, onBack, onAdd }: AddFormProps) {
+  const id = useId();
+  const fields = useMemo(() => fieldsOf(found.options), [found.options]);
+  const [values, setValues] = useState<Record<string, Draft>>(() => drafts(fields, {}));
+  const [set, setSet] = useState(found.proposed);
+  const [tried, setTried] = useState(false);
+  const countries = useAero().answer?.countries ?? [];
+  const draft = (field: Field) => values[field.name] ?? draftOf(field, field.initial);
+  const mistakeOf = (field: Field) => {
+    const reading = readDraft(field, draft(field));
+    if ('mistake' in reading) return reading.mistake;
+    const isOpen = found.confirm.includes(field.name) && !field.optional && reading.value === null;
+    return isOpen ? 'Choose one.' : null;
+  };
+  const toCheck = fields.filter(({ name }) => found.confirm.includes(name));
+  const others = fields.filter(({ name }) => !found.confirm.includes(name));
+  const row = (field: Field) => (
+    <FieldRow
+      key={field.name}
+      field={field}
+      draft={draft(field)}
+      mistake={tried ? mistakeOf(field) : null}
+      onChange={(next) => setValues({ ...values, [field.name]: next })}
+      onLeave={() => undefined}
+    />
+  );
+  const text = (key: 'publisher' | 'licence' | 'attribution', label: string, placeholder: string) => (
+    <div className="line">
+      <label htmlFor={`${id}${key}`}>{label}</label>
+      <input
+        id={`${id}${key}`}
+        type="text"
+        placeholder={placeholder}
+        value={set[key] ?? ''}
+        onChange={(event) => setSet({ ...set, [key]: event.target.value || null })}
+      />
+    </div>
+  );
+  const known = countries.some(({ code }) => code === set.country);
+  return (
+    <form
+      className="import-form"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setTried(true);
+        if (set.title.trim() === '' || fields.some((field) => mistakeOf(field) !== null)) return;
+        const options = Object.fromEntries(
+          fields.flatMap((field) => {
+            const reading = readDraft(field, draft(field));
+            return field.kind === 'unsupported' || 'mistake' in reading ? [] : [[field.name, reading.value]];
+          }),
+        );
+        onAdd(options, { ...set, title: set.title.trim() });
+      }}
+    >
+      <div className="scroll">
+        <section aria-label="What was found">
+          <p className="found">{found.title}</p>
+          <table className="contents">
+            <tbody>
+              {found.contents.map(({ label, count: amount }) => (
+                <tr key={label}>
+                  <td>{label}</td>
+                  <td className="amount">{count(amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {found.notes.map((note) => (
+            <p key={note} className="hint">
+              {note}
+            </p>
+          ))}
+        </section>
+        {toCheck.length > 0 && (
+          <section aria-label="To check">
+            <h3>Please check: the file does not say this clearly</h3>
+            <div className="question param-form">{toCheck.map(row)}</div>
+          </section>
+        )}
+        <section aria-label="About the data">
+          <h3>About the data</h3>
+          <div className="line">
+            <label htmlFor={`${id}title`}>Title</label>
+            <input
+              id={`${id}title`}
+              type="text"
+              aria-invalid={tried && set.title.trim() === ''}
+              value={set.title}
+              onChange={(event) => setSet({ ...set, title: event.target.value })}
+            />
+          </div>
+          {tried && set.title.trim() === '' && <p className="mistake">Give the data a title.</p>}
+          <div className="line">
+            <label htmlFor={`${id}country`}>Country</label>
+            <select
+              id={`${id}country`}
+              value={set.country ?? ''}
+              onChange={(event) => setSet({ ...set, country: event.target.value || null })}
+            >
+              <option value="">none, or several</option>
+              {set.country && !known && <option value={set.country}>{set.country}</option>}
+              {countries.map(({ code, name }) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="line">
+            <span>Valid from</span>
+            {/* Enter ends the typing here. It must not import before the date is taken over. */}
+            <span className="date" onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}>
+              <NumberField
+                label="Valid from, date"
+                placeholder="2026-12-24"
+                value={set.effectiveFrom ? Date.parse(set.effectiveFrom) / 1000 : null}
+                show={isoDate}
+                read={(typed) => parseTime(typed, Date.now() / 1000)}
+                onChange={(time) => setSet({ ...set, effectiveFrom: time === null ? null : isoDate(time) })}
+              />
+            </span>
+          </div>
+          {text('publisher', 'Publisher', 'Who made it')}
+          {text('licence', 'Licence', 'Leave empty if you do not know it')}
+          {text('attribution', 'Attribution', 'What has to be named with it')}
+        </section>
+        {others.length > 0 && (
+          <details>
+            <summary>More options for this file</summary>
+            <div className="param-form">{others.map(row)}</div>
+          </details>
+        )}
+      </div>
+      {mistake && (
+        <p className="mistake" role="alert">
+          {mistake}
+        </p>
+      )}
+      <footer>
+        <button type="button" onClick={onBack} disabled={busy}>
+          Other files
+        </button>
+        <span className="spacer" />
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? 'One moment…' : 'Add'}
+        </button>
+      </footer>
+    </form>
+  );
+}

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OpenDataset } from '@visualizair/sdk';
+import { useShown } from '../filters/FlightCount';
 import { columnLabel, count, formatValue } from '../format';
-import { usePlayback, useSetting, useStateKey, useViewer } from '../hooks';
+import { useSetting, useStateKey, useViewer } from '../hooks';
 import { Icon } from '../ui/Icon';
 import { Popover } from '../ui/Popover';
 import { VirtualTable, type SortOrder } from '../ui/VirtualTable';
@@ -14,9 +15,9 @@ export function FlightTablePanel({ current }: { current: OpenDataset }) {
   const viewer = useViewer();
   const selection = useStateKey('selection');
   const [order, setOrder] = useState<SortOrder>({ column: 'start', descending: false });
-  const [duringOnly, setDuringOnly] = useSetting('tableInWindow', false);
+  const [onMapOnly, setOnMapOnly] = useSetting('tableOnMap', false);
   const [chosen, setChosen] = useSetting<string[]>('tableColumns', []);
-  const timeWindow = useCalmWindow(duringOnly);
+  const passing = useShown(onMapOnly) ?? visible;
 
   const available = useMemo(() => availableColumns(flights), [flights]);
   const columns = useMemo(() => {
@@ -24,14 +25,7 @@ export function FlightTablePanel({ current }: { current: OpenDataset }) {
     const keys = known.length > 0 ? known : defaultColumns(available);
     return keys.map((key) => tableColumn(flights, key, isLong(detail)));
   }, [flights, available, chosen, detail]);
-  const rows = useMemo(() => {
-    const during = timeWindow && {
-      starts: flights.column('start') as Float64Array,
-      ends: flights.column('end') as Float64Array,
-      window: timeWindow,
-    };
-    return rowsOf(sortedIndices(flights, order), visible, during);
-  }, [flights, order, visible, timeWindow]);
+  const rows = useMemo(() => rowsOf(sortedIndices(flights, order), passing), [flights, order, passing]);
 
   // A flight chosen on the map comes into view, unless the choice was made in this table.
   const own = useRef<number | undefined>(undefined);
@@ -75,8 +69,8 @@ export function FlightTablePanel({ current }: { current: OpenDataset }) {
         onHover={(position) => viewer.highlight(position === null ? null : rows[position]!)}
         reveal={reveal}
         empty={
-          timeWindow && current.visibleCount > 0
-            ? 'None of the filtered flights is in the time window.'
+          onMapOnly && current.visibleCount > 0
+            ? 'None of the filtered flights is on the map.'
             : 'No flight passes the filters.'
         }
       />
@@ -84,11 +78,11 @@ export function FlightTablePanel({ current }: { current: OpenDataset }) {
         <label className="check">
           <input
             type="checkbox"
-            checked={duringOnly}
-            onChange={(event) => setDuringOnly(event.target.checked)}
+            checked={onMapOnly}
+            onChange={(event) => setOnMapOnly(event.target.checked)}
           />
-          Only in the time window
-          {duringOnly && <span className="hint">{count(rows.length)}</span>}
+          Only those on the map
+          {onMapOnly && <span className="hint">{count(rows.length)}</span>}
         </label>
         <Popover
           button={<Icon name="columns" />}
@@ -135,22 +129,4 @@ export function FlightTablePanel({ current }: { current: OpenDataset }) {
       </footer>
     </div>
   );
-}
-
-/** The time window for the table, once per second during playback instead of with every frame. */
-function useCalmWindow(wanted: boolean): [number, number] | null {
-  const viewer = useViewer();
-  const { playing } = usePlayback();
-  const [timeWindow, setTimeWindow] = useState<[number, number] | null>(null);
-  useEffect(() => {
-    if (!wanted) return setTimeWindow(null);
-    const read = () => setTimeWindow(viewer.store.get().timeWindow);
-    read();
-    if (playing) {
-      const timer = setInterval(read, 1000);
-      return () => clearInterval(timer);
-    }
-    return viewer.store.subscribe(['timeWindow'], read);
-  }, [viewer, wanted, playing]);
-  return timeWindow;
 }

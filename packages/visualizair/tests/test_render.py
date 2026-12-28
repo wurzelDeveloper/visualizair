@@ -7,7 +7,9 @@ import datetime as dt
 import math
 import os
 import random
+import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from itertools import groupby, pairwise
 
 import pyarrow as pa
@@ -345,7 +347,7 @@ def mercator(lat):
     return math.degrees(math.asinh(math.tan(math.radians(lat))))
 
 
-def visible_pieces(rows, start=None, end=None, altitude_min=None, altitude_max=None):
+def visible_pieces(rows, start=None, end=None, altitude_min=None, altitude_max=None, spans=None):
     """What is drawn of one flight: lines as (x0, y0, x1, y1), and every visible point as a line of no length."""
     low, high = altitude_min, altitude_max
     limited = low is not None or high is not None
@@ -354,6 +356,7 @@ def visible_pieces(rows, start=None, end=None, altitude_min=None, altitude_max=N
         return (
             (start is None or t >= start)
             and (end is None or t <= end)
+            and (spans is None or any(a <= t < b for a, b in spans))
             and (not limited or h is not None and (low is None or h >= low) and (high is None or h <= high))
         )
 
@@ -377,6 +380,7 @@ def visible_pieces(rows, start=None, end=None, altitude_min=None, altitude_max=N
         # Cut at every place where a limit may begin or end, and keep the parts whose middle is visible.
         cuts = [0.0, 1.0]
         cuts += [(limit - t0) / (t1 - t0) for limit in (start, end) if limit is not None]
+        cuts += [(limit - t0) / (t1 - t0) for span in spans or [] for limit in span]
         if limited and h0 != h1:
             cuts += [(limit - h0) / (h1 - h0) for limit in (low, high) if limit is not None]
         cuts = sorted(cut for cut in cuts if 0 <= cut <= 1)
@@ -386,10 +390,15 @@ def visible_pieces(rows, start=None, end=None, altitude_min=None, altitude_max=N
                 yield x0 + a * (x1 - x0), y0 + a * (y1 - y0), x0 + b * (x1 - x0), y0 + b * (y1 - y0)
 
 
-def touches(piece, corners):
+def sides_of(rings):
+    for ring in rings:
+        yield from zip(ring, ring[1:] + ring[:1], strict=True)
+
+
+def touches(piece, rings):
     x0, y0, x1, y1 = piece
     turns = 0.0
-    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1], strict=True):
+    for (ax, ay), (bx, by) in sides_of(rings):
         determinant = (x1 - x0) * (by - ay) - (y1 - y0) * (bx - ax)
         if determinant:
             along = ((ax - x0) * (by - ay) - (ay - y0) * (bx - ax)) / determinant
@@ -403,10 +412,12 @@ def touches(piece, corners):
     return round(turns / math.tau) % 2 != 0
 
 
-def search_slowly(ds, polygon, **limits):
+def search_slowly(ds, *rings, recurring=None, **limits):
     moments = {name: value.timestamp() for name, value in limits.items() if name in ("start", "end")}
-    corners = [(x, mercator(y)) for x, y in polygon]
-    copies = [[(x + turn, y) for x, y in corners] for turn in (-360, 0, 360)]
+    if recurring:
+        limits["spans"] = recurring.periods(T0.timestamp(), T0.timestamp() + 86400)
+    corners = [(x, mercator(y)) for ring in rings for x, y in ring]
+    copies = [[[(x + turn, mercator(y)) for x, y in ring] for ring in rings] for turn in (-360, 0, 360)]
     west, east = min(x for x, _ in corners), max(x for x, _ in corners)
     south, north = min(y for _, y in corners), max(y for _, y in corners)
     found = []
@@ -457,6 +468,7 @@ def crowd(tmp_path_factory):
     return vz.import_tracks(write_points(folder / "in.synthetic", rows), folder / "out")
 
 
+RECURRING = vz.Recurring(start="10:14", end="10:24")
 LIMITS = [
     {},
     {"start": T0 + dt.timedelta(seconds=900.5), "end": T0 + dt.timedelta(seconds=1100)},
@@ -464,6 +476,8 @@ LIMITS = [
     {"altitude_min": 1500.0, "altitude_max": 1800.0},
     {"altitude_max": 900.0},
     {"end": T0 + dt.timedelta(seconds=1500), "altitude_min": 1200.0},
+    {"recurring": RECURRING},
+    {"recurring": RECURRING, "start": T0 + dt.timedelta(seconds=800), "altitude_min": 1500.0},
 ]
 
 
@@ -483,6 +497,91 @@ def test_the_search_finds_what_a_slow_search_finds(crowd, limits):
     assert min(answers) == 0 and max(answers) > (
         4 if limits else 15
     )  # otherwise the comparison proves little
+
+
+@dataclass
+class Volume:
+    polygons: list
+    lower_m: float | None = None
+    upper_m: float | None = None
+
+
+def ring(x, y, radius, corners=4, first=0.0):
+    return [
+        (x + radius * math.cos(a) / math.cos(math.radians(y)), y + radius * math.sin(a))
+        for a in (first + 2 * math.pi * i / corners for i in range(corners))
+    ]
+
+
+@pytest.mark.parametrize("limits", LIMITS[:1] + LIMITS[3:4] + LIMITS[6:], ids=lambda limits: "+".join(limits))
+def test_volumes_find_what_a_slow_search_finds(crowd, limits):
+    """Two polygons and a hole each, once per place, as one volume with a height."""
+    sizes = []
+    for seed in range(12):
+        place = (10, 180, -180)[seed % 3]
+        radius = (0.02, 0.05, 0.12)[seed // 3 % 3]
+        dice = random.Random(seed)
+        x, y = place + dice.uniform(-0.1, 0.1), 54 + dice.uniform(-0.02, 0.12)
+        outer, hole = star(x, y, radius, 9, seed), ring(x, y, radius * 0.19, 5)
+        far, far_hole = ring(x, y + 4 * radius, radius, 6), ring(x, y + 4 * radius, radius * 0.8, 6)
+        low, high = [(None, None), (0.0, 1600.0), (1300.0, 2000.0)][seed % 4 % 3]
+        volume = Volume([[outer, hole], [far, far_hole]], low, high)
+        lows = [limit for limit in (low or None, limits.get("altitude_min")) if limit is not None]
+        highs = [limit for limit in (high, limits.get("altitude_max")) if limit is not None]
+        both = limits | {"altitude_min": max(lows, default=None), "altitude_max": min(highs, default=None)}
+        found = render.flights_through(crowd, [volume], **limits)
+        assert found == search_slowly(crowd, outer, hole, far, far_hole, **both), seed
+        sizes.append(len(found))
+    assert max(sizes) > 4
+
+
+def test_a_volume_needs_area_and_height_at_the_same_time(load):
+    rows = track("aa", seconds=600, speed=100, vertical_rate_ms=5)
+    for i, row in enumerate(rows):
+        row["altitude_m"] = 1000.0 + 5 * i
+    ds = load(rows)  # after 300 s it is 30 km further north and 2500 m high
+    here = [ring(10, 53 + 30_000 / 111_195, 0.02)]
+    there = [ring(10, 53 + 50_000 / 111_195, 0.02)]
+
+    def found(*volumes, **limits):
+        return len(render.flights_through(ds, volumes, **limits))
+
+    assert found(Volume([here], 2400, 2600)) == 1
+    assert found(Volume([here], 3400, 3600)) == found(Volume([there], 2400, 2600)) == 0
+    assert found(Volume([there], 2400, 2600), Volume([here], 2400, None)) == 1
+    assert found(Volume([here], None, 2600), altitude_min=2700) == 0
+    assert found(Volume([here], 2700, 2600)) == 0  # a volume without any height
+    assert found() == 0
+
+
+def test_a_volume_from_the_ground_holds_flights_below_zero(load):
+    rows = [row | {"altitude_m": -40.0} for row in track("aa")]
+    assert len(render.flights_through(load(rows), [Volume([[ring(10, 53, 0.02)]], 0.0, 500.0)])) == 1
+
+
+def test_a_hole_is_outside(load):
+    ds = load(track("aa", seconds=100, speed=1) + track("bb", seconds=100, speed=1, lon=10.2))
+    outer, hole = ring(10, 53, 0.3), ring(10, 53, 0.05)
+    assert len(render.flights_through(ds, [Volume([[outer]])])) == 2
+    (outside,) = render.flights_through(ds, [Volume([[outer, hole]])])
+    assert ds.sql(f"SELECT icao24 FROM flights WHERE flight_id = {outside}").fetchall() == [("bb",)]
+
+
+def test_a_volume_can_have_very_many_corners(crowd):
+    coast = [(x + (i % 7) * 1e-5, y + (i % 5) * 1e-5) for i, (x, y) in enumerate(ring(10, 54, 0.05, 15_000))]
+    began = time.perf_counter()
+    found = render.flights_through(crowd, [Volume([[coast]])])
+    assert time.perf_counter() - began < 5  # usually 0.2 s
+    assert found == render.flights_in_area(crowd, coast[::20])
+
+
+def test_spans_begin_with_their_start_and_end_before_their_end(load):
+    ds = load(track("aa", seconds=0))
+    clock = f"{T0:%H:%M}"
+    later, before = f"{T0 + dt.timedelta(minutes=1):%H:%M}", f"{T0 - dt.timedelta(minutes=1):%H:%M}"
+    area = ring(10, 53, 0.1)
+    assert len(render.flights_in_area(ds, area, recurring=vz.Recurring(start=clock, end=later))) == 1
+    assert render.flights_in_area(ds, area, recurring=vz.Recurring(start=before, end=clock)) == []
 
 
 def test_an_area_between_two_points_is_crossed(load):
@@ -505,6 +604,12 @@ def test_an_area_between_two_points_is_crossed(load):
     ]
     assert render.flights_in_area(ds, around) == []
     assert len(render.flights_in_area(ds, [(10, between), (10.1, between), (10.1, between + 0.1)])) == 1
+
+
+def test_an_area_without_height_is_a_line(load):
+    ds = load(track("aa", step=60, speed=200))
+    assert len(render.flights_in_area(ds, [(9.9, 53.05), (10.1, 53.05), (10.0, 53.05)])) == 1
+    assert render.flights_in_area(ds, [(10.1, 53.05), (10.2, 53.05), (10.15, 53.05)]) == []
 
 
 def test_no_line_leads_across_a_hole(load):
@@ -635,3 +740,39 @@ def test_real_search(real, seed):
     middle = dt.datetime.fromisoformat(real.manifest["time_range"][0]) + dt.timedelta(hours=10)
     limits = [{}, {"start": middle, "end": middle + dt.timedelta(hours=2), "altitude_max": 6000.0}][seed % 2]
     assert render.flights_in_area(real, polygon, **limits) == search_slowly(real, polygon, **limits)
+
+
+def test_the_flights_through_an_airspace_of_a_set(load, tmp_path):
+    """The whole way: a file with an airspace up to FL50, its set, and two flights, one of them above it."""
+    from aero_files import airspace, limit, square, write
+
+    from visualizair import aero
+
+    rows = [
+        {**row, "altitude_m": height}
+        for key, height in (("low", 1000.0), ("high", 3000.0))
+        for row in track(key, seconds=60, lat=53.2, lon=9.2)
+    ]
+    ds = load(rows)
+    file = write(tmp_path, "de_asp.geojson", airspace(rings=[square(9, 53)], upperLimit=limit(50, 6, 2)))
+    made = aero.add([file])
+    try:
+        (uid,) = aero.page_table(made, "airspaces")["uid"].to_pylist()
+        (low,) = ds.sql("SELECT flight_id FROM flights WHERE track_key = 'low'").fetchall()[0]
+        assert ds.flights_through(made.id, uid) == [low]
+        assert ds.flights_through(made.id, uid, altitude_min_m=2000) == []
+        assert ds.flights_through(made.id, uid, recurring=vz.Recurring("Sun")) == []
+        with pytest.raises(aero.AeroError):
+            ds.flights_through(made.id, "nothing")
+    finally:
+        aero.remove(made.id)
+    file = write(tmp_path, "gb_asp.geojson", airspace(rings=[square(9, 53)], upperLimit=None))
+    made = aero.add([file])
+    try:
+        (uid,) = aero.page_table(made, "airspaces")["uid"].to_pylist()
+        with pytest.warns(
+            UserWarning, match="upper limit of .* is not published, so flights at any height above it"
+        ):
+            assert len(ds.flights_through(made.id, uid)) == 2
+    finally:
+        aero.remove(made.id)

@@ -190,6 +190,8 @@ export class HostLife {
       if (!open) throw new Error('No dataset is open');
       const scope = scopes.of(null, open, parts.store.get());
       if (scope) return scope;
+      if (open.areaProblem !== null && !open.searching)
+        throw new Error('The flights in the area of the filter are not known');
       await new Promise<void>((resolve, reject) => {
         const abort = () => {
           stop();
@@ -207,7 +209,7 @@ export class HostLife {
 }
 
 const EVERYTHING: AnalysisScope = {
-  ...{ start: null, end: null, altitudeMin: null, altitudeMax: null },
+  ...{ start: null, end: null, altitudeMin: null, altitudeMax: null, recurring: null },
   flightBits: null,
 };
 

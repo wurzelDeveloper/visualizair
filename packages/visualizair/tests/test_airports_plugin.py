@@ -290,6 +290,22 @@ def test_the_pressure_is_taken_from_the_same_region(movements):
     assert ("EDDM", "arrival", "observed") in movements(landing, *others)[0]
 
 
+def test_times_that_recur_decide_by_the_event(movements):
+    """The approach begins at 10:00 and ends at 10:04 UTC. Only the time of the landing counts."""
+    rows = (flight("aa0001", 0, *LANDING), flight("aa0002", 600, *TAKE_OFF))
+    recurring = vz.Recurring("Fri", "12:03", "12:09", "Europe/Berlin")
+    found, result = movements(*rows, scope=vz.Scope(recurring=recurring))
+    assert found == [("EDDM", "arrival", "observed")]
+    assert "0 in the air near no fitting airport" in result.notes[1]
+    # Six minutes, not the whole recording, and the hours of that clock.
+    assert result.facts["Hours counted"] == 0.1
+    assert [row["hour"] for row in result.table("counts").arrow.to_pylist()] == [12]
+    per_hour = movements(*rows, scope=vz.Scope(recurring=recurring), per="hour of the day")[1]
+    assert per_hour.charts[0].title == "Arrivals and departures per hour of the day (Europe/Berlin)"
+    before = vz.Scope(recurring=vz.Recurring("Fri", "10:00", "10:03"))
+    assert movements(*rows, scope=before)[0] == []
+
+
 def test_the_time_window_cuts_no_tracks(movements):
     """The window ends in the middle of the approach. That is no arrival, and no track that ends in the air either."""
     window = vz.Scope(start=T0 + dt.timedelta(seconds=100), end=T0 + dt.timedelta(seconds=200))

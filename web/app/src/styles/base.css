@@ -172,7 +172,7 @@ button.icon-button {
 }
 button.icon-button:hover:not(:disabled),
 button.icon-button[aria-pressed='true'],
-button[aria-expanded='true']:not(.more) {
+button[aria-expanded='true']:not(.more, .fold-button) {
   background: var(--selected);
 }
 /* The eye shows the state itself. */

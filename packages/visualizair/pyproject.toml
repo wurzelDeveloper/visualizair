@@ -5,7 +5,17 @@ description = "Import, store and query recorded air traffic"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["duckdb>=2.0.1,<2.1", "pyarrow>=21", "pydantic>=2.7"]
+dependencies = [
+    "duckdb>=2.0.1,<2.1",
+    "pyarrow>=21",
+    "pydantic>=2.7",
+    # Only for aeronautical data, and loaded only when it is read.
+    "lxml>=5",
+    "pyproj>=3.6",
+    "shapely>=2.1",
+    # Windows has no list of time zones of its own.
+    "tzdata; sys_platform == 'win32'",
+]
 
 [project.scripts]
 visualizair = "visualizair.cli:main"

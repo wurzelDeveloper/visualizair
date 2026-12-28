@@ -4,7 +4,18 @@
  */
 import type { Layer } from '@deck.gl/core';
 import type { Table } from 'apache-arrow';
-import type { Camera, FlightDetail, OpenDataset, ResolvedStyle, Store, ViewerState } from '../types.ts';
+import type {
+  Camera,
+  ColumnCondition,
+  FlightDetail,
+  FlightFilter,
+  Moments,
+  OpenDataset,
+  RecurringTime,
+  ResolvedStyle,
+  Store,
+  ViewerState,
+} from '../types.ts';
 
 // ---------------------------------------------------------------- server answers
 
@@ -21,6 +32,7 @@ export interface PluginInfo {
   version: string;
   bundled: boolean;
   analyses: AnalysisInfo[];
+  attributes: AttributesInfo[];
   /** Address of its web module, null if it has none. */
   web: string | null;
 }
@@ -31,6 +43,13 @@ export interface AnalysisInfo {
   description: string;
   /** JSON schema of the parameters: an object with `properties`, each with a default. */
   parameters: Record<string, unknown>;
+}
+
+/** A calculation that gives values to flights, for filtering. Always for the whole recording. */
+export interface AttributesInfo {
+  id: string;
+  title: string;
+  description: string;
 }
 
 export interface PluginProblem {
@@ -51,6 +70,7 @@ export interface AnalysisScope {
   end: number | null;
   altitudeMin: number | null;
   altitudeMax: number | null;
+  recurring: RecurringTime | null;
   /** One bit per flight index, lowest bit first, base64; null: all flights. */
   flightBits: string | null;
 }
@@ -63,13 +83,13 @@ export interface AnalysisRequest {
 
 export interface Job {
   id: string;
-  kind: 'analysis' | 'import';
+  kind: 'analysis' | 'import' | 'attributes' | 'aero';
   title: string;
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
   /** 0 to 1. */
   progress: number;
   text: string;
-  /** When done: id of the result, or of the imported dataset. */
+  /** When done: id of the result, of the imported dataset, or of the last set of aeronautical data. */
   result: string | null;
   error: { message: string; detail: string | null } | null;
 }
@@ -115,6 +135,11 @@ export interface ColumnInfo {
   unit: string;
   decimals: number | null;
   hidden: boolean;
+  /**
+   * The moment of what the row is about, such as a landing; always of kind `time`, and at most one in a table. In a filter
+   * the row then counts only if this moment lies in the time window and at the recurring times.
+   */
+  event: boolean;
   kind: 'number' | 'text' | 'boolean' | 'time' | 'list';
 }
 
@@ -170,6 +195,57 @@ export type LayerSpec =
   | (LayerBase & { kind: 'polygons'; ring: string; fill: ColorSpec; line: string | null })
   | (LayerBase & { kind: 'flights'; flight: string; color: ColorSpec })
   | (LayerBase & { kind: 'custom'; layer: string; options: Record<string, unknown> });
+
+// ---------------------------------------------------------------- attributes of flights
+
+export interface AttributesApi {
+  /** All that the plugins offer. */
+  readonly list: readonly (AttributesInfo & { name: string; plugin: string })[];
+  /** The same object until something changes. */
+  state(name: string): AttributesState;
+  /** Takes the stored table or has it calculated. A filter that needs one loads it by itself. */
+  load(name: string): Promise<AttributeTable>;
+  /** Ends the calculation. The conditions of a filter that needs it hide nothing until somebody loads it again. */
+  cancel(name: string): void;
+  onChange(listener: () => void): () => void;
+}
+
+export interface AttributesState {
+  status: 'off' | 'loading' | 'ready' | 'failed';
+  progress: number;
+  text: string;
+  error: { message: string; detail: string | null } | null;
+  /** While a new version of the plugin calculates, the table from before. */
+  table: AttributeTable | null;
+}
+
+/** One row per event, for example a landing. A flight has no row, one, or several. */
+export interface AttributeTable {
+  readonly info: ResultInfo;
+  readonly rows: number;
+  /** Without the column of the flight. */
+  readonly columns: ColumnInfo[];
+  /** Flight index of each row, ascending. */
+  readonly flight: Int32Array;
+  /** Texts and truth values as numbers into `values`; numbers and times as they are. */
+  column(
+    name: string,
+  ): { values: (string | boolean | null)[]; codes: Int32Array } | { numbers: Float64Array };
+  /**
+   * How many flights of `passing` (all if null) have each value, by code, counting only rows that meet `conditions` and,
+   * with `moments`, that happened then. A flight with two landings on one runway counts once. Empty for numbers and times.
+   */
+  counts(
+    column: string,
+    conditions: Record<string, ColumnCondition>,
+    passing: Uint8Array | null,
+    moments?: Moments | null,
+  ): Uint32Array;
+  /** Whether a column says when each row happened, see `ColumnInfo.event`. */
+  readonly hasMoments: boolean;
+  /** 1 for each flight with a row that happened then; without `moments`, with any row. */
+  flightsWithRow(moments?: Moments | null): Uint8Array;
+}
 
 // ---------------------------------------------------------------- import from the page
 
@@ -391,6 +467,8 @@ export interface ShownResult {
   readonly stale: boolean;
   /** A notebook has made the result, with filters that are not those of the page. It is `stale` too. */
   readonly isFromElsewhere: boolean;
+  /** The filter with which the result was calculated; null for one from elsewhere. Times and altitudes are in its scope. */
+  readonly filter: FlightFilter | null;
   /** The row whose place the map shows, see `chooseRow`. */
   readonly chosen: { table: string; row: number } | null;
   readonly error: { message: string; detail: string | null } | null;
@@ -404,6 +482,7 @@ export interface PageScope {
   end: number | null;
   altitudeMin: number | null;
   altitudeMax: number | null;
+  recurring: RecurringTime | null;
   flights: number;
   /** Nothing is left out. */
   everything: boolean;

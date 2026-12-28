@@ -13,7 +13,7 @@ const flights = flightsOf({
   altitude_max_m: [11000, 3000, null, 500],
   classification: ['VFR', '', null, 'IFR'],
 });
-const all: FlightFilter = { text: '', columns: {}, area: null, flights: null };
+const all: FlightFilter = { text: '', columns: {}, attributes: {}, area: null, flights: null };
 const passing = (filter: Partial<FlightFilter>, ids: number[] | null = null): number[] =>
   [...visibleFlights(flights, { ...all, ...filter }, ids)].flatMap((flag, i) => (flag ? [i] : []));
 
@@ -116,6 +116,7 @@ describe('visibleFlights', () => {
     const filter: FlightFilter = {
       text: 'dlh 12*',
       columns: { typecode: { in: ['A1', 'A2', 'A20'] }, altitude_max_m: { min: 100 } },
+      attributes: {},
       area: null,
       flights: null,
     };

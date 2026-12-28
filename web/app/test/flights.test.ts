@@ -22,12 +22,8 @@ describe('sortedIndices', () => {
   });
 });
 
-it('keeps the order while filtering, by mask and by time', () => {
-  const order = Int32Array.of(2, 0, 1);
-  const all = Uint8Array.of(1, 1, 1);
-  expect([...rowsOf(order, Uint8Array.of(1, 0, 1), null)]).toEqual([2, 0]);
-  const during = { starts: [0, 10, 20], ends: [9, 19, 29], window: [9, 12] as [number, number] };
-  expect([...rowsOf(order, all, during)]).toEqual([0, 1]);
+it('keeps the order while filtering', () => {
+  expect([...rowsOf(Int32Array.of(2, 0, 1), Uint8Array.of(1, 0, 1))]).toEqual([2, 0]);
 });
 
 describe('trackSeries', () => {

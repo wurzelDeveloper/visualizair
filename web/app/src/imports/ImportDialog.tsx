@@ -40,6 +40,8 @@ export function ImportDialog({ open, onClose, process, datasets }: ImportDialogP
         <>
           {state.step === 'files' && (
             <FileChooser
+              hint="Choose tables (CSV, Parquet) or adsb.lol archives. Several files, or a whole folder, become one dataset. Your files stay as they are."
+              wholeFolder
               busy={state.busy}
               mistake={state.mistake?.message ?? null}
               onChange={process.forget}

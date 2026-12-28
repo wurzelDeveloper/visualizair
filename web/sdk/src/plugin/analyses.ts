@@ -1,7 +1,7 @@
 import { isAbort } from '../api.ts';
 import type { Box } from '../state.ts';
 import { equal } from '../store.ts';
-import type { FlightFilter, OpenDataset, ResolvedStyle, Store, ViewerState } from '../types.ts';
+import type { FlightFilter, Moments, OpenDataset, ResolvedStyle, Store, ViewerState } from '../types.ts';
 import { type CustomDrawer, defaultOpacity, resultLayer, type ResultLayerView } from './layers.ts';
 import { LoadedResult } from './result.ts';
 import { AnalysisError, runAnalysis, type ServerAnswers } from './run.ts';
@@ -9,6 +9,7 @@ import { hasScope, Scopes } from './scope.ts';
 import type {
   AnalysesApi,
   AnalysisInfo,
+  AttributeTable,
   Job,
   PageScope,
   PluginInfo,
@@ -26,6 +27,10 @@ export interface AnalysesParts extends ServerAnswers {
   /** The open dataset, or null. */
   current(): OpenDataset | null;
   style(): ResolvedStyle;
+  /** The table for a filter, or null. */
+  attributes?(name: string): AttributeTable | null;
+  /** The time limits for events, see `ViewerApi.moments`. */
+  moments?(): Moments | null;
   plugins(): readonly PluginInfo[];
   custom: CustomDrawer;
   /** Why the layer of a plugin is not on the map, or null. */
@@ -61,10 +66,12 @@ interface Basis {
   request: string;
   /** Null until the list of plugins has arrived. */
   version: string | null;
+  /** For people: the request has only the flights that pass it. */
+  filter: FlightFilter | null;
 }
 
 /** Of a result that a notebook made with its own filters. No filters of the page give the same. */
-const ELSEWHERE: Basis = { request: 'made elsewhere', version: null };
+const ELSEWHERE: Basis = { request: 'made elsewhere', version: null, filter: null };
 
 const isSame = (a: Basis | null, b: Basis | null): boolean =>
   a?.request === b?.request && (a?.version === b?.version || !a?.version || !b?.version);
@@ -80,7 +87,7 @@ const soon = (title: string, text = ''): Job => ({
  */
 export class Analyses implements AnalysesApi {
   private readonly parts: AnalysesParts;
-  private readonly scopes = new Scopes();
+  private readonly scopes: Scopes;
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
   private shown: readonly ShownResult[] = [];
@@ -88,6 +95,7 @@ export class Analyses implements AnalysesApi {
 
   constructor(parts: AnalysesParts) {
     this.parts = parts;
+    this.scopes = new Scopes(parts.attributes, parts.moments);
   }
 
   get list(): readonly ShownResult[] {
@@ -243,12 +251,14 @@ export class Analyses implements AnalysesApi {
   scopeChanged(): void {
     if (this.entries.size === 0) return;
     let isNew = false;
+    const { areaProblem = null } = this.parts.current() ?? {};
     for (const entry of this.entries.values()) {
       const basis = this.basisOf(entry);
       const shown = this.shown.find(({ analysis }) => analysis === entry.analysis);
       isNew ||= shown !== undefined && shown.stale !== this.isStale(entry, basis);
-      // It waited for the flights in the area of the filter.
-      if (entry.running && entry.asked === null && basis !== null) this.start(entry);
+      // It waited for the flights in the area of the filter, or for attributes.
+      if (entry.running && entry.asked === null && (basis !== null || areaProblem !== null))
+        this.start(entry);
       else this.followLater(entry, basis);
     }
     if (isNew) this.publish();
@@ -368,13 +378,23 @@ export class Analyses implements AnalysesApi {
     const { analysis } = entry;
     const scope = this.scopes.of(analysis, open, this.parts.store.get());
     const title = this.titleOf(entry);
-    const waiting = scope ? '' : 'Waiting for the flights in the area';
+    const waiting = scope
+      ? ''
+      : `Waiting for the ${open.searching ? 'flights in the area' : 'values of a filter'}`;
     const running = { controller: new AbortController(), job: soon(title, waiting) };
     entry.running = running;
     entry.error = null;
     entry.asked = null;
+    if (!scope && open.areaProblem !== null) {
+      entry.running = null;
+      entry.error = {
+        message:
+          'It cannot run, because the flights in the area of the filter are not known. Remove that filter.',
+        detail: open.areaProblem,
+      };
+    }
     this.publish();
-    if (!scope) return; // `scopeChanged` comes when the flights are known
+    if (!scope) return; // `scopeChanged` comes when the filters are complete
     const basis = this.basisOf(entry)!;
     entry.asked = basis;
     const request = { dataset: open.detail.id, params: this.paramsOf(entry), scope };
@@ -427,10 +447,17 @@ export class Analyses implements AnalysesApi {
   private basisOf(entry: Entry): Basis | null {
     const { analysis } = entry;
     const open = this.parts.current();
-    const scope = open && this.scopes.of(analysis, open, this.parts.store.get());
+    const state = this.parts.store.get();
+    const scope = open && this.scopes.of(analysis, open, state);
     if (!scope) return null;
     const plugin = this.parts.plugins().find(({ id }) => id === analysis.split('.')[0]);
-    return { request: JSON.stringify([this.paramsOf(entry), scope]), version: plugin?.version ?? null };
+    const { filter } = state;
+    return {
+      request: JSON.stringify([this.paramsOf(entry), scope]),
+      version: plugin?.version ?? null,
+      // The analysis from whose table flights were chosen goes on counting all of them.
+      filter: filter.flights?.from === analysis ? { ...filter, flights: null } : filter,
+    };
   }
 
   private infoOf(analysis: string): AnalysisInfo | undefined {
@@ -447,7 +474,10 @@ export class Analyses implements AnalysesApi {
   }
 
   private isStale(entry: Entry, basis: Basis | null): boolean {
-    return entry.result !== null && basis !== null && !isSame(basis, entry.made);
+    if (entry.result === null) return false;
+    // Whatever it was made from, it is not what the page shows while an area hides nothing.
+    if (basis === null) return this.parts.current()?.areaProblem != null;
+    return !isSame(basis, entry.made);
   }
 
   // ---------------------------------------------------------------- telling
@@ -475,7 +505,8 @@ export class Analyses implements AnalysesApi {
           },
           ...{ job: entry.running?.job ?? null, result: entry.result, error: entry.error },
           stale: this.isStale(entry, this.basisOf(entry)),
-          ...{ isFromElsewhere: entry.made === ELSEWHERE, chosen: entry.chosen },
+          ...{ isFromElsewhere: entry.made === ELSEWHERE, filter: entry.made?.filter ?? null },
+          chosen: entry.chosen,
           layers: entry.layers.map((layer) => this.describe(layer, wish)),
         },
       ];

@@ -66,7 +66,7 @@ test('says when the filters have changed, and follows them if asked', async ({ p
   await expect(card).toContainText('Filters or plugin changed.');
   await expect(card.locator('.basis')).toHaveText('43 flights');
   await card.getByRole('button', { name: 'Run again' }).click();
-  await expect(card.locator('.basis')).toHaveText('1 flight', { timeout: 20_000 });
+  await expect(card.locator('.basis')).toHaveText('1 flight; “low”', { timeout: 20_000 });
   await expect(card).not.toContainText('Filters or plugin changed.');
 
   await card.getByRole('checkbox', { name: 'Keep up to date with the filters' }).check();
@@ -241,7 +241,7 @@ test('draws a layer of a plugin, shows its panel, and takes new versions of both
   await expect.poll(() => colour(page, middle), { timeout: 15_000 }).toEqual([0, 255, 0]);
 
   await card.getByRole('button', { name: 'Run again' }).click();
-  await expect(card.locator('.basis')).toHaveText('1 flight', { timeout: 20_000 });
+  await expect(card.locator('.basis')).toHaveText('1 flight; “acr1”', { timeout: 20_000 });
   await expect(card).not.toContainText('Filters or plugin changed.');
   change(join(folder, 'plugin.py'), '"first"', '"second"');
   await expect(card).toContainText('Filters or plugin changed.', { timeout: 15_000 });
@@ -291,6 +291,10 @@ test('shows mistakes in a plugin with their line, until they are repaired', asyn
   await expect(problems.locator('pre')).toContainText('SyntaxError');
   // The rest goes on.
   await expect(page.getByRole('button', { name: /^Density map/ })).toBeVisible();
+  // Its filters are gone, too, so it is said there as well.
+  await viewer.tab('Filters');
+  await expect(problems).toContainText('plugin.py, line 9');
+  await viewer.tab('Analyses');
 
   addPlugin(server);
   await expect(problems).toHaveCount(0, { timeout: 15_000 });

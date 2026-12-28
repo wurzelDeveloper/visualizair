@@ -76,6 +76,11 @@ def serve(parser: argparse.ArgumentParser) -> None:
         help="folder from which the page may import files; can be repeated [your home folder and PATH, if only this "
         "computer can reach the server]",
     )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="never download aeronautical data, even if the page asks for it; files can still be added",
+    )
     parser.set_defaults(run=run)
 
 
@@ -116,6 +121,7 @@ def run(args: argparse.Namespace) -> int:
         hosts=hosts,
         plugins=plugins,
         imports=imports,
+        offline=args.offline,
     )
     origin = f"http://{_shown_host(args.host)}:{port}"
     address = f"{origin}/?token={token}"

@@ -1,3 +1,4 @@
+import { spanAfter } from '@visualizair/tracks';
 import { equal } from './store.ts';
 import type { Playback, PlaybackSettings } from './types.ts';
 
@@ -7,6 +8,8 @@ type Window = [number, number];
 export interface PlaybackHost {
   /** First and last moment of the dataset. */
   period(): Window;
+  /** The spans that count, see `ViewerApi.periods`; null if nothing is left out. */
+  periods(): Float64Array | null;
   /** The time window that is set now. */
   window(): Window;
   /** Shows a moment. Called for every frame; `settled` is true if the others should know now and not only the map. */
@@ -19,6 +22,8 @@ export interface PlaybackHost {
 
 /** How often the state follows while playing. The map gets every frame. */
 const SETTLE_MS = 250;
+/** The clock stops so long before the end of the last span, because the end does not belong to it. */
+const JUST_BEFORE = 0.001;
 /** After a pause of the browser, for example in a hidden tab, the time does not jump. */
 const LONGEST_STEP_MS = 250;
 
@@ -63,17 +68,19 @@ export class PlaybackClock implements Playback {
 
   /**
    * Starts at the beginning of the window, or goes on after a pause. At the end of the recording it starts again, where
-   * it had started before.
+   * it had started before. Times that are left out are jumped over.
    */
   play(): void {
     if (this.running) return;
     const [start, end] = this.host.period();
     if (end <= start) return;
+    const begin = this.next(start);
+    // Nothing of the recording is at these times.
+    if (begin === null) return;
     if (this.cursor === null) this.change({ window: this.host.window() });
-    if (this.cursor === null || this.cursor >= end) {
-      const from = Math.max(this.settings.window?.[0] ?? start, start);
-      this.cursor = from < end ? from : start;
-    }
+    const isAtEnd = this.cursor === null || this.cursor >= this.last(end);
+    const goOn = isAtEnd ? null : this.next(this.cursor!);
+    this.cursor = goOn ?? this.next(Math.max(this.settings.window?.[0] ?? start, start)) ?? begin;
     this.running = true;
     this.lastFrame = null;
     this.show(true);
@@ -131,11 +138,13 @@ export class PlaybackClock implements Playback {
     const step = this.lastFrame === null ? 0 : Math.min(now - this.lastFrame, LONGEST_STEP_MS);
     this.lastFrame = now;
     const end = this.host.period()[1];
-    this.cursor = Math.min(this.cursor! + (step / 1000) * this.speed, end);
-    if (this.cursor >= end) {
+    const next = this.next(this.cursor! + (step / 1000) * this.speed);
+    if (next === null) {
+      this.cursor = this.last(end);
       this.pause();
       return;
     }
+    this.cursor = next;
     const settled = now - this.lastSettled >= SETTLE_MS;
     if (settled) this.lastSettled = now;
     this.show(settled);
@@ -147,6 +156,23 @@ export class PlaybackClock implements Playback {
     this.cursor = null;
     this.running = false;
     this.change({ window: null });
+  }
+
+  /** This moment, or the next one that counts. Null at the end of the recording. */
+  private next(moment: number): number | null {
+    const end = this.host.period()[1];
+    const periods = this.host.periods();
+    const begin = periods && periods[2 * spanAfter(periods, moment)];
+    const next = begin === null ? moment : begin === undefined ? end : Math.max(begin, moment);
+    return next < end ? next : null;
+  }
+
+  /** The last moment that counts. */
+  private last(end: number): number {
+    const periods = this.host.periods();
+    // The last one may only begin when the recording ends.
+    const last = periods?.findLast((_, i) => i % 2 === 1 && periods[i - 1]! < end);
+    return last === undefined ? end : Math.min(end, last - JUST_BEFORE);
   }
 
   private change(patch: Partial<PlaybackSettings>): void {

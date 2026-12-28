@@ -156,7 +156,7 @@
     display: none;
   }
 }
-@media (max-width: 899px) {
+@media (max-width: 959px) {
   .timeline-bar {
     flex-wrap: wrap;
     padding-block: 5px;

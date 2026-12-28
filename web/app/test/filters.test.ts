@@ -1,11 +1,38 @@
-import type { FlightFilter, OpenDataset } from '@visualizair/sdk';
+import type { AttributesApi, AttributeTable, FlightFilter, OpenDataset } from '@visualizair/sdk';
 import { describe, expect, it } from 'vitest';
 import { altitudeLevels, topOf } from '../src/filters/altitudeLevels';
 import { columnIndex, countValues, endsLow, filterColumns, toggleValue } from '../src/filters/columnIndex';
-import { chips, passingWithout, passingWithoutBand } from '../src/filters/filterState';
+import { asksForTime, chips, passingWithout, passingWithoutBand } from '../src/filters/filterState';
 import { flightTable } from './table';
 
-const none: FlightFilter = { text: '', columns: {}, area: null, flights: null };
+const none: FlightFilter = { text: '', columns: {}, area: null, flights: null, attributes: {} };
+
+const columns = [
+  { name: 'movement', title: 'Movement', unit: '', kind: 'text' },
+  { name: 'airport', title: 'Airport', unit: '', kind: 'text' },
+  { name: 'wait', title: 'Waiting', unit: 'min', kind: 'number' },
+  { name: 'time', title: 'Time', unit: '', kind: 'time' },
+];
+/** What the page knows of "Runway use", with or without its table. */
+const attributes = (table: Partial<AttributeTable> | null, status = 'ready') =>
+  ({
+    list: [
+      { name: 'airports.runways', id: 'runways', plugin: 'airports', title: 'Runway use', description: '' },
+    ],
+    state: () => ({ status, table, progress: 0, text: '', error: null }),
+  }) as unknown as AttributesApi;
+const loaded = attributes({ columns: columns as AttributeTable['columns'] });
+const around = { attributes: loaded, moments: null };
+const inWords = (
+  filter: Partial<FlightFilter>,
+  known = loaded,
+  more: { areaProblem: string | null } = { areaProblem: null },
+) =>
+  chips(
+    { filter: { ...none, ...filter }, altitude: [null, null], recurring: null },
+    { flights: flightTable({ flight_id: Float64Array.of(0) }), ...more },
+    known,
+  );
 
 describe('columnIndex', () => {
   it('counts values, and treats empty text and NaN as missing', () => {
@@ -54,14 +81,24 @@ describe('passingWithout', () => {
   it('ignores the condition of the column itself, but no other', () => {
     const filter = { ...none, text: 'dlh', columns: { kind: { in: ['flight'] } } };
     const current = { flights, visible: Uint8Array.of(1, 0, 0) } as unknown as OpenDataset;
-    expect([...passingWithout(current, filter, [null, null], 'kind')]).toEqual([1, 1, 0]);
-    expect(passingWithout(current, filter, [null, null], 'typecode')).toBe(current.visible);
+    expect([...passingWithout(current, filter, [null, null], around, 'kind')]).toEqual([1, 1, 0]);
+    expect(passingWithout(current, filter, [null, null], around, 'typecode')).toBe(current.visible);
   });
   it('knows the flights of the area', () => {
     const filter = { ...none, columns: { kind: { in: ['flight'] } }, area: { polygon: [] } };
     const current = { flights, visible: Uint8Array.of(0, 0, 0), areaIds: [2] } as unknown as OpenDataset;
-    expect([...passingWithout(current, filter, [null, null], 'kind')]).toEqual([0, 0, 1]);
+    expect([...passingWithout(current, filter, [null, null], around, 'kind')]).toEqual([0, 0, 1]);
   });
+});
+
+it('knows which filters ask for the time, so that the page says "at any time" only where it is true', () => {
+  const runways = { attributes: { 'airports.runways': { columns: { movement: { in: ['landing'] } } } } };
+  const withMoments = attributes({ hasMoments: true });
+  expect(asksForTime({ ...none, text: 'dlh' }, withMoments)).toBe(false);
+  expect(asksForTime({ ...none, ...runways }, withMoments)).toBe(true);
+  expect(asksForTime({ ...none, ...runways }, attributes({ hasMoments: false }))).toBe(false);
+  expect(asksForTime({ ...none, ...runways }, attributes(null))).toBe(false);
+  expect(asksForTime({ ...none, area: { polygon: [] } }, withMoments)).toBe(true);
 });
 
 it('knows what would pass without the altitude band', () => {
@@ -70,8 +107,8 @@ it('knows what would pass without the altitude band', () => {
     altitude_max_m: Float32Array.of(1000, 9000),
   });
   const current = { flights, visible: Uint8Array.of(1, 0), areaIds: null } as unknown as OpenDataset;
-  expect([...passingWithoutBand(current, none, [null, 2000])]).toEqual([1, 1]);
-  expect(passingWithoutBand(current, none, [null, null])).toBe(current.visible);
+  expect([...passingWithoutBand(current, none, [null, 2000], around)]).toEqual([1, 1]);
+  expect(passingWithoutBand(current, none, [null, null], around)).toBe(current.visible);
 });
 
 it('counts the flights that were last received low in the air', () => {
@@ -102,20 +139,63 @@ it('puts every active filter into words', () => {
       ],
     },
     flights: { ids: [4, 7], label: 'Arrivals EDDF', version: '1' },
+    attributes: { 'airports.runways': { columns: { movement: { in: ['landing'] } } } },
   };
-  const flights = flightTable({ first_seen: Float64Array.of(0) }, { first_seen: 'date' });
-  expect(chips(filter, [null, 3048], flights).map((chip) => chip.text)).toEqual([
+  const recurring = { days: [0, 1, 2, 3, 4], from: 21600, to: 32400, zone: 'Europe/Berlin' };
+  const current = {
+    flights: flightTable({ first_seen: Float64Array.of(0) }, { first_seen: 'date' }),
+    areaProblem: null,
+  };
+  expect(
+    chips({ filter, altitude: [null, 3048], recurring }, current, loaded).map((chip) => chip.text),
+  ).toEqual([
     '“dlh*”',
     'Altitude up to 10,000 ft',
+    'Mon to Fri, 06:00 to 09:00 Europe/Berlin',
+    'Area with 3 corners',
+    'Runway use: landing',
     'Kind: Never airborne',
     'Type: A, B and 3 more',
     'Duration from 30 min',
     'Highest 1,000 to 10,000 ft',
     'first_seen from 2026-09-18',
-    'Area with 3 corners',
     'Arrivals EDDF · 2 flights',
   ]);
-  expect(chips(none, [null, null], flights)).toEqual([]);
+  expect(chips({ filter: none, altitude: [null, null], recurring: null }, current, loaded)).toEqual([]);
+});
+
+describe('the words for attributes', () => {
+  const text = (columns: FlightFilter['columns']) =>
+    inWords({ attributes: { 'airports.runways': { columns } } })[0]!.text;
+  it('stand in the order of the table, whichever was chosen first', () => {
+    expect(text({ airport: { in: ['EDDH', 'EDDW'] }, movement: { in: ['landing'] } })).toBe(
+      'Runway use: landing, EDDH or EDDW',
+    );
+    expect(text({ time: { min: 1789689600 }, wait: { min: 5 }, airport: { in: [null] } })).toBe(
+      'Runway use: No value, Waiting from 5 min, Time from 2026-09-18 00:00:00',
+    );
+  });
+  it('say when a filter hides nothing', () => {
+    const none = { attributes: { 'airports.runways': { none: true as const } } };
+    expect(inWords(none)[0]).toMatchObject({ text: 'Runway use: none', idle: undefined });
+    expect(inWords(none, attributes(null, 'loading'))[0]!.idle).toContain('is being calculated');
+    expect(inWords(none, attributes(null, 'failed'))[0]!.idle).toContain('hides nothing');
+  });
+  it('say when a new version of the plugin does not have a column any more', () => {
+    const gone = { attributes: { 'airports.runways': { columns: { stand: { in: ['A1'] } } } } };
+    expect(inWords(gone)[0]!.idle).toBe('There is no “stand” any more, so it hides nothing.');
+    const known = { attributes: { 'airports.runways': { columns: { airport: { in: ['EDDH'] } } } } };
+    expect(inWords(known)[0]!.idle).toBeUndefined();
+  });
+  it('say when nobody knows which flights are in the area', () => {
+    const area = { airspace: { set: 's', uid: 'u', name: 'CTR Hamburg' } };
+    expect(inWords({ area })[0]!.idle).toBeUndefined();
+    expect(inWords({ area }, loaded, { areaProblem: 'gone' })[0]!.idle).toContain('hides nothing');
+  });
+  it('and an airspace as area is named', () => {
+    const area = { airspace: { set: 's', uid: 'u', name: 'CTR Hamburg' } };
+    expect(inWords({ area })[0]!.text).toBe('Through CTR Hamburg');
+  });
 });
 
 it('counts flights in every step of altitude between their lowest and highest point', () => {

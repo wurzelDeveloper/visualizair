@@ -122,6 +122,16 @@ def plain_parameters(parameters: BaseModel | None) -> dict[str, Any]:
     return parameters.model_dump(by_alias=True)
 
 
+def all_parameters(schema: Mapping[str, Any], given: Mapping[str, Any]) -> dict[str, Any]:
+    """From the schema alone: with those that were left out, so that naming a default makes no difference."""
+    fields = schema.get("properties", {})
+    found = {name: field.get("default") for name, field in fields.items()} | dict(given)
+    for name, value in found.items():
+        if type(value) is int and fields.get(name, {}).get("type") == "number":
+            found[name] = float(value)  # JavaScript writes 5.0 as 5
+    return found
+
+
 def _choice(value: Any, field: Mapping[str, Any]) -> Any:
     """A choice such as Literal[1, 2, 5] that arrives as a text from the command line."""
     choices = field.get("enum", ())

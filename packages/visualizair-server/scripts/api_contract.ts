@@ -2,6 +2,7 @@
  * Fails to compile if an answer of the server differs from what the page expects. Run by `scripts/api_types.py`.
  */
 import type { components } from '../../../web/sdk/src/api.gen.ts';
+import type * as aero from '../../../web/sdk/src/aero/types.ts';
 import type * as plugins from '../../../web/sdk/src/plugin/types.ts';
 import type * as page from '../../../web/sdk/src/types.ts';
 
@@ -24,7 +25,10 @@ same<Same<Server['ResolvedStyle'], page.ResolvedStyle>>();
 same<Same<Server['StyleProblem'], page.StyleProblem>>();
 same<Same<Server['StyleAnswer'], page.StyleAnswer>>();
 
+same<Same<Server['RecurringTime'], page.RecurringTime>>();
+
 same<Same<Server['AnalysisInfo'], plugins.AnalysisInfo>>();
+same<Same<Server['AttributesInfo'], plugins.AttributesInfo>>();
 same<Same<Server['PluginInfo'], plugins.PluginInfo>>();
 same<Same<Server['PluginProblem'], plugins.PluginProblem>>();
 same<Same<Server['PluginsAnswer'], plugins.PluginsAnswer>>();
@@ -38,3 +42,12 @@ same<Same<Server['FolderAnswer'], plugins.FolderAnswer>>();
 same<Same<Server['ImportRequest'], plugins.ImportRequest>>();
 same<Same<Server['InspectionAnswer'], plugins.InspectionAnswer>>();
 same<Same<Server['ImportSettings'], plugins.ImportSettings>>();
+
+same<Same<Server['AeroSourceInfo'], aero.AeroSourceInfo>>();
+same<Same<Server['AeroSetInfo'], aero.AeroSetInfo>>();
+same<Same<Server['AeroAnswer'], aero.AeroAnswer>>();
+same<Same<Server['AeroIssue'], aero.AeroIssue>>();
+same<Same<Server['AeroInspectRequest'], aero.AeroInspectRequest>>();
+same<Same<Server['AeroInspection'], aero.AeroInspection>>();
+same<Same<Server['AeroSetFields'], aero.AeroSetFields>>();
+same<Same<Server['AeroImportRequest'], aero.AeroImportRequest>>();

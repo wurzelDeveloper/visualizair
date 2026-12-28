@@ -27,6 +27,7 @@ export default defineConfig({
     pluginTypes({
       'types.ts': '../sdk/src/types.ts',
       'plugin/types.ts': '../sdk/src/plugin/types.ts',
+      'aero/types.ts': '../sdk/src/aero/types.ts',
     }),
     thirdPartyNotices([
       { title: 'Background map and its font', file: folder(`${server}basemap/LICENCES.md`) },

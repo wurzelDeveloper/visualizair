@@ -1,0 +1,18 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "_id": "n1",
+        "name": "TESTDORF",
+        "identifier": "TDF",
+        "type": 4,
+        "country": "DE",
+        "frequency": { "value": "113.600", "unit": 2 },
+        "channel": "83X"
+      },
+      "geometry": { "type": "Point", "coordinates": [9.5, 50.9] }
+    }
+  ]
+}

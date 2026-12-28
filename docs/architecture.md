@@ -1,8 +1,8 @@
 # visualizAIR architecture
 
 Status: accepted on 2026-12-26 with three changes, now included: adapters for trajectory sources (section 3), adapters
-for airspace sources (section 8) and a style file (section 9). Steps 1 to 3 of section 13 are built; where they turned
-out different from the plan, this text follows what was built. The rest is still a plan.
+for airspace sources (section 8) and a style file (section 9). Steps 1 to 4 of section 13 are built; where they turned
+out different from the plan, this text follows what was built. Step 5 is still a plan.
 
 Each number below is either **measured** (benchmark in [`spike/`](../spike/README.md), earlier tests, the built page)
 or marked as an estimate. Section 12 lists what is still untested.
@@ -47,9 +47,9 @@ flowchart LR
   end
   NB["Notebook or script"] --> Eng
   TR["Trajectory readers: OpenSky and other tables, adsb.lol, yours"] --> Eng
-  AR["Aeronautical readers: openAIP, AIXM, yours"] --> Eng
+  AR["Aeronautical readers: openAIP, AIXM, GeoJSON, yours"] --> Eng
   Store[("Datasets: Parquet")]
-  Aero[("Aeronautical cache: GeoParquet")]
+  Aero[("Aeronautical sets: Parquet")]
   Eng --> Store
   Eng --> Aero
   SDK -- "Arrow over HTTP, small JSON over WebSocket" --> API
@@ -68,8 +68,10 @@ flowchart LR
 | Backend in Python | Import, storage, analysis, server | 3, 7 |
 | Visuals in TypeScript with a useful framework and endpoints | SDK with layers and panels, typed HTTP interface | 6, 7 |
 | Own plugins | Python, TypeScript or both in one folder | 7 |
-| Aeronautical data worldwide, choose countries and airspace kinds | openAIP by country, filter by type and class | 8 |
-| Add AIXM manually | Drop in an AIXM 5.1 file | 8 |
+| Recurring times, such as weekday mornings | Weekdays and hours in any time zone, for map, counts and analyses | 4 |
+| New kinds of filters without changing the program | A plugin adds attributes of flights, for example the runway | 7 |
+| Aeronautical data worldwide, choose countries and airspace kinds | openAIP by country, filter by kind, class and altitude band | 8 |
+| Add AIXM manually | Choose an AIXM 5.1 file in the page | 8 |
 | Other airspace sources later | Aeronautical adapters, in the same style | 8 |
 | Style configuration | One style file with rules, for map, page, plugins and Python charts | 9 |
 | Density maps; arrivals and departures per airport | Two bundled plugins | 7 |
@@ -116,10 +118,10 @@ class TrajectoryReader(Protocol):
     def read(self, inspection, options, ctx) -> TrackData: ...  # points, plus flights and aircraft if the source has them
 ```
 
-A reader reports facts and decides nothing: it does not clean or split anything. It may leave out what lies outside the
-chosen area and time, and has to count it. `Inspection` carries the evidence for every unit and a list of open questions,
-from which the page builds its import form. A reader may return a DuckDB query, which suits large tables, or a stream of
-Arrow batches, which suits archives. The engine checks the names and types of the columns it gets.
+A reader reports facts and decides nothing: it does not clean or split anything. It may leave out what lies outside
+the chosen area and time, and has to count it. `Inspection` carries the evidence for every unit and a list of open
+questions, from which the page builds its import form. A reader may return a DuckDB query, which suits large tables,
+or a stream of Arrow batches, which suits archives. The engine checks the names and types of the columns it gets.
 
 **Units are checked, not trusted.** The column `altitude` holds feet in default `traffic` files and metres in others, so
 names prove nothing. Real ADS-B altitudes move in steps of 25 ft, and speeds can be compared with the positions. The
@@ -140,9 +142,9 @@ Licence is stored per source. A dataset that mixes both could not be passed on, 
 
 ### Import steps
 
-In DuckDB with a memory limit, except for the search for jumps, which needs a few lines of Python. The import runs in the
-process that calls it; an import from the page gets a process of its own (section 7). Every step reports how many rows it
-changed or removed.
+In DuckDB with a memory limit, except for the search for jumps, which needs a few lines of Python. The import runs in
+the process that calls it; an import from the page gets a process of its own (section 7). Every step reports how many
+rows it changed or removed.
 
 1. Drop invalid rows, positions older than 15 s and duplicates across all input files. Also drop repeated positions: a
    moving aircraft that is reported exactly where it was before, even if the source gives this a new time.
@@ -178,9 +180,9 @@ is complete.
 | `manifest.json` | sources, licences, mapping, units, thresholds, row counts per step, versions | reproducibility |
 
 Three more tables were planned and are not needed: map cells per flight, density and airport events. All three are
-calculated from the 5 s level when somebody asks. On the real day, flights through an area take 0.1 s, a density map with
-cells of 6 km 0.9 s and the movements of all airports 1.5 s, and the server keeps the results. A stored table would
-be a second truth: another cell size, altitude band or filter would need the points anyway.
+calculated from the 5 s level when somebody asks. On the real day, flights through an area take 0.1 s, a density map
+with cells of 6 km 0.9 s and the movements of all airports 1.5 s, and the server keeps the results. A stored table
+would be a second truth: another cell size, altitude band or filter would need the points anyway.
 
 A dataset is a folder with one subfolder per UTC day. A flight is stored under the day it starts, in one piece, even if
 it crosses midnight. Values are stored in SI units with the unit in the name (`altitude_m`), and every query also offers
@@ -197,9 +199,9 @@ it crosses midnight. Values are stored in SI units with the unit in the name (`a
 
 These sizes come from the prototype in `spike/`. The engine writes a similar synthetic day of 40.1M points in 0.42 GB.
 
-An airport archive has a different shape: a small area over a long time. In a real year of Hamburg (OpenSky, 25 NM, below
-10,000 ft), the 30 s level has 0.24 to 0.48 million points per month and 4.5 million in the year. It fits on the screen
-at once.
+An airport archive has a different shape: a small area over a long time. In a real year of Hamburg (OpenSky, 25 NM,
+below 10,000 ft), the 30 s level has 0.24 to 0.48 million points per month and 4.5 million in the year. It fits on the
+screen at once.
 
 Measured with the engine, on a desktop computer with an SSD and files that were partly in memory already; a slower disk
 and Docker will take longer:
@@ -250,13 +252,16 @@ costs very little:
 | Pan, zoom | camera changes | none |
 | Move the time window, play | one number changes; chunks outside the window are skipped | none |
 | Change the altitude band | one number changes | none |
+| Choose weekdays and hours | the same as a time window, once for each span; chunks outside of all spans are skipped | none |
 | Search, filter or colour flights | one small texture with a colour per flight is rewritten | none |
+| Filter by an attribute, such as the runway | the same texture | one table the first time |
+| Choose kinds or classes of airspaces | outlines of those that are shown, and small textures with their look, are rewritten | none |
 | Colour by altitude, time or speed | the graphics card looks the colour up in a scale of 256 colours | none |
 | Hover, click | the graphics card reports the flight under the cursor | one flight on click |
-| Flights through an area | the server returns flight numbers, which go into the same texture | one small list, again after a change of time window or altitude band |
+| Flights through an area or an airspace | the server returns flight numbers, which go into the same texture | one small list, again after a change of times or altitude band |
 
-**Opacity follows the number of flights** that are drawn at the moment: 0.15 for a whole country day, up to 0.8 for a few
-flights (section 9). Only one number of the layer changes, so playback does not get slower.
+**Opacity follows the number of flights** that are drawn at the moment: 0.15 for a whole country day, up to 0.8 for a
+few flights (section 9). Only one number of the layer changes, so playback does not get slower.
 
 **Markers.** In playback an arrow shows each aircraft that is received at that moment, with its direction. The browser
 calculates their positions for every picture and sends one small buffer; there are at most a few thousand.
@@ -281,11 +286,12 @@ What follows from this:
 
 - **L1 is the right default.** Eight million points stay fluid. All 40 million do not in the full view on integrated
   graphics, although playback does.
-- **L2 is mainly a loading aid.** It is only a little faster than L1, because filling pixels then costs more than points.
+- **L2 is mainly a loading aid.** It is only a little faster than L1, because filling pixels then costs more than
+  points.
 - **Hourly chunks are worth it.** They about double playback speed on the real day (94 to 100 fps against 50 to 54).
   Without a background map they cost about 25 % on a full 2M-point day; with one, no loss was visible.
-- **Colouring by altitude** showed no measurable loss on the real day (5 alternating runs without a background map; a few
-  percent cannot be excluded).
+- **Colouring by altitude** showed no measurable loss on the real day (5 alternating runs without a background map; a
+  few percent cannot be excluded).
 - **Changing the flight filter on every frame** still runs at 47 to 50 fps, so filtering while typing is realistic.
 
 **The finished page**, with all panels open and one flight selected, reaches on the Intel graphics (real day, 6.0M
@@ -320,14 +326,46 @@ same picture. A density map hides the tracks, and is therefore faster than they 
 | 1.6 km | 321,307 | 95 fps | 93 fps | 91 fps |
 | 0.8 km | 1,227,130 | 74 fps | 74 fps | 73 fps |
 
+### Recurring times
+
+"Monday to Friday, 06:00 to 09:00 in Berlin" is a rule about the clock on the wall. It is turned into spans of
+absolute time once, with summer time, in the page and in the engine; both have to pass the same list of cases. The map
+draws each chunk once per span that touches it. All of weekday mornings in a year are 261 spans, and still only part
+of the pixels of the year is drawn, so the map gets faster, not slower.
+
+For what has a moment, both limits also say when it was: "Weekday mornings" with "landed on runway 23" keeps the flights
+that landed there on a weekday morning (section 7). The page finds the moments in the chosen times once for each
+position of the window: 2.5 ms for 160,000 flights, so the map stays smooth while somebody drags it.
+
+**With step 4**, measured on 2026-12-28 against the version before. Both pages were open in one browser and took
+turns, ten times each, on the Intel graphics. The desktop uses the same chip, so the ratio of neighbouring runs says
+more than the frame rates:
+
+| Real day, 6.0M points, 1920x1080 | Before / without | Now / with | Ratio, median (range) |
+|---|---:|---:|---:|
+| Nothing new switched on: standing still | 61.6 fps | 61.5 fps | 1.00 (0.99 to 1.01) |
+| Nothing new switched on: pan and zoom | 62.8 fps | 62.7 fps | 1.00 (0.98 to 1.01) |
+| Nothing new switched on: new filter every frame | 41.9 fps | 40.5 fps | 0.98 (0.83 to 1.13) |
+| 284 German airspaces, 2D: standing still / pan and zoom | 62 / 63 fps | 59 / 61 fps | 0.96 / 0.96 |
+| 284 German airspaces, 3D: standing still / pan and zoom | 62 / 63 fps | 56 / 57 fps | 0.91 / 0.91 |
+| 3,418 airspaces of six countries, 2D: standing still / pan and zoom | 64 / 65 fps | 58 / 58 fps | 0.90 / 0.89 |
+
+With nothing new switched on, the calls to the graphics card are the same as before, one by one. Playback and dragging
+the time window scatter too much for a statement (0.7 to 1.4), but show no loss. In 3D six countries cost about a fifth,
+in disturbed runs. In an earlier comparison 06:00 to 09:00 alone was 2.3 to 3.3 times as fast as the whole day. When the
+desktop is busy, all these frame rates can fall by half and more, with airspaces and without.
+
 ## 5. The 3D view
 
 A 2D/3D switch tilts the camera and raises the altitude scale from 0 to a chosen exaggeration. No data is reloaded, and
 filters, playback and picking stay the same. The prototype did this at the same speed as 2D, and picking returned the
 right flight.
 
-Airspaces become volumes between their lower and upper limits. deck.gl cannot sort transparent volumes perfectly, so
-the fallback is outlines plus a filled volume for the selected airspace.
+Airspaces are drawn as outlines at their lower and upper limits, with upright edges at real corners. Only those that
+are shown are in the buffers, and corners closer than half a pixel are left out, anew for every second zoom level. With
+the German data at zoom level 6 this takes more than half off the time that airspaces cost in 2D, and it changes 0.1 %
+of the pixels. Section 4 has the speed. Only the selected one has filled walls. Many transparent volumes behind each
+other cannot be sorted perfectly, and nobody could read them anyway.
 
 Results of analyses lie flat on the ground in 3D, with the tracks above them.
 
@@ -348,18 +386,21 @@ types are generated. Any other program can use the same endpoints.
 | `GET /api/datasets/{ds}/tracks/{day}/{level}/{hour}.arrow` | one chunk |
 | `GET /api/datasets/{ds}/flights/{id}.arrow` | one flight, all columns |
 | `GET /api/datasets/{ds}/airborne.arrow` | when each flight is in the air and received |
-| `POST /api/datasets/{ds}/flights/search` | flight numbers for an area, within a time window and altitude band |
+| `POST /api/datasets/{ds}/flights/search` | flight numbers for an area or an airspace, within time window, recurring times and altitude band |
 | `GET /api/plugins` | plugins, their parameters and web modules, and what is wrong with them |
 | `GET /api/plugins/{plugin}/web/{version}/...` | files of the web part of a plugin |
 | `POST /api/analyses/{plugin}/{analysis}` | starts an analysis, returns a job or a stored result |
+| `POST /api/attributes/{plugin}/{attributes}` | calculates attributes of flights, returns a job or a stored result |
 | `GET /api/jobs`, `GET`, `DELETE /api/jobs/{id}` | what is being calculated or imported; progress, cancel |
 | `GET /api/results/{id}` | result: facts, layers, charts, notes, columns of the tables |
 | `GET /api/results/{id}/tables/{table}.arrow`, `.csv`, `.parquet` | one table, for the page or to keep |
 | `GET /api/results/{id}/charts/{n}.png` | a picture made with matplotlib |
 | `POST /api/results/{id}/show` | a notebook asks the open pages to show its result |
-| `GET /api/aero/sources`, `POST /api/aero/fetch`, `POST /api/aero/import` | sources, download, own file |
-| `GET /api/aero/issues` | what could not be read, and why |
-| `GET /api/aero/{kind}.arrow?countries=DE,AT` | airspaces, airports, navaids, points |
+| `GET /api/aero` | sources with their countries, and the sets on this computer |
+| `POST /api/aero/fetch`, `POST /api/aero/inspect`, `POST /api/aero/import` | download countries; look at own files; add them |
+| `DELETE /api/aero/sets/{set}`, `GET /api/aero/sets/{set}/issues` | remove a set; what could not be read, and why |
+| `GET /api/aero/sets/{set}/{table}.arrow` | airspaces, navaids or points of one set |
+| `GET /api/aero/airports.arrow`, `runways.arrow` | airports and runways of the world |
 | `GET /api/files` | folders and files that can be imported |
 | `POST /api/imports/inspect`, `POST /api/imports` | what the files are and what is unclear; import them |
 | `GET /api/sessions`, `GET`, `PUT`, `DELETE /api/sessions/{ds}/{name}` | saved views, by dataset |
@@ -367,19 +408,19 @@ types are generated. Any other program can use the same endpoints.
 | `GET /api/config`, `GET /api/basemap.json` | settings of the server; background map |
 | `WS /api/events` | job progress, plugin and style reload, messages from a notebook |
 
-The three lines with `aero` come with step 4. There is no endpoint that accepts SQL. SQL is for Python, on your side
-of the server.
+There is no endpoint that accepts SQL. SQL is for Python, on your side of the server.
 
 ### Shared state
 
-The viewer holds one state object: time window, cursor, altitude band, flight filter, selection, camera, and the analyses
-with their parameters and layers.
-Panels, layers and plugins read it, subscribe to it and change it. Clicking an airport in one panel therefore updates
-the map, the lists and every plugin.
+The viewer holds one state object: time window, recurring times, cursor, altitude band, flight filter with attributes
+and area, aeronautical sets and what of them is shown, selection, camera, and the analyses with their parameters and
+layers. Panels, layers and plugins read it, subscribe to it and change it. Clicking an airport in one panel therefore
+updates the map, the lists and every plugin.
 
-Saving that object as JSON gives a **saved view**, a file on the server's side that belongs to one dataset. The page also
-keeps the object in the browser tab, so a reload changes nothing. Neither trusts what it reads: a value that does not fit
-the recording is left out. A view stores which analyses were shown, not their results; they are calculated again.
+Saving that object as JSON gives a **saved view**, a file on the server's side that belongs to one dataset. The page
+also keeps the object in the browser tab, so a reload changes nothing. Neither trusts what it reads: a value that does
+not fit the recording is left out. A view stores which analyses were shown, not their results; they are calculated
+again. If a set of airspaces is gone, the newest one of the same source and country takes its place.
 
 ## 7. Plugins
 
@@ -388,7 +429,7 @@ this section says how plugins work and why.
 
 ```text
 slow-traffic/
-  plugin.py          # analyses, trajectory readers, aeronautical readers and sources
+  plugin.py          # analyses, attributes of flights, trajectory readers, aeronautical readers and sources
   web/index.js       # layers and panels, plain JavaScript or built from TypeScript
   profiles/*.toml    # table layouts for the import
   style.toml         # default colours and sizes of this plugin
@@ -435,6 +476,29 @@ from 12,000 to 13,000 ft it finds 117.9 h, as the map shows, where whole rows ga
 
 The same function runs without the page: `vz.run(cells, dataset, below_kt=200)` in a notebook, or
 `visualizair run slow-traffic.cells` in a shell. `result.show()` in a notebook sends its result to the open page.
+
+### Python: attributes of flights
+
+The filters for columns of the flight table are fixed by the recording. Everything else that somebody wants to filter
+by is a question for a plugin: which runway, how long in a holding, which sector first. Such a function returns a
+table with `flight_id` and one row per event, and the page makes a section of filters from its columns.
+
+```python
+@plugin.flight_attributes(id="holdings", title="Holdings")
+def holdings(ctx: vz.Context) -> vz.Table: ...
+```
+
+- Conditions on several columns have to be true of the *same* row: a landing at EDDH and a take-off from runway 23
+  somewhere else are not a landing on runway 23.
+- **A landing is a moment.** A plugin marks the column with the time of its events, and then only those within the time
+  window and the recurring hours count. Without this rule "landings on 25L between 6 and 9" would also find flights that
+  were in the air then and landed at noon: 57 instead of 43 at Frankfurt on the real day. The page, `vz.Scope` and the
+  shell follow the same rule. "Without any" means no row that counts.
+- The table is calculated for the whole recording, once, when somebody opens the section. After that, filters are
+  a matter of milliseconds in the browser.
+- `vz.Scope(attributes=...)`, `visualizair run --attributes` and `ctx.attributes(...)` use the same table.
+- If a plugin breaks, its filter stays, marked, and hides nothing. The section and the tab for analyses say what is
+  wrong.
 
 ### Hexagons
 
@@ -521,6 +585,10 @@ What `host` offers:
   to picture, a density map of the real day takes 1.4 s the first time (2.4 s with cells of 1.6 km) and 0.14 s the
   second time; arrivals and departures take 1.9 s and 0.2 s. For a year around Hamburg the calculation alone
   takes 3.6 s and 5.6 s.
+- Runways of all landings and take-offs take 1.9 s from the click to the values on the real day and 9.4 s for the year
+  around Hamburg, the first time. The second time it is 0.1 s in both. The goals were 1 s and 5 s.
+- New or removed aeronautical data changes the key of all stored results, because a plugin may have used it. So
+  everything is calculated once more after a download.
 - What a result was calculated from stays with it: on its card, and in the caption of a saved picture. If the filters
   have changed since, both say so.
 
@@ -530,11 +598,14 @@ What `host` offers:
 @plugin.trajectory_reader
 class MyRadarLog: ...          # inspect() and read(), see section 3
 
-@plugin.aero
-class MyAis: ...               # see section 8
+@plugin.aero_source
+class MyAis: ...               # countries() and fetch(), see section 8
+
+@plugin.aero_reader
+class MyFormat: ...            # detect() and read()
 ```
 
-`plugin.aero` comes with step 4. A test kit ships with the engine: `visualizair.testing.check_reader` runs a reader on
+A test kit ships with the engine: `visualizair.testing.check_reader` runs a reader on
 your sample file and checks units, required columns, order and whether every lost row was reported. The bundled
 readers have to pass the same checks.
 
@@ -560,6 +631,20 @@ inferred, 99 of 100 were right at large airports, 87 to 89 at medium and 80 to 8
 airport, as is often done, would be right in only 41 of 100 approaches to a large airport from 600 m. The thresholds
 come from the same day, so other data may do a little worse.
 
+**Runways** (`airports.runways`) are attributes of flights from the same plugin: airport, runway and time of each
+landing and take-off, with the kind of evidence. A runway is only named if it is clear, otherwise the row says that it
+is not; nothing is guessed from the wind. On the real day 9,325 of 12,797 movements have one. Of those at airports whose
+runways are known it is 94 % at large, 62 % at medium and 42 % at small ones; the result says so for the data at hand.
+At Hamburg it is 99 % over the year. Take 2,900 landings whose runway is clear from points on it and cut their tracks 3 km
+before the threshold: 2,745 are still right, 6 are wrong, 149 have no runway or are no landing any more. This compares
+the method with itself on better data; there was no comparison with the records of an airport. Take-offs that are first
+received in the air often have no runway.
+
+Two rules came from looking at single tracks. Being on a runway more slowly than 30 m/s is no proof if the approach was
+in line with another one, for aircraft also taxi along runways. And where strips lie side by side, a point belongs to the
+one whose middle is nearest. On the real day this took a wrong runway from 4 movements, corrected 4 and found 4 more; at
+Hamburg nothing changed.
+
 ### Importing from the page
 
 The page lists folders and files, shows what `inspect` found, asks what is unclear, and opens the new dataset when it
@@ -569,11 +654,13 @@ chosen, without hidden ones; `--import-from` sets other places.
 
 ## 8. Aeronautical data
 
+[The page for users](airspaces.md) explains sources, licences and heights. This section says how it is built.
+
 | Source | Content | How it arrives |
 |---|---|---|
-| OurAirports | airports, runways, navaids worldwide | bundled (public domain) |
-| openAIP, the default | airspaces, airports, navaids, reporting points per country | you tick countries, the tool downloads and keeps them |
-| Your AIXM 5.1 file | whatever it contains, including upper airspace and sectors | you add the file in the page or with `visualizair aero add` |
+| OurAirports | airports and 34,954 directions of runways, worldwide | bundled (public domain) |
+| openAIP, the default | airspaces, navaids, reporting points per country | you tick countries, the tool downloads and keeps them |
+| Your AIXM 5.1 file | airspaces, navaids and points, often with upper airspace and sectors | you add the file in the page or with `visualizair aero add` |
 | Your GeoJSON file | any areas, for example study regions | the same way; you say which property is the name and the limit |
 
 ### Adapters
@@ -581,20 +668,22 @@ chosen, without hidden ones; `--import-from` sets other places.
 Two questions are kept apart: *where* does the data come from, and *how* is the file read?
 
 ```python
-class AeroSource(Protocol):                 # where: the only part that uses the network
+class AeroSource(Protocol):                 # where: the only part that uses the network (shortened)
     id: str
-    def countries(self, ctx) -> list[Coverage]: ...
-    def fetch(self, ctx, countries, content) -> list[Document]: ...
+    licence: Licence
+    hosts: tuple[str, ...]                  # servers that files may come from
+    def countries(self) -> Sequence[str]: ...
+    def fetch(self, ctx, country) -> list[Document]: ...
 
 class AeroReader(Protocol):                 # how: turns files into records
     id: str
+    Options: type[BaseModel]                # the page makes a form from it
     def detect(self, probe) -> Match | None: ...
-    def read(self, documents, options, ctx) -> Iterable[Record]: ...
+    def read(self, documents, options) -> Iterable[Record]: ...
 ```
 
-A new country with AIXM files needs only a source. A new format needs only a reader. A prototype of this split read
-openAIP, AIXM from Germany, Spain and the UK, OFMX, FAA files and plain GeoJSON. Its review found errors in details,
-which shaped the rules below.
+A new country with AIXM files needs only a source. A new format needs only a reader. Both can come from a plugin. The
+engine checks every record again, whoever has read it.
 
 ### The common model
 
@@ -603,29 +692,58 @@ which shaped the rules below.
 - **Kind and class are separate.** Kinds (`ctr`, `tma`, `restricted`, `sector`, ...) belong to groups such as
   "controlled", so a filter works across sources. The German AIXM file has no type "TMA" at all, although openAIP lists
   158 there. The original code is always kept.
-- **Limits keep value, unit and reference** as published, plus a comparable height in feet with a note on how reliable
-  it is.
+- **Areas of control centres are sectors.** The German file calls them CTA and UTA, without a class. They cover the
+  whole country and say who is responsible, not what is needed to fly there. So a CTA without a class is a `sector` if
+  the file gives classes elsewhere.
+- **Limits keep value, unit and reference** as published, plus a comparable height in metres with a note on how reliable
+  it is. Nothing is corrected for air pressure or terrain.
+- **A class with an open end** gets the limit of its airspace, with a note that says so. Levels without a class stay as a
+  volume without one. In Spain six airspaces depend on this, among them the control zone of Barcelona.
 - **Licence, date and publisher belong to each file**, and every record points to its file. An unknown licence counts as
-  restricted, not as free.
-- **Nothing disappears silently.** The engine checks each record. Whatever cannot be used goes into an `issue` table that
-  the page shows as an import report. One odd value never stops the whole import.
-- **Parts of a larger airspace** are hidden only if the visible airspace really covers them.
-- **Procedures and routes later.** Tables for both are reserved. They bring new layers, but no change to the adapters.
+  restricted, not as free. Terms of use that stand in an AIXM file are kept and shown.
+- **Nothing disappears silently.** Whatever cannot be used goes into a list of issues that the page shows as a report.
+  One odd value never stops the whole import.
+- **Parts of a larger airspace** are hidden only if the source names the larger one, it has the same kind and class,
+  really covers them and is itself on the map.
+- **Hours of activity** are kept and shown, but not applied.
+- **Procedures and routes later.** They bring new records and layers, but no change to the adapters.
 
-You choose countries, then kind and class; the altitude band also applies. If a country has several sources, you choose
-which one is shown. They are not merged.
+You choose sets, then kind and class; the altitude band also applies. If a country has several sources, you choose
+which ones are shown. They are not merged.
 
-### The first two sources
+A **set** is one source, one country and one date, stored as a folder of Parquet files and a summary. Sets do not
+belong to a recording. A new download is a new set beside the old one, so a saved view and a result can name what they
+were made with. Two different files with one title and date are two sets. A set that is damaged is named, can be removed,
+and does not keep the others from being used.
 
-- **openAIP focuses on lower airspace.** Its German file has no control sectors and 31 airspaces that reach FL245. The
-  official German AIXM has 113 sectors and 498 such airspaces. For en-route work, adding AIXM matters.
-- **openAIP is for non-commercial use** (CC BY-NC), so it is downloaded to your machine and never shipped. The download
-  address works without a key but is undocumented; the official interface with your own key is the fallback.
+### Flights through an airspace
+
+The engine cuts each line between two points of the 5 s level at the limits of time and height, and compares it with
+the outline, exactly and with holes. Heights are compared as they are. An independent calculation with another
+library, on outlines that were read from the AIXM file a second time by other code, gives the same flights for eight
+of nine airspaces in Germany and one flight more or less for the ninth, whose edge is a few metres elsewhere. With every
+received point instead of one per 5 s it is up to 7 flights of 6,238. One volume takes 0.2 to 0.4 s on the real day, a
+control centre with 15 volumes 2.5 s.
+
+### The first sources
+
+- **openAIP focuses on lower airspace.** Its German file has 769 airspaces, no control sectors and 45 airspaces that
+  reach FL 245. The official German AIXM has 1,682, with 434 sectors and parts of sectors, and 498 that reach FL 245.
+  For en-route work, adding AIXM matters.
+- **They agree where both have something.** 636 of the 769 have a counterpart of the same shape, none of them with a
+  different class. Limits differ mostly for class E.
+- **openAIP is for non-commercial use** (CC BY-NC), so it is downloaded to your machine and never shipped. The
+  download address works without a key but is undocumented; the official interface with your own key is the fallback.
+  There is no list of the countries that have data. So the program has its own, made on 28 December 2026 by asking for
+  the head of each of the 250 files: 132 exist. The command line also takes any other code, in case one is added.
 - **AIXM is read by our own code**, not by GDAL as first planned. GDAL returned shapes for 1,513 of 1,682 German
-  airspaces. The prototype returned all 1,682, five of them with a part that is missing from the file. This reader is
-  the largest single piece of the adapters; GDAL stays as a cross-check in the tests.
-- **Dates.** Sources offer the current cycle only. The page warns if your recording is from a different period, or if the
-  file states no date.
+  airspaces. Our reader returns all 1,682, five of them with a part that is missing from the file. A second, separate
+  reading of the raw file found the same limits and classes for all others, and edges at most 10 m apart. That comes
+  from arcs, which are drawn as short lines at most 10 m from the true curve.
+- **Speed.** openAIP Germany and Austria arrive in 3.7 s together. The German AIXM file is inspected in 3.3 s and
+  added in 4.8 s. In the page, a click on the stored set shows it after 0.2 s.
+- **Dates.** Sources offer the current cycle only. The page warns if your recording is from a different period, or if
+  the file states no date.
 
 ## 9. Style
 
@@ -652,9 +770,8 @@ values.IFR = "blue"
 when  = { callsign = "DLH*" }
 color = "#ffd400"
 
-[[airspaces.rules]]
-when = { kind = "ctr", class = "D" }
-line_width = 3
+[airspaces.groups]
+special_use = "orange"                # prohibited, restricted and danger areas
 
 [light.palette]                       # only in light mode
 orange = "#c2410c"
@@ -664,18 +781,19 @@ orange = "#c2410c"
 |---|---|
 | `palette`, `page` | named colours, text and background of the page |
 | `scales` | colour scales for altitude, time, speed and density, with unit and a colour for missing values. Viridis and its relatives are there by name |
-| `tracks`, `airspaces`, `airports`, `labels` | default look, selection, and rules by column, kind or class |
+| `tracks` | default look, selection, and rules by column |
+| `airspaces` | a colour for each group of kinds, width of lines, opacity of areas, size of names |
 | `basemap` | background map |
 | `plugins.<id>` | settings of a plugin, whose own `style.toml` declares their names, types and defaults |
 
-**Which value wins.** First the plain values, from weakest to strongest: built-in, plugin, your file, saved session. Then
-the rules, in the same order. Changing a colour in the page therefore does not remove your rules. `show = false` always
-hides.
+**Which value wins.** First the plain values, from weakest to strongest: built-in, plugin, your file, saved session.
+Then the rules, in the same order. Changing a colour in the page therefore does not remove your rules. `show = false`
+always hides.
 
 **Behaviour**
 
 - Saving the file updates the map without reloading data. The prototype took about 0.1 s.
-- A mistake is reported with line, reason and a suggestion, including misspelt kinds, classes and columns. The last
+- A mistake is reported with line, reason and a suggestion, including misspelt columns and groups. The last
   working style stays active.
 - Tracks can differ in colour, opacity and visibility. Width is the same for all tracks.
 - The opacity of tracks is `"auto"` unless a number is given, in the file or with the slider in the page. The opacity
@@ -699,9 +817,9 @@ One container, no extra services. Drawing happens in your browser, so the contai
 card. On macOS and Windows, large imports are likely to be faster without Docker, because shared folders are slow there.
 
 The server listens only on your own machine, requires a token created at each start, and checks where requests come
-from. Otherwise any website open in the same browser could read your data. The page and background map need no internet
-connection; only downloading openAIP data and a background map of your choice do. If that map cannot be reached, the
-bundled one takes its place.
+from. Otherwise any website open in the same browser could read your data. The page and background map need no
+internet connection; only downloading openAIP data and a background map of your choice do. `--offline` forbids
+downloads. If that map cannot be reached, the bundled one takes its place.
 
 ## 11. Technology and repository
 
@@ -709,7 +827,7 @@ bundled one takes its place.
 |---|---|
 | Engine | Python 3.11+, DuckDB 2.0, PyArrow, Pydantic |
 | Server | FastAPI, uvicorn |
-| Aeronautical import | lxml, pyproj, shapely |
+| Aeronautical import | lxml, pyproj, shapely; loaded only when they are needed |
 | Map | deck.gl 10.0 with luma.gl 10.0, own track layer, MapLibre GL JS 6.23 |
 | Page | TypeScript 7, React 19, Vite 8, Arrow JS 21; Vega-Lite for the charts of plugins, loaded with the first chart |
 | Tests | pytest, Vitest, Playwright, and the benchmark as a speed check |
@@ -718,7 +836,8 @@ bundled one takes its place.
 ```text
 packages/
   visualizair/            Python: adapters, import, levels, queries, plugin interface, style, command line
-    .../bundled/          density map, arrivals and departures: plugins that use only the public interface
+    .../aero/             airspaces: model, store, download, readers for openAIP, AIXM and GeoJSON
+    .../bundled/          density map, arrivals, departures and runways: plugins that use only the public interface
     .../templates/        what `visualizair plugin new` copies
   visualizair-server/     Python: HTTP, workers, saved views, the built page
   visualizair-testdata/   Python, optional: adsb.lol, OpenSky, synthetic days
@@ -727,7 +846,7 @@ web/
   sdk/                    @visualizair/sdk: state, data access, plugin types
   app/                    the page
   bench/  e2e/            speed of the finished page; tests that use it like a person
-docs/                     this text and the guide for plugins
+docs/                     this text, the guide for plugins, and airspaces for users
 docker/                   with step 5
 ```
 
@@ -745,12 +864,16 @@ imports `app`, so plugins do not depend on the page.
 | Charts of plugins that calculate their own columns (`pivot`, `fold`): wrong names there give an empty chart | The page says that there is nothing to draw |
 | Whether flights are split correctly. No source gives a true answer to compare with | Thresholds are options; the split rule is stored with the data |
 | Units in files that were smoothed or resampled, where the 25 ft steps are gone | The import asks |
-| Airspace outlines over dense tracks of a similar colour | A thin dark edge around the outline |
 | Import inside Docker and from a real disk | Recommend `pip` for large imports |
-| Transparent airspace volumes in 3D | Outlines, with only the selected airspace filled |
+| Speed with airspaces when the desktop uses the graphics chip too: 22 to 39 fps in such runs, 56 to 61 in quiet ones. In 3D with several countries there is no reliable number | Fewer kinds; draw with fewer pixels |
+| Playback speed against the version before step 4: too uneven to compare | Measure again on a quiet computer |
+| Runways, compared with the records of an airport | The table names its evidence; use large airports and give the number without runway |
+| Limits above sea level against pressure altitude, off by up to 300 m | Say so on the card, as now; or correct them with the pressure that is already calculated for airports |
+| openAIP changes its undocumented download address | The official interface with a key of the user |
 | Depth order of tracks coloured by altitude in 3D | Switch on depth testing in 3D and measure it |
 | A year at once stays below the goal: 22 fps for the whole year of Hamburg at L2, 134 in playback. Pixels are the limit, not points | Look at a density map first |
-| AIXM from publishers other than Germany, Spain and the UK | The import report lists what was not understood |
+| AIXM from publishers other than Germany, Spain and the UK, AIXM 5.2, real shapes across the 180th meridian | The import report lists what was not understood |
+| Hours of activity of restricted areas are shown, not applied | Filter in a notebook with `airspaces.times` |
 
 ## 13. Order of work
 
@@ -761,7 +884,7 @@ Each step ends with something you can use.
 | 1. Engine | Trajectory adapters for OpenSky and adsb.lol, import, three levels, queries from a notebook | your own archive imports correctly, with checked flight counts |
 | 2. Fast 2D map | Server, page, track layer, style file, timeline, filters, flight details, saved views, 2D/3D switch for tracks | **done**: the real day stays at 40 fps or more on the Intel GPU with the page around it; measured 47 to 73 (section 4) |
 | 3. Plugins | Python and TypeScript interface, template, density and airport plugins; importing from the page, because it runs in the same kind of process | **done**: both bundled analyses use only the public interface, and a test keeps it so |
-| 4. Aeronautical data | Adapters, openAIP by country, AIXM import, airspace filters, 3D volumes | one country from openAIP and the German AIXM file both display correctly |
+| 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
 | 5. Release | Docker image, export, documentation, test-data package | a fresh machine reaches a loaded example day by following the documentation |
 
 Later: procedures, comparing days, live data (new chunks appended as they arrive), maps inside notebooks.

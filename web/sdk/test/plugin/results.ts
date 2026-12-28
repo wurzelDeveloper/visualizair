@@ -19,14 +19,15 @@ const kindOf = (values: Values): ColumnInfo['kind'] => {
 export function tableInfo(
   name: string,
   columns: Record<string, Values>,
-  more: Partial<TableInfo> & { units?: Record<string, string>; times?: string[] } = {},
+  more: Partial<TableInfo> & { units?: Record<string, string>; times?: string[]; event?: string } = {},
 ): TableInfo {
-  const { units = {}, times = [], ...info } = more;
+  const { units = {}, times = [], event, ...info } = more;
   return {
     ...{ name, title: name, truncated: false, flights: null },
     rows: Object.values(columns)[0]?.length ?? 0,
     columns: Object.entries(columns).map(([column, values]) => ({
       ...{ name: column, title: column, unit: units[column] ?? '', decimals: null, hidden: false },
+      event: column === event,
       kind: times.includes(column) ? 'time' : kindOf(values),
     })),
     ...info,
@@ -40,7 +41,7 @@ export const resultTable = (
 
 export function resultInfo(id: string, tables: TableInfo[], layers: LayerSpec[] = []): ResultInfo {
   const scope = {
-    ...{ start: null, end: null, altitudeMin: null, altitudeMax: null, where: null },
+    ...{ start: null, end: null, altitudeMin: null, altitudeMax: null, recurring: null, where: null },
   };
   return {
     ...{ id, analysis: 'test.cells', title: 'Cells', params: {}, dataset: 'day', datasetVersion: 'v1' },

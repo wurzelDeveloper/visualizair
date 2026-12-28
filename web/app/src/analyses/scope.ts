@@ -1,8 +1,11 @@
 import type { AnalysisScope, PageScope } from '@visualizair/sdk';
+import { recurringText } from '../filters/recurring';
 import { count, feet, plural } from '../format';
 import { clock, DAY, dayName, isoDate, startOfDay } from '../time';
 
 type Limits = Pick<AnalysisScope, 'start' | 'end' | 'altitudeMin' | 'altitudeMax'> & {
+  /** Results from before there was such a choice do not have it. */
+  recurring?: AnalysisScope['recurring'];
   /** SQL that a notebook has added. */
   where?: string | null;
 };
@@ -13,23 +16,37 @@ interface Period {
 
 /**
  * "1,204 flights, 06:00 to 09:00, up to 10,000 ft". `flights` are those inside time window and altitude band, as the
- * page counts them above the tabs; null: not known. `period` is that of the recording.
+ * page counts them above the tabs; null: not known. `period` is that of the recording. `filters` are the others in words,
+ * as above the tabs: "; Runway use: landing, 23".
  */
-export function scopeText(limits: Limits, flights: number | null, period: Period): string {
-  return [
+export function scopeText(
+  limits: Limits,
+  flights: number | null,
+  period: Period,
+  filters: readonly string[] = [],
+): string {
+  const text = [
     flights === null ? '' : plural(flights, 'flight'),
     timeText(limits, period),
+    limits.recurring && recurringText(limits.recurring),
     altitudeText(limits),
     limits.where && `only ${limits.where.trim()}`,
   ]
     .filter(Boolean)
     .join(', ');
+  return [text, ...filters].join('; ');
 }
 
 /** Away from the page, a text that names no limits would leave open whether there were any. */
-export function wholeScopeText(limits: Limits, flights: number, period: Period): string {
+export function wholeScopeText(
+  limits: Limits,
+  flights: number,
+  period: Period,
+  filters: readonly string[] = [],
+): string {
   const text = scopeText(limits, flights, period);
-  return limits.start === null && limits.end === null ? `${text}, the whole recording` : text;
+  const isWhole = limits.start === null && limits.end === null && !limits.recurring;
+  return [isWhole ? `${text}, the whole recording` : text, ...filters].join('; ');
 }
 
 /** For the form, before anything is calculated. */

@@ -64,6 +64,9 @@ function Views({ dataset, onNotice, close }: ViewsMenuProps & { close: () => voi
     attempt(async () => {
       const fits = viewer.restore(await views.load(dataset, view));
       if (!fits) onNotice('The time of this view lies outside the recording, so all of it is shown.');
+      const { missing } = viewer.aero;
+      if (missing.length > 0)
+        onNotice(`This view also shows ${missing.join(' and ')}, which is not on this computer.`);
       close();
     });
   const remove = (view: string) =>

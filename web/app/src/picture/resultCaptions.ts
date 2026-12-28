@@ -1,7 +1,8 @@
-import type { PluginInfo, ResultLayer, ShownResult } from '@visualizair/sdk';
+import type { AttributesApi, OpenDataset, PluginInfo, ResultLayer, ShownResult } from '@visualizair/sdk';
 import { resultLegends } from '../analyses/legends';
 import { fieldsOf, usedParams } from '../analyses/schema';
 import { wholeScopeText } from '../analyses/scope';
+import { resultFilters } from '../filters/filterState';
 import type { CaptionLegend } from './picture';
 
 /**
@@ -11,28 +12,31 @@ import type { CaptionLegend } from './picture';
 export function resultCaptions(
   results: readonly ShownResult[],
   plugins: readonly PluginInfo[],
-  period: { start: number; end: number },
+  current: Pick<OpenDataset, 'detail' | 'flights' | 'areaProblem'>,
+  attributes: AttributesApi,
 ): CaptionLegend[] {
   const told = new Set<ShownResult>();
   return resultLegends(results).map(({ shown, legend }) => {
-    const note = told.has(shown) ? '' : noteOf(shown, plugins, period);
+    const note = told.has(shown) ? '' : noteOf(shown, plugins, current, attributes);
     told.add(shown);
     return { ...legend, note };
   });
 }
 
 function noteOf(
-  { analysis, result, stale, isFromElsewhere }: ShownResult,
+  shown: ShownResult,
   plugins: readonly PluginInfo[],
-  period: { start: number; end: number },
+  current: Parameters<typeof resultCaptions>[2],
+  attributes: AttributesApi,
 ): string {
+  const { analysis, result, stale, isFromElsewhere } = shown;
   if (!result) return '';
   const { params, scope, flights } = result.info;
   const [plugin, name] = analysis.split('.');
   const info = plugins.find(({ id }) => id === plugin)?.analyses.find(({ id }) => id === name);
   return [
     info ? usedParams(fieldsOf(info.parameters), params) : '',
-    `Calculated from ${wholeScopeText(scope, flights, period)}`,
+    `Calculated from ${wholeScopeText(scope, flights, current.detail, resultFilters(shown, current, attributes))}`,
     isFromElsewhere ? 'In a notebook, with its own filters' : stale && 'Filters or plugin have changed since',
   ]
     .filter(Boolean)

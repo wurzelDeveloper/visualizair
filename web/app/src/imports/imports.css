@@ -91,6 +91,9 @@
 .import-form table {
   border-collapse: collapse;
 }
+.import-form .contents {
+  justify-self: start;
+}
 .import-form th {
   font-weight: 400;
   color: var(--text-muted);
@@ -119,6 +122,9 @@
 .import-form .line ~ .mistake,
 .import-form .line ~ .check {
   margin-left: 120px;
+}
+.import-form .date input {
+  text-align: left;
 }
 .import-form input:focus-visible {
   outline-offset: -1px;

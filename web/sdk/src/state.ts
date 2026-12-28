@@ -1,4 +1,5 @@
 import { DEFAULT_PLAYBACK } from './playback.ts';
+import { DEFAULT_AERO } from './aero/kinds.ts';
 import type {
   Camera,
   DatasetDetail,
@@ -13,17 +14,21 @@ export type Box = [west: number, south: number, east: number, north: number];
 const DEFAULT_CAMERA: Camera = { longitude: 10, latitude: 50, zoom: 4, pitch: 0, bearing: 0 };
 /** Tilt after switching to 3D. */
 export const PITCH_3D = 50;
-const NO_FILTER: FlightFilter = { text: '', columns: {}, area: null, flights: null };
+const NO_FILTER: FlightFilter = { text: '', columns: {}, attributes: {}, area: null, flights: null };
 /** A single airport should not fill the screen with one runway. */
 const CLOSEST_FIT = 12;
 
-/** The state that belongs to a dataset. Theme, style, playback speed and 2D or 3D stay when another one is opened. */
+/**
+ * The state that belongs to a dataset. Theme, style, playback speed, 2D or 3D and the aeronautical data stay when another
+ * one is opened.
+ */
 export function datasetDefaults(
   dataset: DatasetSummary,
   camera: Camera,
-): Omit<ViewerState, 'dataset' | 'view' | 'theme' | 'style' | 'playback'> {
+): Omit<ViewerState, 'dataset' | 'view' | 'theme' | 'style' | 'playback' | 'aero'> {
   return {
     timeWindow: [dataset.start, dataset.end],
+    recurring: null,
     cursor: null,
     altitude: [null, null],
     filter: NO_FILTER,
@@ -39,6 +44,7 @@ export function initialState(): ViewerState {
   return {
     dataset: null,
     timeWindow: [0, 0],
+    recurring: null,
     cursor: null,
     playback: DEFAULT_PLAYBACK,
     altitude: [null, null],
@@ -50,6 +56,7 @@ export function initialState(): ViewerState {
     style: {},
     analyses: [],
     showTracks: true,
+    aero: DEFAULT_AERO,
   };
 }
 

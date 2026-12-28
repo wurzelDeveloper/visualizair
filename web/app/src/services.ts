@@ -1,4 +1,7 @@
 import type {
+  AeroImportRequest,
+  AeroInspection,
+  AeroInspectRequest,
   DatasetSummary,
   FolderAnswer,
   ImportRequest,
@@ -16,6 +19,7 @@ export interface Services {
   datasets(): Promise<DatasetSummary[]>;
   views: SavedViews;
   imports: Imports;
+  aero: AeroFiles;
   downloads: Downloads;
 }
 
@@ -26,6 +30,13 @@ export interface Imports {
   files(path?: string): Promise<FolderAnswer>;
   inspect(request: ImportRequest, signal: AbortSignal): Promise<InspectionAnswer>;
   start(request: ImportRequest): Promise<Job>;
+  cancel(job: string): Promise<void>;
+}
+
+/** Files with aeronautical data. Downloads go through `viewer.aero`. */
+export interface AeroFiles {
+  inspect(request: AeroInspectRequest, signal: AbortSignal): Promise<AeroInspection>;
+  start(request: AeroImportRequest): Promise<Job>;
   cancel(job: string): Promise<void>;
 }
 

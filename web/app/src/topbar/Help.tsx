@@ -9,6 +9,7 @@ const KEYS: [string, string][] = [
   ['G', 'Go to the selected flight'],
   ['2 and 3', 'Flat map or 3D'],
   ['T', 'Hide or show the tracks'],
+  ['A', 'What airspaces are in the middle of the map'],
   ['H', 'Hide or show all panels'],
   ['Esc', 'Clear the selection, or cancel drawing'],
   ['?', 'This help'],
@@ -21,6 +22,7 @@ const POINTER: [string, string][] = [
   ['Double-click the timeline', 'Whole recording'],
   ['Right-drag the map in 3D', 'Tilt and turn'],
   ['Click a flight in the list', 'Select. A double click also goes there'],
+  ['Right-click the map', 'What airspaces are there. Beside the tracks, a normal click does it, too'],
   ['Click an airport of a result', 'Show only its flights. Once more, all again'],
 ];
 
@@ -72,8 +74,9 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
           ))}
         </dl>
         <p className="hint">
-          All times are UTC. Altitudes are pressure altitudes. The look of tracks and page can be changed in a
-          style file: start with <code>visualizair serve --style FILE</code>.{' '}
+          All times are UTC, unless weekday and time are set for another zone. Altitudes are pressure
+          altitudes. The look of tracks and page can be changed in a style file: start with{' '}
+          <code>visualizair serve --style FILE</code>.{' '}
           <a href="/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noreferrer">
             Licences of the programs, fonts and maps in this page
           </a>

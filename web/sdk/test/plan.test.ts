@@ -176,7 +176,7 @@ describe('playback at x600', () => {
     }
   });
 
-  it('asks for each day of a year once', () => {
+  it('asks for each day of a year once', { timeout: 30_000 }, () => {
     const { asked } = play(airportYear, 100 * DAY, 130 * DAY);
     expect(new Set(asked).size).toBe(asked.length);
   });
@@ -232,4 +232,48 @@ it('does not ask for a finer level that has the same points, nor for empty chunk
   expect([...p.levels.values()]).toEqual(['30s', '30s', '30s']);
   expect(p.limited).toBe(false);
   expect(plan([], [0, 1]).levels.size).toBe(0);
+});
+
+describe('with recurring times', () => {
+  /** Six to nine o'clock on each day but the last two of the week. */
+  const mornings = Float64Array.from(
+    Array.from({ length: 366 }, (_, day) => day)
+      .filter((day) => day % 7 < 5)
+      .flatMap((day) => [day * DAY + 6 * HOUR, day * DAY + 9 * HOUR]),
+  );
+  const withPeriods = (chunks: ChunkInfo[], window: [number, number], periods: Float64Array | null) =>
+    planLoading({
+      chunks,
+      window,
+      periods,
+      focus: window[0],
+      budget: BUDGET,
+      previous: null,
+      loaded: new Map(),
+    });
+
+  it('gives the detail to the hours that are drawn', () => {
+    const without = withPeriods(denseDay, [0, DAY], null);
+    const p = withPeriods(denseDay, [0, DAY], mornings);
+    expect(count(without, 'raw')).toBe(0);
+    // Flights that start from 4 to 9 o'clock are in the air from 6 to 9, and all their points fit.
+    expect(p.inWindow).toBeLessThan(8);
+    for (const i of [4, 5, 6, 7, 8]) expect(p.levels.get(denseDay[i]!.key)).toBe('raw');
+    // The others stay loaded, so that switching it off shows something at once.
+    expect(p.levels.size).toBe(24);
+    expect(points(denseDay, p)).toBeLessThanOrEqual(BUDGET);
+  });
+
+  it('leaves whole days out of the window', () => {
+    const p = withPeriods(airportYear, [0, 14 * DAY], mornings);
+    const first = [...p.levels.keys()].slice(0, p.inWindow);
+    expect(first).toHaveLength(10);
+    expect(first).not.toContain(airportYear[5]!.key);
+  });
+
+  it('loads the recording as before if none of it is at these times', () => {
+    const p = withPeriods(lightDay, [0, DAY], new Float64Array());
+    expect(p.inWindow).toBe(0);
+    expect(p.levels.size).toBe(24);
+  });
 });

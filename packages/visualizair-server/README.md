@@ -23,11 +23,12 @@ first of these folders that is not a dataset itself.
 | `--basemap URL-or-FILE` | a MapLibre style instead of the bundled map |
 | `--plugins FOLDER` | a plugin or a folder with several, in addition to your own plugin folder; can be given more than once |
 | `--import-from FOLDER` | only files in this folder can be imported from the page; can be given more than once. Default: your home folder and the served folders, without hidden files |
+| `--offline` | never download aeronautical data, whatever the page asks for. Files can still be added |
 | `--allow-host HOST` | a further host that this map may load tiles and fonts from, such as `*.example.org` |
 | `--host 127.0.0.1` | with `0.0.0.0` other computers can connect as well, without encryption |
 
-Nothing is loaded from the internet unless you use `--basemap`. If that map cannot be reached, the page says so and
-shows the bundled one.
+Nothing is loaded from the internet unless you use `--basemap` or ask for a download of aeronautical data. If that map
+cannot be reached, the page says so and shows the bundled one.
 
 **Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share` on Linux), one folder per
 dataset and place. They survive a new import, but not a move of the dataset to another folder.
@@ -38,12 +39,29 @@ The server finds plugins in `visualizair/plugins` in your configuration folder a
 looks for changes once a second, so a saved file is in use at once. [The guide](../../docs/plugins.md) shows how to
 write one.
 
-Analyses and imports run in processes of their own: up to two analyses and one import at a time, the others wait. They
-have a lower priority, get at most 6 threads and 4 GB for DuckDB, and end with the server. A plugin that crashes,
+Analyses, attributes of flights and imports run in processes of their own: up to two calculations and one import or
+download at a time, the others wait. They have a lower priority, get at most 6 threads and 4 GB for DuckDB, and end with the server. A plugin that crashes,
 hangs or prints without end stops only its own process.
+
+Attributes of flights, such as the runways that were used, are calculated once for the whole recording. The page gets
+the complete table and filters by itself.
 
 Results are kept in `visualizair/results` in your cache folder (`~/.cache` on Linux), up to 2 GB, the longest unused
 go first. The same analysis with the same filters is then there at once. The folder can be deleted at any time.
+
+## Aeronautical data
+
+Airspaces, navaids and reporting points come from a download or from your own files. The page asks for both; in a shell
+`visualizair aero` does the same, and open pages notice it. [What the data can tell](../../docs/airspaces.md) is described for
+users.
+
+- **Downloads** run only when somebody asks for one. The page names a source and countries; the addresses are written in
+  the program, or in a plugin with an `aero_source`. If one country fails, the others are still loaded, and the message
+  names it.
+- **Files** can be chosen in the same folders as recordings. This also works if the server shows only single datasets.
+- **Sets** are kept in `visualizair/aero` in your data folder (`~/.local/share` on Linux), one per source, country and
+  date. An update adds a new one; the old one stays until you remove it. All servers and notebooks share them. One that is
+  damaged is listed with the reason under `damaged` in `GET /api/aero`, and can only be removed.
 
 ## The bundled map
 
@@ -65,6 +83,8 @@ Any website open in the same browser can send requests to this server. Therefore
   your computer.
 - Searching, saving and the event channel need the server's own page as origin, or the token itself.
 - Addresses contain names from a fixed list, never paths. Bodies are limited to 1 MB.
+- Another website can start no download, import or removal. Even the page cannot say from which address something is
+  downloaded.
 - The page may load programs, styles and data only from this server.
 - Files for an import can only be chosen in the folders named above, and never through a link that leads out of them.
 - Plugins have your rights and run without a sandbox. Install only those you trust.
@@ -82,7 +102,16 @@ import httpx, pyarrow as pa
 
 api = httpx.Client(base_url="http://127.0.0.1:8765/api", headers={"Authorization": f"Bearer {token}"})
 flights = pa.ipc.open_stream(api.get("/datasets/germany/flights.arrow").content).read_all()
+
+# Flights through an airspace, in area and height, on weekday mornings
+newest = api.get("/aero").json()["sets"][0]["id"]
+mornings = {"days": [0, 1, 2, 3, 4], "from": 6 * 3600, "to": 9 * 3600, "zone": "Europe/Berlin"}
+search = {"airspace": {"set": newest, "uid": "..."}, "recurring": mornings}
+api.post("/datasets/germany/flights/search", json=search).json()["flights"]
 ```
+
+A download, an import or a calculation answers with a job. `GET /api/jobs/{id}` says how far it is and `DELETE` cancels
+it; `/api/events` sends every change.
 
 ## Develop
 

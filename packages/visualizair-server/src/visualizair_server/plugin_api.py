@@ -1,4 +1,4 @@
-"""The addresses for plugins, analyses, results and imports."""
+"""The addresses for plugins, analyses, attributes of flights, results and imports."""
 
 from __future__ import annotations
 
@@ -16,10 +16,11 @@ from fastapi.responses import FileResponse
 
 from .catalog import Catalog
 from .imports import Imports
-from .jobs import Jobs
+from .jobs import Jobs, Question
 from .library import Library
 from .models import (
     AnalysisRequest,
+    AttributesRequest,
     FolderAnswer,
     ImportRequest,
     InspectionAnswer,
@@ -34,7 +35,7 @@ ARROW = "application/vnd.apache.arrow.stream"
 #: One bit per flight, as text: enough for 18 million flights.
 MAX_REQUEST = 4 * 1024 * 1024
 _TYPES = {"arrow": ARROW, "csv": "text/csv; charset=utf-8", "parquet": "application/vnd.apache.parquet"}
-_FIXED = "private, max-age=31536000, immutable"
+FIXED = "private, max-age=31536000, immutable"
 
 ResultId = Annotated[str, InPath(pattern="^([0-9a-f]{32}|[0-9a-f]{64})$")]
 
@@ -67,13 +68,21 @@ def plugin_routes(
         kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
         if file.suffix in (".js", ".mjs"):  # on Windows, other programs can change what mimetypes says
             kind = "text/javascript"
-        headers = {"cache-control": _FIXED if is_this_version else "no-store"}
+        headers = {"cache-control": FIXED if is_this_version else "no-store"}
         return Response(content, media_type=kind, headers=headers)
 
     @api.post("/api/analyses/{plugin}/{analysis}", max_body_size=MAX_REQUEST)
     async def analyse(plugin: str, analysis: str, request: AnalysisRequest) -> Job:
         """Starts an analysis. If its result is stored, the job is done at once."""
-        return (await jobs.analyse(f"{plugin}.{analysis}", request)).answer()
+        name = f"{plugin}.{analysis}"
+        question = Question("analysis", name, request.dataset, request.params, request.scope)
+        return (await jobs.calculate(question)).answer()
+
+    @api.post("/api/attributes/{plugin}/{attributes}")
+    async def calculate_attributes(plugin: str, attributes: str, request: AttributesRequest) -> Job:
+        """Calculates values of flights to filter by. The result has one table, and it is complete for the page too."""
+        question = Question("attributes", f"{plugin}.{attributes}", request.dataset)
+        return (await jobs.calculate(question)).answer()
 
     @api.get("/api/jobs")
     async def all_jobs() -> list[Job]:

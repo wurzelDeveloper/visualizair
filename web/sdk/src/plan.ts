@@ -1,3 +1,4 @@
+import { isInPeriods } from './recurring.ts';
 import type { ChunkInfo, Level } from './types.ts';
 
 /**
@@ -17,6 +18,8 @@ export interface PlanInput {
   /** In order of time. */
   chunks: readonly ChunkInfo[];
   window: readonly [number, number];
+  /** The spans that count, as start, end, start, end, ...; without them all. */
+  periods?: Float64Array | null;
   /** The moment of interest in the window: the cursor, or else the start. */
   focus: number;
   budget: number;
@@ -42,12 +45,14 @@ const KEEP = 1.25;
 /** Playback runs forwards, so a chunk behind the window is worth as much as one this many times as far ahead. */
 const BEHIND = 2;
 
-export function planLoading({ chunks, window, focus, budget, previous, loaded }: PlanInput): Plan {
+export function planLoading({ chunks, window, periods, focus, budget, previous, loaded }: PlanInput): Plan {
   const inside: ChunkInfo[] = [];
   const outside: ChunkInfo[] = [];
   for (const chunk of chunks) {
     if (chunk.points.raw === 0) continue;
-    (chunk.start <= window[1] && chunk.end >= window[0] ? inside : outside).push(chunk);
+    const from = Math.max(chunk.start, window[0]);
+    const to = Math.min(chunk.end, window[1]);
+    (from <= to && isInPeriods(periods, from, to) ? inside : outside).push(chunk);
   }
   inside.sort((a, b) => Math.abs(a.start - focus) - Math.abs(b.start - focus));
 
@@ -55,7 +60,9 @@ export function planLoading({ chunks, window, focus, budget, previous, loaded }:
   const nearest = (isKept: (chunk: ChunkInfo) => boolean): ChunkInfo[] => {
     const rank = new Map<ChunkInfo, number>();
     for (const chunk of outside) {
-      const distance = chunk.start > window[1] ? chunk.start - window[1] : BEHIND * (window[0] - chunk.end);
+      const ahead = chunk.start - window[1];
+      // Zero for a chunk within the window whose time is left out.
+      const distance = ahead > 0 ? ahead : BEHIND * Math.max(0, window[0] - chunk.end);
       rank.set(chunk, isKept(chunk) ? distance : distance * KEEP);
     }
     return outside.toSorted((a, b) => rank.get(a)! - rank.get(b)!);

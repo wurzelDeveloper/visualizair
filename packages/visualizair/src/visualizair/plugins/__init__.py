@@ -11,11 +11,14 @@
 
 from . import layers
 from .context import Cancel, Context
-from .define import Analysis, Plugin
+from .define import Analysis, FlightAttributes, Plugin
 from .errors import Cancelled, ParameterError, PluginError, Problem, problem_of
+from .flight_attributes import attributes, execute_attributes, result_key
 from .folders import cache_folder, config_folder, data_folder, results_folder, servers_folder
 from .load import (
     Plugins,
+    aero_readers,
+    aero_sources,
     current,
     fingerprint,
     load,
@@ -24,6 +27,7 @@ from .load import (
     readers,
     style_defaults,
 )
+from .recurring import Recurring
 from .result import Chart, Result
 from .run import execute, run
 from .sample import sample_dataset
@@ -37,19 +41,25 @@ __all__ = [
     "Chart",
     "Column",
     "Context",
+    "FlightAttributes",
     "ParameterError",
     "Plugin",
     "PluginError",
     "Plugins",
     "Problem",
+    "Recurring",
     "Result",
     "Scope",
     "Table",
+    "aero_readers",
+    "aero_sources",
+    "attributes",
     "cache_folder",
     "config_folder",
     "current",
     "data_folder",
     "execute",
+    "execute_attributes",
     "fingerprint",
     "layers",
     "load",
@@ -57,6 +67,7 @@ __all__ = [
     "problem_of",
     "profile_folders",
     "readers",
+    "result_key",
     "results_folder",
     "run",
     "sample_dataset",

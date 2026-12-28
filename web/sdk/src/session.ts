@@ -1,3 +1,4 @@
+import type { AeroView, AirspaceRef } from './aero/types.ts';
 import type { ShownAnalysis } from './plugin/types.ts';
 import type {
   Camera,
@@ -5,9 +6,11 @@ import type {
   FlightFilter,
   PlaybackSettings,
   Range,
+  RecurringTime,
   TrackColor,
   ViewerState,
 } from './types.ts';
+import { effective, zoneName } from './recurring.ts';
 
 const VERSION = 1;
 /** Enough for every hand-drawn area and selection; a file with more is broken or hostile. */
@@ -22,6 +25,9 @@ const MAX_ANALYSES = 20;
 /** Of the parameters of an analysis as JSON. */
 const MAX_PARAMETERS = 20_000;
 const MAX_LAYERS = 100;
+/** Of aeronautical data: countries, kinds of airspaces. */
+const MAX_SETS = 200;
+const DAY = 86400;
 
 /** The state as a saved view. */
 export function sessionOf(state: ViewerState): object {
@@ -40,6 +46,7 @@ export function readSession(value: unknown): Partial<ViewerState> {
   const parts: { [K in keyof ViewerState]: ViewerState[K] | undefined } = {
     dataset: typeof value.dataset === 'string' || value.dataset === null ? value.dataset : undefined,
     timeWindow: timeWindow(value.timeWindow),
+    recurring: value.recurring === null ? null : recurring(value.recurring),
     cursor: isNumber(value.cursor) || value.cursor === null ? value.cursor : undefined,
     playback: playback(value.playback),
     altitude: range(value.altitude),
@@ -51,6 +58,7 @@ export function readSession(value: unknown): Partial<ViewerState> {
     style: style(value.style),
     analyses: analyses(value.analyses),
     showTracks: typeof value.showTracks === 'boolean' ? value.showTracks : undefined,
+    aero: aero(value.aero),
   };
   const known = Object.entries(parts).filter(([, part]) => part !== undefined);
   if (known.length === 0) throw new Error('This is not a saved view');
@@ -78,6 +86,20 @@ function numbers(value: unknown, most: number): number[] | undefined {
 function timeWindow(value: unknown): [number, number] | undefined {
   const window = numbers(value, 2);
   return window?.length === 2 && window[0]! <= window[1]! ? [window[0]!, window[1]!] : undefined;
+}
+
+function recurring(value: unknown): RecurringTime | null | undefined {
+  if (!isObject(value)) return undefined;
+  const zone = isText(value.zone) ? zoneName(value.zone) : null;
+  if (zone === null) return undefined;
+  const days = value.days === null ? null : numbers(value.days, 7);
+  // Without any day nothing would be left of the recording.
+  if (days === undefined || days?.length === 0) return undefined;
+  if (days?.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) return undefined;
+  const [from, to] = [value.from, value.to];
+  if (!(from === null || (isWithin(from, 0, DAY) && from < DAY)) || !(to === null || isWithin(to, 0, DAY)))
+    return undefined;
+  return effective({ days: days && [...new Set(days)].sort(), from, to, zone });
 }
 
 function playback(value: unknown): PlaybackSettings | undefined {
@@ -117,18 +139,38 @@ function view(value: unknown): ViewerState['view'] | undefined {
 
 function filter(value: unknown): FlightFilter | undefined {
   if (!isObject(value)) return undefined;
-  const columns = isObject(value.columns) ? Object.entries(value.columns).slice(0, MAX_COLUMNS) : [];
   return {
     text: typeof value.text === 'string' ? value.text.slice(0, MAX_TEXT) : '',
-    columns: Object.fromEntries(
-      columns.flatMap(([name, entry]) => {
-        const checked = condition(entry);
-        return checked ? [[name, checked]] : [];
-      }),
-    ),
+    columns: conditions(value.columns),
+    attributes: attributes(value.attributes),
     area: area(value.area),
     flights: flights(value.flights),
   };
+}
+
+function conditions(value: unknown): Record<string, ColumnCondition> {
+  const columns = isObject(value) ? Object.entries(value).slice(0, MAX_COLUMNS) : [];
+  return Object.fromEntries(
+    columns.flatMap(([name, entry]) => {
+      const checked = condition(entry);
+      return checked ? [[name, checked]] : [];
+    }),
+  );
+}
+
+function attributes(value: unknown): FlightFilter['attributes'] {
+  const tables = isObject(value) ? Object.entries(value).slice(0, MAX_COLUMNS) : [];
+  return Object.fromEntries(
+    tables.flatMap(([name, entry]): [string, FlightFilter['attributes'][string]][] => {
+      if (!isPluginPart(name) || !isObject(entry)) return [];
+      if (entry.none === true) return [[name, { none: true }]];
+      const columns = conditions(entry.columns);
+      // If none of its conditions can be read, the filter is a different one and better left out.
+      const isBroken =
+        Object.keys(columns).length === 0 && isObject(entry.columns) && Object.keys(entry.columns).length > 0;
+      return isBroken || !isObject(entry.columns) ? [] : [[name, { columns }]];
+    }),
+  );
 }
 
 function condition(value: unknown): ColumnCondition | undefined {
@@ -141,11 +183,43 @@ function condition(value: unknown): ColumnCondition | undefined {
 }
 
 function area(value: unknown): FlightFilter['area'] {
-  if (!isObject(value) || !Array.isArray(value.polygon)) return null;
+  if (!isObject(value)) return null;
+  if (value.airspace !== undefined) {
+    const ref = airspace(value.airspace);
+    return ref && { airspace: ref };
+  }
+  if (!Array.isArray(value.polygon)) return null;
   const polygon = value.polygon as unknown[];
   const corners = polygon.map((corner) => numbers(corner, 2)).filter((corner) => corner?.length === 2);
   if (corners.length !== polygon.length || corners.length < 3 || corners.length > MAX_CORNERS) return null;
   return { polygon: corners as [number, number][] };
+}
+
+function airspace(value: unknown): AirspaceRef | null {
+  if (!isObject(value) || !isText(value.set) || !isText(value.uid)) return null;
+  return {
+    ...{ set: value.set, uid: value.uid, name: isText(value.name) ? value.name : value.uid },
+    ...(isText(value.matchKey) && { matchKey: value.matchKey }),
+  };
+}
+
+function aero(value: unknown): AeroView | undefined {
+  if (!isObject(value)) return undefined;
+  const switches = ['airspaces', 'labels', 'airports', 'runways', 'navaids', 'points'] as const;
+  if (switches.some((name) => typeof value[name] !== 'boolean')) return undefined;
+  const texts = (list: unknown): string[] | null =>
+    Array.isArray(list) && list.length <= MAX_SETS && list.every(isText) ? list : null;
+  const { classes } = value;
+  const isClasses =
+    Array.isArray(classes) && classes.every((entry) => entry === null || /^[A-G]$/.test(String(entry)));
+  return {
+    ...(Object.fromEntries(switches.map((name) => [name, value[name]])) as Pick<
+      AeroView,
+      (typeof switches)[number]
+    >),
+    ...{ sets: texts(value.sets) ?? [], kinds: texts(value.kinds) },
+    ...{ classes: isClasses ? (classes as (string | null)[]) : null, selected: airspace(value.selected) },
+  };
 }
 
 function flights(value: unknown): FlightFilter['flights'] {
@@ -156,18 +230,20 @@ function flights(value: unknown): FlightFilter['flights'] {
     ids,
     label: typeof value.label === 'string' ? value.label.slice(0, MAX_TEXT) : '',
     version: value.version,
-    ...(isAnalysisName(value.from) && { from: value.from }),
+    ...(isPluginPart(value.from) && { from: value.from }),
   };
 }
 
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_TEXT;
+
 /** "density.map" */
-const isAnalysisName = (value: unknown): value is string =>
+const isPluginPart = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= MAX_TEXT && /^[\w-]+\.[\w-]+$/.test(value);
 
 function analyses(value: unknown): ShownAnalysis[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const known = value.slice(0, MAX_ANALYSES).flatMap((entry): ShownAnalysis[] => {
-    if (!isObject(entry) || !isAnalysisName(entry.analysis)) return [];
+    if (!isObject(entry) || !isPluginPart(entry.analysis)) return [];
     // The server checks the parameters themselves.
     const { params } = entry;
     if (!isObject(params) || JSON.stringify(params).length > MAX_PARAMETERS) return [];

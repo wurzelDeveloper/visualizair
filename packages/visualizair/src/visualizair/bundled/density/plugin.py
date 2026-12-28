@@ -3,6 +3,7 @@
 import math
 from typing import Literal
 
+import duckdb
 from pydantic import BaseModel, Field
 
 import visualizair as vz
@@ -41,7 +42,8 @@ class Params(BaseModel):
 #: Lines are cut at the limits of time and altitude, as on the map. So the points outside are needed too, and this reads
 #: whole flights and not ``scoped_points_5s``: that would leave out each line that crosses a limit, which in a band of
 #: 1,000 ft is a fifth of all climbing and descending. ``since`` and ``until`` are the share of the line at which it enters
-#: and leaves the limits.
+#: and leaves the limits. "{windows}" adds one row with the time window, or one for each of the
+#: ``scoped_times`` that the line touches.
 LINES = """
     WITH pairs AS (
         SELECT flight_id, on_ground, dt_s, epoch_us(timestamp) AS moment, lead(moment) OVER track AS to_moment,
@@ -55,11 +57,11 @@ LINES = """
         SELECT *, dt_s::DOUBLE AS seconds, distance_m(latitude, longitude, to_latitude, to_longitude) / 1000 AS km,
             to_longitude - longitude - 360 * round((to_longitude - longitude) / 360) AS east,
             to_latitude - latitude AS north, to_altitude_ft - altitude_ft AS up,
-            ($start - moment) / (to_moment - moment) AS starts, ($end - moment) / (to_moment - moment) AS ends,
+            (window_start - moment) / (to_moment - moment) AS starts, (window_end - moment) / (to_moment - moment) AS ends,
             CASE WHEN up = 0 THEN CASE WHEN altitude_ft BETWEEN $low AND $high THEN 0 ELSE 1 END
                 ELSE least(($low - altitude_ft) / up, ($high - altitude_ft) / up) END AS enters,
             CASE WHEN up = 0 THEN 1 ELSE greatest(($low - altitude_ft) / up, ($high - altitude_ft) / up) END AS leaves
-        FROM pairs
+        FROM pairs {windows}
         WHERE NOT hole AND to_moment - moment <= dt_s * 1e6 + 1e4 AND ($on_ground OR on_ground IS NOT TRUE)
     ), parts AS (
         SELECT *, greatest(0, starts, CASE WHEN $banded THEN enters END) AS since,
@@ -71,6 +73,17 @@ LINES = """
         latitude + north * since AS latitude, latitude + north * until AS to_latitude,
         altitude_ft + up * since AS altitude_ft, altitude_ft + up * until AS to_altitude_ft
     FROM parts WHERE since < until"""
+
+#: One row for every line.
+WINDOW = "CROSS JOIN (SELECT $start AS window_start, $end AS window_end)"
+#: The stretches between the hours that count. They are found by the hour in which a line begins, because DuckDB finds equal
+#: values much faster than overlapping times; no line is longer than $longest hours.
+RECURRING = """
+    JOIN (
+        SELECT epoch_us(start) AS window_start, epoch_us("end") AS window_end,
+            unnest(range(window_start // 3600000000 - $longest, window_end // 3600000000 + 1)) AS hour
+        FROM scoped_times
+    ) ON hour = moment // 3600000000 AND to_moment > window_start AND moment < window_end"""
 
 # Time and distance of a line are shared out to the cells it crosses, exactly and without a loop over the cells.
 #
@@ -163,7 +176,7 @@ def density_map(ctx: vz.Context, p: Params) -> vz.Result:
     level = vz.hexagons.level_for(p.width_km, middle)
     width = vz.hexagons.width_km(level, middle)
     # The queries below use it by the name of this variable.
-    lines = ctx.sql(LINES, on_ground=p.on_ground, **limits(ctx.scope))  # noqa: F841
+    lines = lines_within(ctx, p.on_ground)  # noqa: F841
 
     ctx.progress(0.1, "Sharing out tracks to cells")
     around = 2.0**level
@@ -212,20 +225,27 @@ def density_map(ctx: vz.Context, p: Params) -> vz.Result:
     )
 
 
-def limits(scope: vz.Scope) -> dict:
-    """The filters as numbers: microseconds since 1970, and feet as exact as ``altitude_ft``."""
+def lines_within(ctx: vz.Context, on_ground: bool) -> duckdb.DuckDBPyRelation:
+    """The lines, cut at the filters: times in microseconds since 1970, altitudes in feet as exact as ``altitude_ft``."""
+    scope = ctx.scope
 
     def feet(metres: float | None, otherwise: float) -> float:
         return otherwise if metres is None else round(metres / 0.3048, 2)
 
-    return {
-        "start": scope.start.timestamp() * 1e6 if scope.start else -1e18,
-        "end": scope.end.timestamp() * 1e6 if scope.end else 1e18,
+    limits = {
         "low": feet(scope.altitude_min_m, -1e9),
         "high": feet(scope.altitude_max_m, 1e9),
         # An aircraft that sends no altitude is in no band.
         "banded": scope.altitude_min_m is not None or scope.altitude_max_m is not None,
     }
+    if scope.recurring:
+        windows = RECURRING
+        limits["longest"] = int(ctx.dataset.manifest["options"]["line_gap_s"] // 3600 + 1)
+    else:
+        windows = WINDOW
+        limits["start"] = scope.start.timestamp() * 1e6 if scope.start else -1e18
+        limits["end"] = scope.end.timestamp() * 1e6 if scope.end else 1e18
+    return ctx.sql(LINES.format(windows=windows), on_ground=on_ground, **limits)
 
 
 def notes(p: Params, beyond: int) -> list[str]:

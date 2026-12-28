@@ -101,3 +101,22 @@ def slow(ctx: vz.Context, p: Params) -> vz.Result:
         },
         notes=["Aircraft on the ground are included. Ground speed is not airspeed: wind counts."],
     )
+
+
+@plugin.flight_attributes(id="speeds", title="Speeds")
+def speeds(ctx: vz.Context) -> vz.Table:
+    """The lowest and the highest ground speed of each flight in the air."""
+    # Calculated once for the whole recording. Then the page can filter by it, and other analyses can use it:
+    # ctx.attributes("my-plugin.speeds")
+    return ctx.table(
+        "speeds",
+        """
+        SELECT flight_id, min(groundspeed_kt) AS slowest_kt, max(groundspeed_kt) AS fastest_kt
+        FROM points_5s
+        WHERE on_ground IS NOT TRUE AND groundspeed_kt IS NOT NULL
+        GROUP BY flight_id""",
+    ).describe(
+        "Speeds",
+        slowest_kt=vz.Column("Slowest", unit="kt", decimals=0),
+        fastest_kt=vz.Column("Fastest", unit="kt", decimals=0),
+    )

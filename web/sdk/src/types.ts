@@ -6,7 +6,16 @@
  */
 import type { Table } from 'apache-arrow';
 import type { Level } from '@visualizair/tracks';
-import type { AnalysesApi, Job, JobsApi, PluginsApi, ResultHover, ShownAnalysis } from './plugin/types.ts';
+import type { AeroApi, AeroView, AirspaceRef } from './aero/types.ts';
+import type {
+  AnalysesApi,
+  AttributesApi,
+  Job,
+  JobsApi,
+  PluginsApi,
+  ResultHover,
+  ShownAnalysis,
+} from './plugin/types.ts';
 
 export type { Level, TrackChunk } from '@visualizair/tracks';
 
@@ -73,13 +82,41 @@ export interface FlightFilter {
   text: string;
   columns: Record<string, ColumnCondition>;
   /** Flights that cross this area. A closed ring is not repeated: the last corner connects to the first. */
-  area: { polygon: [lon: number, lat: number][] } | null;
+  area: { polygon: [lon: number, lat: number][] } | { airspace: AirspaceRef } | null;
+  /**
+   * By name of the attributes ("airports.runways"). A flight passes if one of its rows meets all conditions: "landing"
+   * and "25L" have to belong to the same movement. `none`: flights without any row.
+   */
+  attributes: Record<string, { columns: Record<string, ColumnCondition> } | { none: true }>;
   /**
    * Only these, for example the arrivals of one airport from a result. `version` is that of the dataset, because another
    * import numbers its flights anew. `from` is the analysis whose table they were chosen in ("airports.movements"): it
    * goes on counting all flights, or its other rows would disappear.
    */
   flights: { ids: number[]; label: string; version: string; from?: string } | null;
+}
+
+/** Hours and weekdays that count, again and again: weekday mornings, nights. */
+export interface RecurringTime {
+  /** 0 = Monday to 6 = Sunday, the day on which the span begins; null: every day. */
+  days: number[] | null;
+  /**
+   * Seconds since midnight on the clock of `zone`. `from` belongs to the span, `to` does not. With `from` after `to` it
+   * goes over midnight. Both null: the whole day.
+   */
+  from: number | null;
+  to: number | null;
+  /** "UTC" or a name such as "Europe/Berlin", with its summer time. */
+  zone: string;
+}
+
+/** The time limits for things that happen in one moment, such as a landing. */
+export interface Moments {
+  /** Seconds since 1970, both included; infinite where nothing is cut off. */
+  start: number;
+  end: number;
+  /** As `ViewerApi.periods`. */
+  periods: Float64Array | null;
 }
 
 export interface Camera {
@@ -121,6 +158,8 @@ export interface ViewerState {
   dataset: string | null;
   /** Only points inside are drawn. */
   timeWindow: [number, number];
+  /** Only points at these times are drawn, inside the time window. null: all. */
+  recurring: RecurringTime | null;
   /** The moment at which aircraft are drawn as markers; null outside playback. */
   cursor: number | null;
   playback: PlaybackSettings;
@@ -137,6 +176,7 @@ export interface ViewerState {
   analyses: ShownAnalysis[];
   /** False hides all tracks but the selected ones, for example to see a density map. The filters stay as they are. */
   showTracks: boolean;
+  aero: AeroView;
 }
 
 // ---------------------------------------------------------------- style
@@ -159,6 +199,8 @@ export interface ResolvedStyle {
     rules: TrackRule[];
   };
   basemap: Record<string, string | number>;
+  /** By group of kinds ("controlled"), and `line_width`, `fill_opacity`, `label_size` for all. */
+  airspaces: { groups: Record<string, string>; line_width: number; fill_opacity: number; label_size: number };
   /** Settings of the plugins, by plugin id. */
   plugins: Record<string, Record<string, string | number | boolean>>;
 }
@@ -289,15 +331,26 @@ export interface OpenDataset {
   detail: DatasetDetail;
   flights: FlightTable;
   /**
-   * 1 = passes the filters (text, columns, area, altitude band), per flight index. The time window plays no part,
-   * except for the area: that keeps the flights which cross it within window and band.
+   * 1 = passes the filters (text, columns, attributes, area, altitude band), per flight index. Time window and recurring
+   * times play a part only for the area, which keeps the flights that cross it within them and the band, and for
+   * attributes with a moment, see `ColumnInfo.event`.
    */
   visible: Uint8Array;
   visibleCount: number;
   /** flight_id of the flights that cross the area of the filter, null without one. Lets the page count facets. */
   areaIds: ArrayLike<number> | null;
+  /**
+   * Why nobody knows which flights cross the area, for example because its airspace is gone; else null. The area then hides
+   * nothing, and no analysis starts.
+   */
+  areaProblem: string | null;
   /** The server still looks for the flights in the area. Until then `areaIds` is the answer to an older question. */
   searching: boolean;
+  /**
+   * Names of the attributes that the filter needs and that are still on their way. Until then their conditions hide
+   * nothing. Why one could not be loaded says `viewer.attributes.state`.
+   */
+  loadingAttributes: readonly string[];
   /** Null until it has been loaded, which happens after the dataset is shown. */
   airborne: Airborne | null;
 }
@@ -309,6 +362,11 @@ export interface ViewerEvents {
   progress: LoadProgress;
   /** How many flights are on the map, after others came to it or left it. */
   onMap: number;
+  /**
+   * Somebody asks what is at a place: a click on the map that hit no flight, no result and nothing of a plugin, or a click
+   * with the right button anywhere, because in dense traffic there is a flight everywhere.
+   */
+  click: { x: number; y: number; longitude: number; latitude: number };
   /** Flight index under the pointer, in pixels of the map element. */
   hover: { index: number; x: number; y: number } | null;
   /** Row of a result under the pointer. Never at the same time as a flight. */
@@ -319,6 +377,8 @@ export interface ViewerEvents {
   tooFewCorners: number;
   /** The list of datasets on disk changed. */
   datasets: DatasetSummary[];
+  /** Aeronautical data was loaded, shown, hidden or changed. */
+  aero: AeroApi;
   /** An analysis or import made progress or ended, whoever started it. */
   job: Job;
   /** A notebook has sent this result. It is shown as soon as it is loaded. */
@@ -340,11 +400,23 @@ export interface ViewerApi {
   readonly shown: Uint8Array | null;
   /** Opacity of the tracks now; it follows `onMap` if the style says "auto". */
   readonly opacity: number;
+  /**
+   * The spans of `state.recurring` that touch the recording, as start, end, start, end, ... in seconds since 1970; the
+   * end does not belong to a span. Null if nothing is left out. The same object until the state changes.
+   */
+  readonly periods: Float64Array | null;
+  /**
+   * Time window and recurring times for events, see `ColumnInfo.event`; null if nothing is left out. In playback the window
+   * from before counts. The same object until something changes.
+   */
+  readonly moments: Moments | null;
   /** The mode that is shown now, after resolving "auto". */
   readonly mode: 'dark' | 'light';
   readonly analyses: AnalysesApi;
   readonly plugins: PluginsApi;
   readonly jobs: JobsApi;
+  readonly attributes: AttributesApi;
+  readonly aero: AeroApi;
   on<K extends keyof ViewerEvents>(event: K, listener: (value: ViewerEvents[K]) => void): () => void;
   /** Sets the state of the dataset to its defaults, unless `state` brings some. */
   openDataset(id: string, state?: Partial<ViewerState>): Promise<void>;
@@ -358,6 +430,8 @@ export interface ViewerApi {
   /** A moment on the selected flight, linked to the chart; null removes the marker. */
   highlightMoment(flightId: number | null, time?: number): void;
   detail(flightId: number): Promise<FlightDetail>;
+  /** The place in the middle of what the panels leave free of the map; null while an area is drawn. */
+  middle(): [longitude: number, latitude: number] | null;
   flyToFlight(flightId: number): void;
   fitDataset(): void;
   /** Resolves with the corners, or null if cancelled. The caller puts it into the filter. */

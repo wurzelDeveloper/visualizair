@@ -10,6 +10,13 @@ export function useAnalyses(): readonly ShownResult[] {
   );
 }
 
+/** Whether the page can run it again: not a result of a notebook, or of a plugin that is gone or broken. */
+export function useCanRun(): (shown: ShownResult) => boolean {
+  const { list } = usePlugins();
+  return ({ analysis }) =>
+    list.some(({ id, analyses }) => analyses.some((info) => `${id}.${info.id}` === analysis));
+}
+
 export function usePlugins(): PluginsApi {
   const { plugins } = useViewer();
   const [, changed] = useReducer((count: number) => count + 1, 0);

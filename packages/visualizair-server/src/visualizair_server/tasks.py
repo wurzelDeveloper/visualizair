@@ -1,16 +1,20 @@
-"""What a worker can do: load the plugins, run an analysis, look at files, import them."""
+"""What a worker can do: load the plugins, run an analysis, look at files, import them, download."""
 
 from __future__ import annotations
 
 import signal
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import visualizair as vz
-from visualizair import plugins, style
+from visualizair import aero, plugins, style
 from visualizair.sources.base import Inspection
+
+from .models import AeroSourceInfo
 
 if TYPE_CHECKING:
     from .worker import Connection
@@ -39,8 +43,10 @@ def load(
     }
     _loaded = plugins.load(folders, skip, lambda name: begin(name, files.get(name, "")))
     _settings = plugins.style_defaults()
+    sources = _aero_sources()  # can find further problems
     return {
         "plugins": _loaded.describe(),
+        "aeroSources": sources,
         "problems": [problem.answer() for problem in _loaded.problems],
         "web": {plugin.id: str(plugin.web_folder) for plugin in _loaded.plugins if plugin.web_folder},
         "settings": _settings,
@@ -50,36 +56,48 @@ def load(
     }
 
 
+def _aero_sources() -> list[dict[str, Any]]:
+    """Who offers aeronautical data. A mistake in the source of one plugin does not take the others away."""
+    found = []
+    for id, source in aero.sources().items():
+        try:
+            found.append(AeroSourceInfo(**aero.source_answer(source)).model_dump(by_alias=True))
+        except Exception as error:
+            owner = next(plugin for plugin in _loaded.plugins if id in plugin.aero_sources)
+            _loaded.problems.append(plugins.problem_of(error, owner.folder, owner.id))
+    return found
+
+
 class Failure(Exception):
     """``args``: a message that names the place in the plugin, and the traceback."""
 
 
-def analyse(task: dict[str, Any], connection: Connection) -> None:
-    """Writes the result into ``task["folder"]``."""
-    analysis = _loaded.analysis(task["analysis"])
+def calculate(task: dict[str, Any], connection: Connection) -> None:
+    """An analysis, or attributes of flights. Writes the result into ``task["folder"]``."""
     cancel = plugins.Cancel()
     connection.on_cancel = cancel.cancel
     dataset = vz.open(task["dataset"])
     dataset.sql(f"SET memory_limit = '{MEMORY}'")
-    scope = plugins.Scope.from_page(dataset, task["scope"])
-    look = style.load(task["style"], plugins=_settings)
+    surroundings = {
+        "progress": connection.progress,
+        "style": style.load(task["style"], plugins=_settings),
+        "cancel": cancel,
+    }
+    if task["task"] == "attributes":
+        found = _loaded.attributes(task["name"])
+        work = partial(plugins.execute_attributes, found, dataset, **surroundings)
+    else:
+        found = _loaded.analysis(task["name"])
+        scope = plugins.Scope.from_page(dataset, task["scope"])
+        work = partial(plugins.execute, found, dataset, task["params"], scope, **surroundings)
     try:
-        result = plugins.execute(
-            analysis,
-            dataset,
-            task["params"],
-            scope,
-            progress=connection.progress,
-            style=look,
-            cancel=cancel,
-        )
-        result.save(task["folder"], task["meta"])
+        work().save(task["folder"], task["meta"])
     except (plugins.Cancelled, plugins.ParameterError):
         raise
     except BaseException as error:  # also sys.exit()
-        found = plugins.problem_of(error, analysis.plugin.folder, analysis.plugin.id)
-        place = f" ({Path(found.file).name}, line {found.line})" if found.file else ""
-        raise Failure(found.message + place, found.detail) from None
+        problem = plugins.problem_of(error, found.plugin.folder, found.plugin.id)
+        place = f" ({Path(problem.file).name}, line {problem.line})" if problem.file else ""
+        raise Failure(problem.message + place, problem.detail) from None
 
 
 def inspect(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
@@ -111,9 +129,7 @@ def _questions(found: Inspection) -> list[dict[str, Any]]:
 
 def import_files(task: dict[str, Any], connection: Connection) -> None:
     """The same call as the command line makes."""
-    if hasattr(signal, "SIGIO"):
-        # If the server is killed, this process first removes its files: see Connection._listen.
-        signal.signal(signal.SIGIO, signal.SIG_IGN)
+    _tidy_up_first()
     out = Path(task["out"])
     before = _unfinished(out)
     told = False
@@ -135,10 +151,58 @@ def import_files(task: dict[str, Any], connection: Connection) -> None:
         raise vz.ReaderError(f"The import needs answers first. {texts}") from None
 
 
+def _tidy_up_first() -> Any:
+    """If the server is killed, this process first removes its files: see ``Connection._listen``.
+
+    Returns the setting before, for a process that goes on with other tasks.
+    """
+    return signal.signal(signal.SIGIO, signal.SIG_IGN) if hasattr(signal, "SIGIO") else None
+
+
 def _unfinished(out: Path) -> set[Path]:
     """The hidden folders in which imports into ``out`` work until they are complete."""
     beginning = f".{out.name}.import-"
     return {path for path in out.parent.iterdir() if path.name.startswith(beginning)}
 
 
-TASKS = {"analysis": analyse, "inspect": inspect, "import": import_files}
+# --- Aeronautical data ------------------------------------------------------------------------------------------
+
+
+def aero_inspect(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
+    with _cancellable(connection):
+        return aero.inspect(task["paths"], task["options"]).answer()
+
+
+def aero_fetch(task: dict[str, Any], connection: Connection) -> str:
+    """Downloads one country. Returns the id of the set."""
+    with _cancellable(connection) as cancel:
+        return aero.fetch(task["source"], task["country"], connection.progress, cancel).id
+
+
+def aero_import(task: dict[str, Any], connection: Connection) -> str:
+    with _cancellable(connection) as cancel:
+        return aero.add(task["paths"], task["options"], task["set"], connection.progress, cancel).id
+
+
+@contextmanager
+def _cancellable(connection: Connection) -> Iterator[plugins.Cancel]:
+    before = _tidy_up_first()
+    cancel = plugins.Cancel()
+    connection.on_cancel = cancel.cancel
+    try:
+        yield cancel
+    finally:
+        cancel.release()
+        if before is not None:  # the next task may be one that nothing else can stop
+            signal.signal(signal.SIGIO, before)
+
+
+TASKS = {
+    "analysis": calculate,
+    "attributes": calculate,
+    "inspect": inspect,
+    "import": import_files,
+    "aero-inspect": aero_inspect,
+    "aero-fetch": aero_fetch,
+    "aero-import": aero_import,
+}

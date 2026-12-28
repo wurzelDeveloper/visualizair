@@ -1,4 +1,4 @@
-import { FIRST, LAST, MISSING_ALTITUDE } from '@visualizair/tracks';
+import { FIRST, LAST, MISSING_ALTITUDE, spansIn } from '@visualizair/tracks';
 import type { ChunkInfo, FlightTable, Range, TrackChunk } from './types.ts';
 
 export interface MapContent {
@@ -9,12 +9,15 @@ export interface MapContent {
   /** The colours of the flights; alpha 0 hides one. */
   colors: Uint8Array;
   timeWindow: readonly [number, number];
+  /** The spans that count, as start, end, start, end, ...; null: all. */
+  periods: Float64Array | null;
   altitude: Range;
 }
 
 /**
- * Which flights, by index, have a line, or a point, inside time window and altitude band. The flight table would count too
- * many: a flight can be in the window only with a hole in its reception, or be in the band only at another time.
+ * Which flights, by index, have a line, or a point, inside time window, recurring times and altitude band. The flight
+ * table would count too many: a flight can be in the window only with a hole in its reception, or be in the band only at
+ * another time.
  */
 export function flightsOnMap({
   flights,
@@ -22,6 +25,7 @@ export function flightsOnMap({
   chunks,
   colors,
   timeWindow,
+  periods,
   altitude,
 }: MapContent): Uint8Array {
   const starts = flights.column('start') as Float64Array;
@@ -32,11 +36,19 @@ export function flightsOnMap({
   for (const info of infos) {
     // Nothing of a chunk is looked at whose flights are all at another time, or all entirely in the window.
     if (info.start > to || info.end < from) continue;
+    const spans = spansIn(timeWindow, periods, info.start, info.end);
+    if (spans.length === 0) continue;
     const chunk = chunks.find(({ key }) => key === info.key);
     for (let i = info.firstFlight; i < info.endFlight; i++) {
       if (colors[4 * i + 3] === 0 || starts[i]! > to || ends[i]! < from) continue;
-      const whole = starts[i]! >= from && ends[i]! <= to;
-      if ((whole && !limited) || !chunk || isDrawn(chunk, i, timeWindow, altitude)) shown[i] = 1;
+      for (const span of spans) {
+        if (starts[i]! > span[1] || ends[i]! < span[0]) continue;
+        const whole = starts[i]! >= span[0] && ends[i]! <= span[1];
+        if ((whole && !limited) || !chunk || isDrawn(chunk, i, span, altitude)) {
+          shown[i] = 1;
+          break;
+        }
+      }
     }
   }
   return shown;

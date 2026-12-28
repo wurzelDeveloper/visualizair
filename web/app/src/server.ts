@@ -15,6 +15,11 @@ export async function serverServices(map: HTMLElement): Promise<Services> {
       start: (request) => api.startImport(request),
       cancel: (job) => api.cancelJob(job),
     },
+    aero: {
+      inspect: (request, signal) => api.aeroInspect(request, signal),
+      start: (request) => api.aeroImport(request),
+      cancel: (job) => api.cancelJob(job),
+    },
     downloads: {
       table: (result, table, format) => api.tableAddress(result, table, format),
       chart: (result, index) => api.chartAddress(result, index),

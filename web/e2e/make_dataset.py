@@ -4,6 +4,7 @@
 
 ``day``: the flights that the tests look for (ACR1, LOW2, HOP3) and 40 more in the north. ``evening``: three flights.
 ``landings``: nine flights between three airports. ``incoming`` is imported by the page itself.
+``more/days``: two flights on each of four days, a Friday to a Monday.
 """
 
 import datetime as dt
@@ -122,6 +123,23 @@ def landings() -> list[dict]:
     return rows
 
 
+def days() -> list[dict]:
+    """On each day one flight at 05:00 UTC, which is 07:00 in Berlin, and one at 20:30, half of it after midnight there."""
+    rows = []
+    for i, day_name in enumerate(("FRI", "SAT", "SUN", "MON")):
+        for part, hour in enumerate((5, 20.5)):
+            north = 49.6 + 0.7 * i + 0.3 * part
+            rows += flight(
+                *(300 + 2 * i + part, f"{day_name}{part + 1}", "A320", "IFR"),
+                hour=24 * i + hour,
+                minutes=180,
+                start=(8.0, north),
+                end=(12.0, north),
+                top_ft=30000,
+            )
+    return rows
+
+
 def write_receiver(path: Path, altitude: str) -> None:
     """A table to be imported by the page. Whether its altitude is in feet or in metres cannot be told from it."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -139,13 +157,19 @@ def main(folder: Path) -> None:
     write_receiver(folder / "incoming" / "receiver.csv", "alt")
     # A name that nobody can guess.
     write_receiver(folder / "incoming" / "odd.csv", "XH")
-    for name, rows in {"day": day(), "evening": evening(), "landings": landings()}.items():
-        source = folder / "sources" / f"{name}.parquet"
+    recordings = {
+        "datasets/day": day(),
+        "datasets/evening": evening(),
+        "datasets/landings": landings(),
+        "more/days": days(),
+    }
+    for name, rows in recordings.items():
+        source = folder / "sources" / f"{Path(name).name}.parquet"
         source.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(rows), source)
         vz.import_tracks(
             source,
-            folder / "datasets" / name,
+            folder / name,
             overwrite=True,
             source_name="Invented flights",
             licence="CC0-1.0",

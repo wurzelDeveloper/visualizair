@@ -142,6 +142,38 @@ size    = 14
 opacity = 1
 outline = "paper"
 
+# ---------------------------------------------------------------- airspaces
+[airspaces]
+line_width   = 1.5              # pixels
+fill_opacity = 0.08             # of small ones; large controlled areas are never filled
+label_size   = 11
+
+[dark.airspaces.groups]         # apart from each other and from the altitude scale, also with red-green colour blindness
+controlled   = "#6ccdea"
+uncontrolled = "#b9cfa6"
+special_use  = "#f03e5c"
+equipment    = "#d5e916"
+aerodrome    = "#679eff"
+information  = "#88bfb8"
+atc          = "#7e83b9"
+activity     = "#dba04a"
+region       = "#f1f7e9"
+planning     = "#9b5793"
+other        = "#e4d9fc"
+
+[light.airspaces.groups]
+controlled   = "#0d9298"
+uncontrolled = "#56645e"
+special_use  = "#eb080b"
+equipment    = "#547907"
+aerodrome    = "#204489"
+information  = "#366e88"
+atc          = "#3d2047"
+activity     = "#723301"
+region       = "#11171a"
+planning     = "#4a3b4d"
+other        = "#2500b8"
+
 # ---------------------------------------------------------------- background map
 [basemap]
 label_halo = "paper"

@@ -2,7 +2,9 @@
 plugins use only what the guide explains."""
 
 import ast
+import datetime as dt
 import json
+import math
 import re
 import shlex
 import tomllib
@@ -10,7 +12,9 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+import aero_files
 import pytest
+from conftest import DEGREE, T0
 
 import visualizair as vz
 from visualizair import cli, hexagons, sql
@@ -20,9 +24,11 @@ from visualizair.plugins.load import GROUP
 
 ROOT = Path(__file__).parents[3]
 GUIDE = ROOT / "docs" / "plugins.md"
-BUNDLED = sorted((Path(vz.__file__).parent / "bundled").glob("*/plugin.py"))
+BUNDLED = sorted((Path(vz.__file__).parent / "bundled").glob("*/*.py"))
 #: What an analysis may use of its first argument.
-CONTEXT = {"sql", "table", "progress", "scope", "style", "settings", "dataset", "flights"}
+CONTEXT = {"sql", "table", "attributes", "progress", "scope", "style", "settings", "dataset", "flights"}
+#: Of a flight of the made-up recording, in km.
+LENGTH = 325.6
 NOTHING = vz.Scope(altitude_min_m=30_000)
 
 
@@ -66,9 +72,14 @@ def desk(tmp_path, monkeypatch):
     """The folder in which the reader of the guide works, with a dataset ``my-data``."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MPLBACKEND", "Agg")
+    for name in ("XDG_DATA_HOME", "LOCALAPPDATA"):  # without the airspaces of other tests
+        monkeypatch.setenv(name, str(tmp_path / "data"))
     sample_dataset(tmp_path / "made")
     (tmp_path / "made" / "sample").rename(tmp_path / "my-data")
     (tmp_path / "sample.pipes").write_text(pipes())
+    (tmp_path / "sample.areas").write_text(
+        "Study area;1000;5000;9.5 53.2, 10.4 53.2, 10.4 53.9\nBroken;1000;x;\n"
+    )
     yield tmp_path
     (config_folder() / "style.toml").unlink(missing_ok=True)
     load()
@@ -118,7 +129,9 @@ def test_every_example_works(desk, monkeypatch, capsys):
                 block.run(names)
             assert following.code.strip() in str(caught.value), where
         else:
-            before = set(names["plugin"].analyses) if "plugin" in names else set()
+            before = (
+                set(names["plugin"].analyses) if "plugin" in names else set()
+            )  # attributes are in files here
             block.run(names)
             if block.file:
                 write(block)
@@ -131,6 +144,9 @@ def test_every_example_works(desk, monkeypatch, capsys):
     assert vz.open("from-pipes").sql("SELECT count(*), max(altitude_max_m) FROM flights").fetchall() == [
         (2, 500 + 8 * 895)
     ]
+    (area,) = vz.aero.sets()
+    assert area.table("airspaces")["name"].to_pylist() == ["Study area"]
+    assert [issue["detail"][:7] for issue in area.issues()] == ["line 2:"]
     assert sorted(file.name for file in Path("density").iterdir()) == [
         "about.json",
         "cells.csv",
@@ -145,21 +161,77 @@ def test_the_examples_show_what_the_text_says(desk):
     for block in blocks():
         if block.language == "python" and "trajectory_reader" in block.code:
             break
+        if block.file == "holdings/plugin.py":  # used by name later
+            write(block)
         if block.language == "python" and not block.file and "result.show" not in block.code:
             block.run(names)
             if "def distance(" in block.code:
                 km = names["low"].facts["Distance flown [km]"]
             if "def everything(" in block.code:
                 layers = names["result"].layers
-    # 24 flights fly 299 km each, about a sixth of it below 3,000 m.
-    assert 0 < km < 24 * 299 / 2
+    # 24 flights fly this many km each, about a fifth of it below 3,000 m.
+    assert 0 < km < 24 * LENGTH / 2
     whole = vz.run(names["distance"], names["ds"]).facts["Distance flown [km]"]
-    assert whole == pytest.approx(24 * 299.2, rel=0.01)
+    assert whole == pytest.approx(24 * LENGTH, rel=0.01)
     assert [layer.kind for layer in layers] == ["hexagons", "points", "lines", "polygons", "flights"]
     assert all(len(layer.table) for layer in layers)
     assert layers[1].table.arrow["airport"].to_pylist() in (["EDDF", "EDDM"], ["EDDM", "EDDF"])
     level = vz.hexagons.level_for(5, latitude=50)
     assert f"really are: {vz.hexagons.width_km(level, latitude=50):.1f} km" in GUIDE.read_text()
+
+
+def test_the_example_with_holdings_finds_holdings(load):
+    """Two and a half circles to the right in a hold, one full circle to the left, and a way in curves."""
+    (code,) = [block for block in blocks() if block.file == "holdings/plugin.py"]
+    names: dict = {}
+    code.run(names)
+
+    def way(key, turns):
+        """``turns`` in degrees per second for so many seconds each."""
+        rows, heading, x, y = [], 90.0, 0.0, 0.0
+        for rate, seconds in turns:
+            for _ in range(0, seconds, 5):
+                heading = (heading + 5 * rate) % 360
+                x, y = x + 600 * math.sin(math.radians(heading)), y + 600 * math.cos(math.radians(heading))
+                at = {"latitude": 50 + y * DEGREE, "longitude": 9 + x * DEGREE / math.cos(math.radians(50))}
+                time = T0 + dt.timedelta(seconds=5 * len(rows))
+                values = {"altitude_m": 3000.0, "track": heading, "groundspeed_ms": 120.0}
+                rows.append({"track_key": key, "timestamp": time, **at, **values})
+        return rows
+
+    straight, right, left = (0.0, 60), (3.0, 60), (-3.0, 60)
+    hold = way("hold", [(0.0, 300), *[right, straight] * 5, (0.0, 300)])
+    circle = way("circle", [(0.0, 300), left, left, (-3.0, 30), (0.0, 300)])
+    curves = way("curves", [(0.0, 300), *[left, right] * 4, right, (0.0, 300)])
+    ds = load(hold + circle + curves)
+    found = vz.attributes(names["holding"], ds).arrow.to_pylist()
+    keys = dict(ds.sql("SELECT flight_id, track_key FROM flights").fetchall())
+    assert {(keys[row["flight_id"]], row["side"]): round(row["turns"], 1) for row in found} == {
+        ("hold", "right"): 2.5,
+        ("circle", "left"): 1.2,
+    }
+
+
+def test_the_example_with_control_zones_counts_within_the_filters(desk):
+    everywhere = [[[-20, 30], [40, 30], [40, 70], [-20, 70], [-20, 30]]]
+    aero_files.write(
+        desk, "x.geojson", aero_files.airspace(rings=everywhere, upperLimit=aero_files.limit(660, 6, 2))
+    )
+    vz.aero.add(["x.geojson"])
+    ds = vz.open("my-data")
+    names: dict = {"vz": vz, "ds": ds, "plugin": vz.Plugin(id="notebook", api=1)}
+    (block,) = [block for block in blocks() if "def zones(" in block.code]
+    block.run(names)
+
+    def count(scope=None):
+        return vz.run(names["zones"], ds, scope=scope).table("zones").arrow["flights"].to_pylist()
+
+    ids, middle = ds.sql("SELECT list(flight_id), quantile_disc(start, 0.5) FROM flights").fetchall()[0]
+    assert count() == [len(ids)]
+    assert count(vz.Scope(flights=ids[:3])) == [3]
+    recurring = vz.Recurring(start="00:00", end="24:00")
+    first_half = vz.Scope(end=middle, altitude_max_m=3000, recurring=recurring)
+    assert count(first_half) == [len(ids) // 2]
 
 
 def test_the_settings_of_the_user_win(desk):
@@ -196,6 +268,11 @@ def columns_in(text: str) -> set[str]:
     return {name for row in rows for name in re.findall(r"`(\w+)`", row.split("|")[1])}
 
 
+def named_in(pattern: str, text: str) -> set[str]:
+    (found,) = re.findall(pattern, text, re.S | re.M)
+    return set(re.findall(r"`(\w+)`", found))
+
+
 def test_the_guide_lists_all_views_and_columns(desk):
     text = GUIDE.read_text(encoding="utf-8")
 
@@ -213,6 +290,10 @@ def test_the_guide_lists_all_views_and_columns(desk):
     assert set(re.findall(r"`(\w+)`", airports)) - kinds == columns_of("airports")
     assert kinds == {row[0] for row in ds.sql("SELECT DISTINCT kind FROM airports").fetchall()}
     assert columns_of("coverage") == {"hour", "input_group", "rows"}
+    assert named_in(r"^`runways` has (.*?)\.\n", text) - {"25R", "07L"} == columns_of("runways")
+    for view in ("airspaces", "airspace_volumes", "navaids", "aero_points"):
+        words = named_in(rf"^- `{view}` has (.*?)(?=\n- |\n\n)", text)
+        assert words == columns_of(view)
 
 
 # --- The bundled plugins use only the public interface -----------------------------------------------------------
@@ -222,7 +303,7 @@ def documented_functions() -> set[str]:
     return set(re.findall(r"`(\w+)\([\w, ]*\)`", GUIDE.read_text(encoding="utf-8")))
 
 
-@pytest.mark.parametrize("file", BUNDLED, ids=lambda file: file.parent.name)
+@pytest.mark.parametrize("file", BUNDLED, ids=lambda file: f"{file.parent.name}/{file.stem}")
 def test_bundled_plugins_use_only_public_names(file):
     tree = ast.parse(file.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
@@ -242,7 +323,7 @@ def test_bundled_plugins_use_only_public_names(file):
             assert not module.startswith("visualizair.") and module != "visualizair.plugins", module
 
 
-@pytest.mark.parametrize("file", BUNDLED, ids=lambda file: file.parent.name)
+@pytest.mark.parametrize("file", BUNDLED, ids=lambda file: f"{file.parent.name}/{file.stem}")
 def test_bundled_plugins_use_only_documented_sql(file):
     source = file.read_text(encoding="utf-8")
     tree = ast.parse(source)
@@ -261,7 +342,9 @@ def test_bundled_plugins_use_only_documented_sql(file):
     assert not {name for name in hidden if re.search(rf"\b{name}\(", text)}
     views = columns_in(GUIDE.read_text(encoding="utf-8").split("know these views")[1])
     assert "scoped_points_5s" in views
-    steps = set(re.findall(r"\b(\w+) AS (?:MATERIALIZED )?\(", text))
+    # A query can be put together from the files of the plugin.
+    whole = "\n".join(other.read_text(encoding="utf-8") for other in file.parent.glob("*.py"))
+    steps = set(re.findall(r"\b(\w+) AS (?:MATERIALIZED )?\(", whole))
     variables = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     used = set(re.findall(r"\b(?:FROM|JOIN) (\w+)", text))
     assert used and used <= views | steps | variables

@@ -30,13 +30,19 @@ function content(flights: Points[], hidden: number[] = []) {
   const colors = new Uint8Array(4 * flights.length).fill(255);
   for (const flight of hidden) colors[4 * flight + 3] = 0;
   const flightTable = flightsOf({ start: times.map((all) => all[0]!), end: times.map((all) => all.at(-1)!) });
-  return (window: [number, number], altitude: Range = [null, null], chunks = [chunk]) => {
+  return (
+    window: [number, number],
+    altitude: Range = [null, null],
+    chunks = [chunk],
+    periods: number[] | null = null,
+  ) => {
     const shown = flightsOnMap({
       flights: flightTable,
       infos: [info as ChunkInfo],
       chunks,
       colors,
       timeWindow: [EPOCH + window[0], EPOCH + window[1]],
+      periods: periods && Float64Array.from(periods, (time) => EPOCH + time),
       altitude,
     });
     expect(shown).toHaveLength(flights.length);
@@ -100,5 +106,52 @@ describe('flightsOnMap', () => {
     const count = content([[[100, 0], null, [600, 0]]]);
     expect(count([300, 400], [null, null], [])).toBe(1);
     expect(count([700, 800], [null, null], [])).toBe(0);
+  });
+
+  it('counts only what is at the recurring times, whose end does not belong to them', () => {
+    const count = content([
+      [
+        [100, 0],
+        [200, 0],
+      ],
+      [[300, 0]],
+      [
+        [300, 0],
+        [400, 0],
+      ],
+    ]);
+    const at = (...periods: number[]) => count([0, 1000], [null, null], undefined, periods);
+    expect(at(0, 1000)).toBe(3);
+    expect(at(120, 130)).toBe(1); // between two points
+    expect(at(200, 300)).toBe(1); // the last point of the first flight; the others begin when it is over
+    expect(at(0, 100, 201, 300)).toBe(0);
+    expect(at(0, 50, 300, 301, 500, 600)).toBe(2);
+    expect(at()).toBe(0);
+    // Together with the time window.
+    expect(count([350, 1000], [null, null], undefined, [120, 130, 300, 340])).toBe(0);
+    expect(count([350, 1000], [null, null], undefined, [120, 130, 300, 360])).toBe(1);
+  });
+
+  it('looks for the altitude at the recurring times only', () => {
+    const count = content([
+      [
+        [0, 0],
+        [100, 1000],
+      ],
+    ]);
+    const at = (...periods: number[]) => count([0, 1000], [450, 550], undefined, periods);
+    expect(at(0, 44, 56, 100)).toBe(0);
+    expect(at(0, 44, 50, 51, 56, 100)).toBe(1);
+  });
+
+  it('believes the flight table as long as the chunk is not there', () => {
+    const count = content([
+      [
+        [100, 0],
+        [200, 0],
+      ],
+    ]);
+    expect(count([0, 1000], [null, null], [], [150, 160])).toBe(1);
+    expect(count([0, 1000], [null, null], [], [250, 260])).toBe(0);
   });
 });

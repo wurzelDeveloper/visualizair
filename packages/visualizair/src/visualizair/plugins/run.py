@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
+
+from pydantic import BaseModel
 
 from .. import style as styles
 from ..dataset import Dataset
 from .context import Cancel, Context, Progress
-from .define import Analysis
+from .define import Analysis, FlightAttributes
 from .errors import Cancelled, PluginError
 from .layers import Look
 from .parameters import check_parameters, plain_parameters
@@ -38,20 +41,20 @@ def run(
     """
     if not isinstance(dataset, Dataset):
         dataset = Dataset(dataset)
-    return execute(_find(analysis), dataset, params, scope, progress)
+    return execute(find(analysis), dataset, params, scope, progress)
 
 
-def _find(analysis: Callable[..., Any] | str) -> Analysis:
-    if isinstance(analysis, str):
+def find(wanted: Callable[..., Any] | str, kind: type = Analysis) -> Any:
+    """The analysis, or the attributes, by name or by the function with the decorator."""
+    decorator, what = ("analysis", "an analysis") if kind is Analysis else ("flight_attributes", "attributes")
+    if isinstance(wanted, str):
         from .load import current
 
-        return current().analysis(analysis)
-    found = getattr(analysis, "__visualizair_analysis__", None)
+        return getattr(current(), "analysis" if kind is Analysis else "attributes")(wanted)
+    found = getattr(wanted, f"__visualizair_{decorator}__", None)
     if found is None:
-        name = getattr(analysis, "__name__", repr(analysis))
-        raise PluginError(
-            f"{name} is not an analysis yet: write @plugin.analysis(id=..., title=...) above it"
-        )
+        name = getattr(wanted, "__name__", repr(wanted))
+        raise PluginError(f"{name} is not {what} yet: write @plugin.{decorator}(id=..., title=...) above it")
     return found
 
 
@@ -75,29 +78,23 @@ def execute(
     if scope is not None and not isinstance(scope, Scope):
         raise PluginError(f"scope must be a vz.Scope, not {type(scope).__name__}")
     cancel = cancel or Cancel()
-    began, clock = time.time(), time.monotonic()
+    clock = time.monotonic()
+    with (
+        prepared(dataset, cancel),
+        Context(dataset, scope, plugin=analysis.plugin, style=style, progress=progress, cancel=cancel) as ctx,
+    ):
+        return finished(analysis, ctx, _checked(analysis, analysis(ctx, parameters)), clock, parameters)
+
+
+@contextmanager
+def prepared(dataset: Dataset, cancel: Cancel) -> Iterator[None]:
+    """Around every calculation: the number of threads, and what becomes of an interrupted query."""
     threads = dataset.sql("SELECT current_setting('threads')").fetchall()[0][0]
     try:
         # A setting of the whole dataset, so it is put back below.
         dataset.sql(f"SET threads = {min(MAX_THREADS, threads)}")
-        with Context(
-            dataset, scope, plugin=analysis.plugin, style=style, progress=progress, cancel=cancel
-        ) as ctx:
-            result = _checked(analysis, analysis(ctx, parameters))
-            cancel.check()
-            result.prepare(Look(ctx.style.values["scales"]))
-            cancel.check()
-            result.origin = {
-                "analysis": analysis.name,
-                "title": analysis.title,
-                "params": plain_parameters(parameters),
-                "scope": ctx.scope.answer(flights_passing(ctx._con, ctx.scope)),
-                "flights": ctx.flights,
-                "created": began,
-                "seconds": round(time.monotonic() - clock, 3),
-                "path": str(dataset.path),
-            }
-            return result
+        cancel.watch(dataset._con)
+        yield
     except Exception as error:
         if cancel.requested:  # an interrupted query, or what the plugin made of it
             raise Cancelled("The analysis was cancelled") from error
@@ -105,6 +102,31 @@ def execute(
     finally:
         cancel.release()
         dataset.sql(f"SET threads = {threads}")
+
+
+def finished(
+    calculated: Analysis | FlightAttributes,
+    ctx: Context,
+    result: Result,
+    clock: float,
+    parameters: BaseModel | None = None,
+) -> Result:
+    """The result with everything that the page needs, and with a note of how it came about, since ``clock``."""
+    ctx._cancel.check()
+    result.prepare(Look(ctx.style.values["scales"]))
+    ctx._cancel.check()
+    seconds = time.monotonic() - clock
+    result.origin = {
+        "analysis": calculated.name,
+        "title": calculated.title,
+        "params": plain_parameters(parameters),
+        "scope": ctx.scope.answer(flights_passing(ctx._con, ctx.scope)),
+        "flights": ctx.flights,
+        "created": time.time() - seconds,
+        "seconds": round(seconds, 3),
+        "path": str(ctx.dataset.path),
+    }
+    return result
 
 
 def _checked(analysis: Analysis, returned: Any) -> Result:

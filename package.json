@@ -16,7 +16,7 @@
     "build": "vite build --config web/app/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:gpu": "playwright test --config web/tracks/test/playwright.config.ts",
+    "test:gpu": "playwright test --config web/tracks/test/playwright.config.ts && playwright test --config web/sdk/test/aero/playwright.config.ts",
     "test:e2e": "playwright test --config web/e2e/playwright.config.ts",
     "format": "prettier --write web package.json tsconfig.json vitest.config.ts",
     "format:check": "prettier --check web package.json tsconfig.json vitest.config.ts"

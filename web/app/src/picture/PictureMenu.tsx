@@ -1,14 +1,17 @@
 import { legend, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
-import { useAnalyses, usePlugins } from '../analyses/hooks';
+import { shownGroups } from '../airspace/AirspaceLegend';
+import { aeroSourceText, dateWarning, licenceWarning, shownSets } from '../airspace/sets';
+import { useAero } from '../airspace/useAero';
+import { useAnalyses, useCanRun } from '../analyses/hooks';
 import { trackColours } from '../analyses/legends';
 import { categoryLabel, columnLabel, count } from '../format';
 import { chips } from '../filters/filterState';
-import { useSetting, useViewer } from '../hooks';
+import { useSetting, useStateKey, useViewer } from '../hooks';
 import { sourceText } from '../status/Attribution';
 import { clock, dateTime, dayName, duration, startOfDay } from '../time';
 import { Icon } from '../ui/Icon';
 import { Popover } from '../ui/Popover';
-import { type Caption, withCaption } from './picture';
+import { type Caption, type CaptionLegend, withCaption } from './picture';
 import { outdated, resultCaptions } from './resultCaptions';
 import { save } from './save';
 
@@ -50,6 +53,7 @@ export function PictureMenu({
             With legend, period and source
           </label>
           <Outdated />
+          <Licences />
           <p className="hint">PNG with twice the pixels of the screen.</p>
           <button
             type="button"
@@ -69,10 +73,8 @@ export function PictureMenu({
 /** The picture would show a result beside filters that it was not calculated with. */
 function Outdated() {
   const { analyses } = useViewer();
-  const plugins = usePlugins();
   const results = outdated(useAnalyses());
-  const canRun = ({ analysis }: { analysis: string }) =>
-    plugins.list.some(({ id, analyses }) => analyses.some((info) => `${id}.${info.id}` === analysis));
+  const canRun = useCanRun();
   return results.map((shown) => (
     <div key={shown.analysis} className="stale" role="status">
       <Icon name="warning" />
@@ -86,6 +88,26 @@ function Outdated() {
       )}
     </div>
   ));
+}
+
+/** For whoever saves the picture. The picture itself only names the source. */
+function Licences() {
+  const { answer } = useAero();
+  const view = useStateKey('aero');
+  if (!view.airspaces) return null;
+  return shownSets(answer, view).map((set) => {
+    const text = licenceWarning(set);
+    return (
+      text && (
+        <p key={set.id} className="set-warning">
+          <Icon name="warning" />
+          <span>
+            {set.title}: {text}
+          </span>
+        </p>
+      )
+    );
+  });
 }
 
 function explain(map: Blob, current: OpenDataset, viewer: ViewerApi): Promise<Blob> {
@@ -102,7 +124,8 @@ function explain(map: Blob, current: OpenDataset, viewer: ViewerApi): Promise<Bl
 
 function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
   const { detail, flights } = current;
-  const { timeWindow, cursor, filter, altitude, style: overrides, showTracks } = viewer.store.get();
+  const state = viewer.store.get();
+  const { timeWindow, cursor, style: overrides, showTracks, aero } = state;
   // Colours of a result are explained with that result.
   const isOwn = trackColours(viewer.analyses.list) === null;
   const model =
@@ -117,11 +140,12 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
         ? periodText(...timeWindow)
         : `${dayName(cursor, true)} ${clock(cursor)} UTC, with the ${duration(viewer.playback.trail)} before`,
     flights: `${count(viewer.onMap)} of ${count(flights.length)} flights`,
-    filters: chips(filter, altitude, flights)
+    filters: chips(state, current, viewer.attributes)
       .map((chip) => chip.text)
       .join('   ·   '),
     legends: [
-      ...resultCaptions(viewer.analyses.list, viewer.plugins.list, detail),
+      ...resultCaptions(viewer.analyses.list, viewer.plugins.list, current, viewer.attributes),
+      ...airspaceCaption(viewer),
       ...(model
         ? [
             {
@@ -135,8 +159,30 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
           ]
         : []),
     ],
-    source: `${sourceText(detail, viewer.foreignMap)}. Made with visualizAIR.`,
+    source: `${sourceText(detail, aeroSourceText(viewer.aero.answer, aero, true), viewer.foreignMap)}. Made with visualizAIR.`,
   };
+}
+
+/** The colours of the airspaces, and of which date they are if that is far from the recording. */
+function airspaceCaption({ aero, store, style, mode, current }: ViewerApi): CaptionLegend[] {
+  const view = store.get().aero;
+  const groups = shownGroups(aero.answer, view);
+  if (groups.length === 0) return [];
+  const colours = style?.[mode].airspaces.groups;
+  return [
+    {
+      ...{ title: 'Airspaces', unit: '', ramp: null, missing: null, rules: [] },
+      note: shownSets(aero.answer, view)
+        .flatMap((set) => {
+          const text = dateWarning(set, current!.detail);
+          return text ? `${set.title}: ${text}` : [];
+        })
+        .join(' '),
+      entries: groups.map(({ group, name }) => ({
+        ...{ label: name, color: colours?.[group] ?? null, count: null, hidden: false },
+      })),
+    },
+  ];
 }
 
 /** "Fri 18 Sep 2026 06:00:00 to 12:00:00 UTC" */

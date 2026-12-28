@@ -24,6 +24,8 @@ export interface StageOptions {
   onPointer(x: number, y: number): void;
   onPointerLeave(): void;
   onClick(x: number, y: number, addToSelection: boolean): void;
+  /** Not when the right button turned the map. */
+  onRightClick(x: number, y: number): void;
   /** The map can take layers now. */
   onReady(): void;
   /** The other map could not be loaded, and the bundled one has taken its place. */
@@ -134,6 +136,9 @@ export class Stage {
       if (this.area.isDrawing) return;
       const add = originalEvent.shiftKey || originalEvent.ctrlKey || originalEvent.metaKey;
       options.onClick(point.x, point.y, add);
+    });
+    map.on('contextmenu', ({ point }) => {
+      if (!this.area.isDrawing) options.onRightClick(point.x, point.y);
     });
     map.on('webglcontextlost', () => options.onContextLost());
     map.on('error', ({ error }) => {

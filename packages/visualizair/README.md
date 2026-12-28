@@ -84,7 +84,8 @@ ds.sql("SELECT callsign, rules FROM flights JOIN 'my-classification.csv' USING (
 | `points_5s` | about 5 seconds; good for maps |
 | `points_30s` | about 30 seconds, plus the points where the track turns by more than 10 degrees |
 | `coverage` | hour and input folder, with 0 for hours without data |
-| `airports` | airport of the world, from OurAirports: code, name, kind, position, elevation |
+| `airports`, `runways` | airport, or direction of a runway, of the world, from OurAirports |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points` | what you have added with `visualizair aero`, see below |
 
 Queries can also use `distance_m(lat1, lon1, lat2, lon2)`, and `hex_cell(longitude, latitude, level)` to count in
 hexagons. [The guide for plugins](../../docs/plugins.md#the-data-views-and-columns) lists all views, columns and
@@ -99,8 +100,9 @@ Six things to know before counting:
   `altitude_plausible = false` in `points` and without an altitude in the coarser levels. `altitude_min_m` and
   `altitude_max_m` of a flight ignore them. Short errors are found, a few on rows marked as on the ground are not.
 - **`gap_before`.** Draw no line to a row where this is true. The time in between was not observed.
-- **`start_reason`, `end_reason`.** `ground` means seen on the ground. `area_edge`, `altitude_limit` and `time_edge` mean
-  the data ends there, not the flight. `air` means that reception began or ended in the air, often just above a runway.
+- **`start_reason`, `end_reason`.** `ground` means seen on the ground. `area_edge`, `altitude_limit` and `time_edge`
+  mean the data ends there, not the flight. `air` means that reception began or ended in the air, often just above a
+  runway.
 - **`flight_id`** is valid in one dataset only, because flights are numbered by start time. To find a flight again in
   another import, use `track_key` and `start`.
 
@@ -127,10 +129,36 @@ In a shell, `visualizair plugin list` names all analyses with their parameters, 
 visualizair run airports.movements eddh --set per=day --out movements
 ```
 
+The filters of the page are there as well: `scope=vz.Scope(...)` in Python, flags in a shell. Only flights that landed on
+runway 23 of Hamburg on a weekday morning:
+
+```sh
+visualizair run density.map eddh --days Mon-Fri --time 06:00-09:00 --zone Europe/Berlin \
+    --attributes airports.runways "movement = 'landing' AND airport = 'EDDH' AND runway = '23'"
+```
+
+`airports.runways` is an **attribute of flights**: a table with one row for each landing and take-off, that a plugin
+calculates once per dataset. `vz.attributes("airports.runways", ds)` returns it, and in a shell `visualizair
+attributes airports.runways eddh --out runways` writes it as CSV and Parquet. Where the runway is not clear,
+the row has none: about one in four on a day over Germany. Its notes say how many; give that number with any share per
+runway.
+
 An analysis of your own is a Python function that asks for data in SQL and returns tables, layers and charts. It works
 in a notebook, in the shell and in the page. `visualizair plugin new my-analysis` creates an example that works, and
 [the guide](../../docs/plugins.md) explains it. The two analyses above are written the same way; they are in
 [`src/visualizair/bundled`](src/visualizair/bundled).
+
+## Airspaces and navaids
+
+```sh
+visualizair aero fetch DE AT                                  # openAIP, by country; the only command that uses the internet
+visualizair aero add airspaces.xml --title "My country"       # AIXM 5.1 or GeoJSON; 'inspect' shows what is in a file
+visualizair aero list
+```
+
+They are kept in `visualizair/aero` in your data folder and are then in the views of every dataset that you open.
+`ds.flights_through(set, uid)` finds the flights inside an airspace, in area and height at the same time. [What the
+data can and cannot tell](../../docs/airspaces.md) explains sources, licences and heights.
 
 ## See it
 
@@ -196,9 +224,9 @@ or unit gives a message that lists the possible ones, and `inspect` names the co
 
 ## Write a reader for anything else
 
-A reader turns files into rows with fixed names and SI units, listed in
-[`model.py`](src/visualizair/model.py). It does not clean, split or remove duplicates. The engine does that, the same way
-for every source. Further columns are allowed if they are listed in `extras`.
+A reader turns files into rows with fixed names and SI units, listed in [`model.py`](src/visualizair/model.py). It
+does not clean, split or remove duplicates. The engine does that, the same way for every source. Further columns are
+allowed if they are listed in `extras`.
 
 ```python
 import csv
@@ -262,4 +290,6 @@ uv pip install pytest ruff
 .venv/bin/ruff check && .venv/bin/ruff format --check
 ```
 
-Tests use small synthetic tracks only. Never add recorded data: most of it may not be passed on, and it names aircraft.
+Tests use small synthetic tracks and made-up airspaces only. Never add recorded data: most of it may not be passed on,
+and it names aircraft. The same holds for real aeronautical files. Some tests read them if `VISUALIZAIR_AERO_SAMPLES`
+names a folder that has them, and are skipped otherwise.

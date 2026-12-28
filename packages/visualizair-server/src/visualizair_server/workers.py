@@ -82,6 +82,10 @@ class Worker:
         self._reason = ""
         self._process: subprocess.Popen[bytes] | None = None
 
+    @property
+    def pid(self) -> int | None:
+        return self._process and self._process.pid
+
     async def start(self) -> None:
         """Returns when the plugins are loaded. Raises ``StartFailure``."""
         self._waiting = self._loop.create_future()

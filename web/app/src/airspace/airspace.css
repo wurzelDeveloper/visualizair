@@ -1,0 +1,337 @@
+.airspace {
+  flex: 1;
+  min-height: 0;
+}
+.nothing-yet {
+  padding: 12px;
+}
+
+/* ---------------------------------------------------------------- find */
+.find {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.find input,
+.country-search {
+  width: 100%;
+}
+.found-places {
+  margin: 6px -8px -4px;
+}
+.found-places button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border-color: transparent;
+}
+.found-places button:hover {
+  background: var(--hover);
+}
+.found-places .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.found-places .hint {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.found-places .nothing {
+  max-width: none;
+  padding: 4px 8px;
+}
+
+/* ---------------------------------------------------------------- data */
+.aero-set {
+  padding: 2px 0 6px;
+}
+.aero-set + .aero-set {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.set-line,
+.kind-group {
+  display: flex;
+  align-items: center;
+  margin-right: -6px;
+}
+.set-line .check {
+  flex: 1;
+  min-width: 0;
+}
+.set-line .name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-line .count,
+.kinds .count {
+  color: var(--text-muted);
+}
+.set-line .count,
+.kind-group .count {
+  margin-right: 5px;
+}
+.aero-set > .hint {
+  margin-left: 21px;
+}
+.set-warning {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+}
+.set-warning .icon {
+  width: 15px;
+  margin-top: 1px;
+  color: var(--warning);
+}
+.set-more {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 4px 21px;
+}
+.set-more dl > div,
+.airspace-card dl > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px;
+  padding: 2px 0;
+}
+.set-more dt,
+.airspace-card dt {
+  color: var(--text-muted);
+}
+.set-more dd,
+.airspace-card dd {
+  overflow-wrap: anywhere;
+}
+/* The terms of use can be a page long. */
+.set-more dd {
+  max-height: 9lh;
+  overflow: auto;
+}
+.set-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.section > .set-actions {
+  margin-top: 8px;
+}
+.airspace .job,
+.airspace .failure {
+  margin-top: 8px;
+}
+.aero-report details {
+  margin-left: 14px;
+}
+.aero-report summary,
+.attribute-notes summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.aero-report ul {
+  max-height: 220px;
+  margin: 2px 0 4px 14px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+/* ---------------------------------------------------------------- download */
+.get-data {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.source-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.source-choice select {
+  flex: 1;
+  min-width: 0;
+}
+.countries {
+  height: clamp(150px, 100vh - 520px, 420px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.countries label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.countries label:hover {
+  background: var(--hover);
+}
+.countries .name {
+  flex: 1;
+}
+.countries > .hint {
+  padding: 6px 10px;
+}
+/* Whoever ticked a country does not have to look for the button. */
+.get-data .at-bottom {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -12px -10px;
+  padding: 8px 12px 10px;
+  background: var(--surface);
+}
+.own-file button {
+  margin-left: -5px;
+}
+
+/* ---------------------------------------------------------------- what is on the map */
+.switches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+}
+.switches .check {
+  min-height: 25px;
+  white-space: nowrap;
+}
+.kind-group label,
+.kind-list label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 27px;
+  cursor: pointer;
+}
+.kind-list {
+  margin: 0 31px 6px 22px;
+}
+.kinds .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.classes {
+  width: 100%;
+}
+.classes button {
+  flex: 1;
+  padding: 0;
+}
+.classes button:last-child {
+  flex: 1.6;
+}
+.classes + .hint {
+  margin: 6px 0 0 -5px;
+}
+/* An outline with a pale inside, as on the map. */
+.swatch.area {
+  height: 12px;
+  background: color-mix(in oklab, currentColor 18%, transparent);
+  border: 1.5px solid currentColor;
+}
+
+/* ---------------------------------------------------------------- card on the map */
+.airspace-card {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 304px;
+  max-width: calc(100% - 20px);
+  /* The load status stays free below it. */
+  max-height: calc(100% - var(--drawer-height, 0%) - 58px);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.airspace-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 12px;
+}
+.airspace-card h2 {
+  font-size: 1em;
+}
+.airspace-card header .hint {
+  flex: 1;
+  font-size: var(--small);
+  text-align: right;
+}
+.airspace-card header h2:nth-last-child(2) {
+  flex: 1;
+}
+.airspace-card > ul {
+  min-height: 0;
+}
+.airspace-card > ul > li {
+  border-top: 1px solid var(--line) !important;
+  border-left: 4px solid;
+}
+.airspace-card li > button {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  padding: 6px 10px 6px 8px;
+  text-align: left;
+  white-space: normal;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.airspace-card li > button:focus-visible {
+  outline-offset: -2px;
+}
+.airspace-card .limits {
+  display: grid;
+  font-size: var(--small);
+  text-align: center;
+}
+.airspace-card .limits > span:last-child {
+  border-top: 1px solid var(--line-strong);
+}
+.airspace-card .names {
+  display: grid;
+}
+.airspace-card .names strong {
+  overflow-wrap: anywhere;
+}
+.airspace-card .about {
+  display: grid;
+  gap: 6px;
+  padding: 6px 10px 10px 8px;
+}
+.airspace-card .volumes {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+/* What the map says when it is empty stands beside the card, if there is room. */
+@media (min-width: 860px) {
+  .stage:has(.airspace-card) .empty-map {
+    left: 324px;
+  }
+}
+/* On a narrow map the card needs the place of the legends, and has the colours itself. */
+@media (max-width: 1099px) {
+  .stage:has(.airspace-card) .legends {
+    display: none;
+  }
+}

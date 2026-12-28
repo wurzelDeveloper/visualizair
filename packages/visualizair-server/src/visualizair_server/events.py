@@ -65,6 +65,7 @@ async def watch(
     library: Library,
     style_file: Callable[[], Path],
     look_at_plugins: Callable[[], Awaitable[None]],
+    look_at_aero: Callable[[], Awaitable[None]],
 ) -> None:
     """Runs until it is cancelled."""
     style = _state(style_file())
@@ -91,6 +92,7 @@ async def watch(
         tasks.create_task(_repeat(STYLE_INTERVAL, look_at_style))
         tasks.create_task(_repeat(DATASET_INTERVAL, look_at_datasets))
         tasks.create_task(_repeat(PLUGIN_INTERVAL, look_at_plugins))
+        tasks.create_task(_repeat(DATASET_INTERVAL, look_at_aero))
 
 
 async def _repeat(interval: float, look: Callable[[], Awaitable[None]]) -> None:

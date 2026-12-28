@@ -29,9 +29,11 @@ class PageTable:
     info: dict[str, Any]
 
 
-def page_table(table: Table, cells: Iterable[str] = ()) -> PageTable:
+def page_table(table: Table, cells: Iterable[str] = (), max_rows: int | None = None) -> PageTable:
     """``cells`` are columns with hexagons. Their centres are added as ``<cell>_longitude`` and ``<cell>_latitude``."""
-    rows = table.arrow.slice(0, MAX_ROWS)
+    if max_rows is None:
+        max_rows = MAX_ROWS
+    rows = table.arrow.slice(0, max_rows)
     fields, columns, infos = [], [], []
     for name in rows.column_names:
         kind = table.kind(name)
@@ -48,6 +50,7 @@ def page_table(table: Table, cells: Iterable[str] = ()) -> PageTable:
                 "unit": described.unit,
                 "decimals": described.decimals,
                 "hidden": described.hidden,
+                "event": described.event,
                 "kind": kind,
             }
         )
@@ -65,7 +68,7 @@ def page_table(table: Table, cells: Iterable[str] = ()) -> PageTable:
             "name": table.name,
             "title": table.title or table.name,
             "rows": len(table),
-            "truncated": len(table) > MAX_ROWS,
+            "truncated": len(table) > max_rows,
             "columns": infos,
             "flights": link and {"table": link.table.name, "on": link.on, "flight": link.flight},
         },

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { visibleFlights, type OpenDataset } from '@visualizair/sdk';
+import { AirspacePanel } from './airspace/AirspacePanel';
+import type { AeroWork } from './airspace/useAeroWork';
 import { AnalysesPanel } from './analyses/AnalysesPanel';
 import { FilterPanel } from './filters/FilterPanel';
-import { chips, NO_FILTER, setFilter } from './filters/filterState';
+import { NO_FILTER, setFilter } from './filters/filterState';
 import { FlightCount } from './filters/FlightCount';
+import { useChips } from './filters/useChips';
 import { FlightTablePanel } from './flights/FlightTable';
 import { useCurrent, useSetting, useStateKey, useViewer } from './hooks';
 import { Icon } from './ui/Icon';
@@ -14,7 +17,7 @@ export const SIDEBAR_WIDTH = 360;
 const NARROWEST = 280;
 const WIDEST = 760;
 
-const TABS = ['filters', 'flights', 'analyses'] as const;
+const TABS = ['filters', 'flights', 'airspace', 'analyses'] as const;
 export type Tab = (typeof TABS)[number];
 
 interface SidebarProps {
@@ -23,17 +26,21 @@ interface SidebarProps {
   onTab: (tab: Tab) => void;
   search: RefObject<HTMLInputElement | null>;
   onDraw: () => void;
+  aeroWork: AeroWork;
+  /** Null if no files can be chosen on this server. */
+  onAddAero: (() => void) | null;
 }
 
 /** What is looked for (always visible) and below it either more filters or the flights found. */
-export function Sidebar({ current, tab, onTab, search, onDraw }: SidebarProps) {
+export function Sidebar(props: SidebarProps) {
+  const { current, tab, onTab, search, onDraw, aeroWork, onAddAero } = props;
   const [width, setWidth] = useSetting('sidebarWidth', SIDEBAR_WIDTH);
   const [visited, setVisited] = useState(false);
   useEffect(() => {
     if (tab === 'analyses') setVisited(true);
   }, [tab]);
   return (
-    <aside className="sidebar" aria-label="Flights, filters and analyses" style={{ width }}>
+    <aside className="sidebar" aria-label="Flights, filters, airspaces and analyses" style={{ width }}>
       <div className="search-area">
         <Search input={search} />
         <Chips current={current} />
@@ -46,6 +53,9 @@ export function Sidebar({ current, tab, onTab, search, onDraw }: SidebarProps) {
         <TabButton tab="flights" active={tab} onChange={onTab}>
           Flights
         </TabButton>
+        <TabButton tab="airspace" active={tab} onChange={onTab}>
+          Airspace
+        </TabButton>
         <TabButton tab="analyses" active={tab} onChange={onTab}>
           Analyses
         </TabButton>
@@ -54,6 +64,7 @@ export function Sidebar({ current, tab, onTab, search, onDraw }: SidebarProps) {
         {tab === 'filters' && <FilterPanel current={current} onDraw={onDraw} />}
         {/* A new table for a new dataset: scroll position and sorting belong to the old one. */}
         {tab === 'flights' && <FlightTablePanel key={current.detail.id} current={current} />}
+        {tab === 'airspace' && <AirspacePanel current={current} work={aeroWork} onAddFile={onAddAero} />}
         {/* Stays once it was open: a panel of a plugin would lose what was done in it. */}
         {(tab === 'analyses' || visited) && (
           <div className="kept" hidden={tab !== 'analyses'}>
@@ -123,13 +134,19 @@ function Search({ input }: { input: RefObject<HTMLInputElement | null> }) {
 
 function Chips({ current }: { current: OpenDataset }) {
   const viewer = useViewer();
-  const list = chips(useStateKey('filter'), useStateKey('altitude'), current.flights);
+  const list = useChips(current);
   if (list.length === 0) return null;
   return (
     <ul className="chips" aria-label="Active filters">
       {list.map((chip) => (
         <li key={chip.key}>
-          <button type="button" title={`Remove: ${chip.text}`} onClick={() => chip.remove(viewer)}>
+          <button
+            type="button"
+            className={chip.idle ? 'idle' : undefined}
+            title={`Remove: ${chip.text}${chip.idle ? `. ${chip.idle}` : ''}`}
+            onClick={() => chip.remove(viewer)}
+          >
+            {chip.idle && <Icon name="warning" />}
             <span>{chip.text}</span>
             <Icon name="close" />
             <span className="visually-hidden">, remove</span>

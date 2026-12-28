@@ -19,8 +19,8 @@ export function AltitudeBand({ current }: { current: OpenDataset }) {
   const top = useMemo(() => topOf(flights), [flights]);
   const all = useMemo(() => altitudeLevels(flights, null, top / STEP_FT), [flights, top]);
   const filtered = useMemo(
-    () => altitudeLevels(flights, passingWithoutBand(current, filter, altitude), top / STEP_FT),
-    [current, flights, filter, altitude, top],
+    () => altitudeLevels(flights, passingWithoutBand(current, filter, altitude, viewer), top / STEP_FT),
+    [current, flights, filter, altitude, viewer, top],
   );
   const [low, high] = [toFeet(altitude[0]), toFeet(altitude[1])];
   const set = (next: Range) => viewer.store.set({ altitude: [toMetres(next[0]), toMetres(next[1])] });

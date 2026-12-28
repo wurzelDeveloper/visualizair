@@ -5,6 +5,7 @@ from itertools import combinations, pairwise
 import pytest
 
 from visualizair import style
+from visualizair.aero import GROUPS
 from visualizair.style.colors import from_lab, to_lab, to_linear
 from visualizair.style.flights import CATEGORIES
 
@@ -165,3 +166,31 @@ def test_one_colour_is_free_for_what_lies_on_top_of_altitudes(look):
     altitude = look["scales"]["altitude"]["colors"]
     for vision in RED_GREEN:
         assert min(difference(look["palette"]["green"], color, vision) for color in altitude) >= 8, vision
+
+
+#: The groups that are on the map by default or often. The others are seldom shown, and then with their names.
+FREQUENT = ("controlled", "uncontrolled", "special_use", "equipment", "aerodrome", "activity")
+
+
+def test_every_group_of_airspaces_has_a_colour(look):
+    assert set(look["airspaces"]["groups"]) == set(GROUPS)
+
+
+def test_groups_of_airspaces_differ_for_everyone(look):
+    groups = look["airspaces"]["groups"]
+    for one, other in combinations(groups, 2):
+        least = 8 if one in FREQUENT and other in FREQUENT else 6
+        for vision in RED_GREEN:
+            assert difference(groups[one], groups[other], vision) >= least, (one, other, vision)
+
+
+def test_airspaces_show_on_the_map_and_beside_tracks(look):
+    groups = look["airspaces"]["groups"]
+    for name, color in groups.items():
+        assert contrast(color, look["basemap"]["land"]) >= 3, name
+        assert contrast(color, look["basemap"]["water"]) >= 2.75, name
+    altitude = look["scales"]["altitude"]["colors"]
+    for vision in RED_GREEN:
+        for name in ("controlled", "special_use"):
+            nearest = min(difference(groups[name], color, vision) for color in altitude)
+            assert nearest >= 5.5, (name, vision)

@@ -1,5 +1,13 @@
 import { readAirborne, readChunk, readFlight, readFlights } from './arrow.ts';
 import type {
+  AeroAnswer,
+  AeroImportRequest,
+  AeroInspection,
+  AeroInspectRequest,
+  AeroIssue,
+  AirspaceRef,
+} from './aero/types.ts';
+import type {
   AnalysisRequest,
   FolderAnswer,
   ImportRequest,
@@ -16,17 +24,21 @@ import type {
   FlightDetail,
   FlightTable,
   Level,
+  RecurringTime,
   StyleAnswer,
   TrackChunk,
 } from './types.ts';
 
-export interface AreaSearch {
-  polygon: [number, number][];
+export type AreaSearch = SearchedArea & {
   start?: number;
   end?: number;
   altitudeMin?: number;
   altitudeMax?: number;
-}
+  recurring?: RecurringTime;
+};
+/** `matchKey` finds an airspace again after its data was renewed. */
+export type SearchedArea =
+  { polygon: [number, number][] } | { airspace: Pick<AirspaceRef, 'set' | 'uid' | 'matchKey'> };
 
 export interface SavedView {
   name: string;
@@ -44,6 +56,8 @@ export type ServerEvent =
   | { type: 'style' }
   | { type: 'datasets' }
   | { type: 'plugins' }
+  /** Sets of aeronautical data came, went or changed. */
+  | { type: 'aero' }
   | { type: 'job'; job: Job }
   /** A notebook wants to show a stored result. */
   | { type: 'result'; id: string };
@@ -124,6 +138,12 @@ export class Api {
     return this.json(`/api/analyses/${plugin}/${name}`, { ...send('POST', request), signal });
   }
 
+  /** `attributes` is "airports.runways". Its result has one table, for the whole recording. */
+  startAttributes(attributes: string, dataset: string, signal?: AbortSignal): Promise<Job> {
+    const [plugin, name] = attributes.split('.', 2).map(encodeURIComponent);
+    return this.json(`/api/attributes/${plugin}/${name}`, { ...send('POST', { dataset }), signal });
+  }
+
   jobs(signal?: AbortSignal): Promise<Job[]> {
     return this.json('/api/jobs', { signal });
   }
@@ -167,6 +187,46 @@ export class Api {
 
   startImport(request: ImportRequest, signal?: AbortSignal): Promise<Job> {
     return this.json('/api/imports', { ...send('POST', request), signal });
+  }
+
+  aero(signal?: AbortSignal): Promise<AeroAnswer> {
+    return this.json('/api/aero', { signal });
+  }
+
+  aeroFetch(source: string, countries: string[], signal?: AbortSignal): Promise<Job> {
+    return this.json('/api/aero/fetch', { ...send('POST', { source, countries }), signal });
+  }
+
+  aeroInspect(request: AeroInspectRequest, signal?: AbortSignal): Promise<AeroInspection> {
+    return this.json('/api/aero/inspect', { ...send('POST', request), signal });
+  }
+
+  aeroImport(request: AeroImportRequest, signal?: AbortSignal): Promise<Job> {
+    return this.json('/api/aero/import', { ...send('POST', request), signal });
+  }
+
+  /** `set` is "openaip/DE/2026-12-28", here and below. */
+  async aeroRemove(set: string): Promise<void> {
+    await this.request(setPath(set), { method: 'DELETE' });
+  }
+
+  aeroIssues(set: string, signal?: AbortSignal): Promise<AeroIssue[]> {
+    return this.json(`${setPath(set)}/issues`, { signal });
+  }
+
+  /** With the version of the set, the browser may keep the table. */
+  aeroTable(
+    set: string,
+    table: 'airspaces' | 'navaids' | 'points',
+    version: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
+    return this.bytes(`${setPath(set)}/${table}.arrow?v=${encodeURIComponent(version)}`, signal);
+  }
+
+  /** The bundled lists, which need no set. */
+  aeroPlaces(table: 'airports' | 'runways', signal?: AbortSignal): Promise<Uint8Array> {
+    return this.bytes(`/api/aero/${table}.arrow`, signal);
   }
 
   sessions(dataset: string): Promise<SavedView[]> {
@@ -246,6 +306,10 @@ function sessionPath(dataset: string, name: string): string {
   return `/api/sessions/${encodeURIComponent(dataset)}/${encodeURIComponent(name)}`;
 }
 
+function setPath(set: string): string {
+  return `/api/aero/sets/${set.split('/').map(encodeURIComponent).join('/')}`;
+}
+
 function tablePath(result: string, table: string, format: string): string {
   return `/api/results/${encodeURIComponent(result)}/tables/${encodeURIComponent(table)}.${format}`;
 }
@@ -274,6 +338,7 @@ const KNOWN_EVENTS: readonly string[] = [
   'style',
   'datasets',
   'plugins',
+  'aero',
   'job',
   'result',
 ] satisfies ServerEvent['type'][];

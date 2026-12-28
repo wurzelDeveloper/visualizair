@@ -8,6 +8,7 @@ const column = (name: string, kind: ColumnInfo['kind'], more: Partial<ColumnInfo
   unit: '',
   decimals: null,
   hidden: false,
+  event: false,
   kind,
   ...more,
 });

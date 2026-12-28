@@ -21,6 +21,7 @@ export interface Scene {
   /** Of all tracks except the selected ones. */
   opacity: number;
   timeWindow: [number, number];
+  periods: Float64Array | null;
   cursor: number | null;
   altitude: Range;
   altitudeScale: number;
@@ -34,7 +35,7 @@ export interface Scene {
 }
 
 /**
- * Turns the scene into layers. The selected flights and the one under the pointer get layers of their own on top; their
+ * Turns the scene into layers, that of all tracks first. The selected flights and the one under the pointer get layers of their own on top; their
  * points come from the loaded chunks at once, and at the finest level as soon as that has arrived.
  */
 export class FlightLayers {
@@ -52,7 +53,7 @@ export class FlightLayers {
   }
 
   build(scene: Scene): TrackLayer[] {
-    const { style, timeWindow, cursor, altitude, altitudeScale } = scene;
+    const { style, timeWindow, periods, cursor, altitude, altitudeScale } = scene;
     const { selected, marker } = style.tracks;
     const look = trackLook(style, scene.overrides);
     const used = new Map<number, { source: TrackChunk; chunk: TrackChunk | null }>();
@@ -63,6 +64,7 @@ export class FlightLayers {
       // The overlay reads this from every layer, but it is in no type of deck.gl.
       ...({ beforeId: scene.labelLayer } as object),
       timeWindow,
+      periods,
       cursor,
       altitude,
       altitudeScale,
@@ -109,6 +111,7 @@ export class FlightLayers {
           chunks: chunksOf([flight]),
           // Only the marker, also at a time outside the window.
           timeWindow: [time, time],
+          periods: null,
           cursor: time,
           altitude: [null, null],
           markerSize: marker.size * 1.3,

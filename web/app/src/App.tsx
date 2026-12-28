@@ -12,6 +12,12 @@ import {
   type ViewerApi,
   type ViewerState,
 } from '@visualizair/sdk';
+import { AddDialog } from './airspace/AddDialog';
+import { AirspaceCard, type Place } from './airspace/AirspaceCard';
+import { AirspaceLegend } from './airspace/AirspaceLegend';
+import { keepAero, setAero } from './airspace/useAero';
+import { useAeroAdd } from './airspace/useAeroAdd';
+import { useAeroWork } from './airspace/useAeroWork';
 import { Drawer } from './analyses/Drawer';
 import { LargeViewContext, type LargeView } from './analyses/hooks';
 import { ResultLabel } from './analyses/ResultLabel';
@@ -169,6 +175,8 @@ function Page({ map }: { map: HTMLElement }) {
       setDatasets({ state: 'failed', error });
     }
   }, [services.datasets, open]);
+  // Before the first recording opens, so that a kept view comes later and wins.
+  useEffect(() => keepAero(viewer), [viewer]);
   useEffect(() => void load(), [load]);
   useEffect(() => keepView(viewer.store), [viewer]);
   useViewerEvent('datasets', (list) => {
@@ -194,6 +202,38 @@ function Page({ map }: { map: HTMLElement }) {
   const process = useImport(imported);
   const { settings } = services.imports;
   const onImport = settings.enabled ? () => setImporting(true) : null;
+
+  // ---------------------------------------------------------------- aeronautical data
+
+  const [adding, setAdding] = useState(false);
+  const showsAirspace = sidebar && !bare && tab === 'airspace';
+  const aeroWork = useAeroWork((job) => {
+    // The panel shows how it ended, unless somebody is elsewhere by now.
+    if (showsAirspace || adding || job.state === 'cancelled') return;
+    if (job.state === 'failed')
+      notify({ kind: 'error', text: job.error?.message ?? 'The data could not be loaded.' });
+    else inform('The aeronautical data is ready.');
+  });
+  const add = useAeroAdd(() => setAdding(false));
+  const onAddAero = settings.folders.length > 0 ? () => setAdding(true) : null;
+  const [place, setPlace] = useState<Place | null>(null);
+  /** Shows what airspaces are there, and returns how many. */
+  const lookAt = (longitude: number, latitude: number): number => {
+    const found = viewer.aero.at(longitude, latitude);
+    setPlace(found.length > 0 ? { longitude, latitude } : null);
+    // One alone needs no further click.
+    const selected = found.length === 1 ? found[0]!.ref : null;
+    if (selected || viewer.store.get().aero.selected) setAero(viewer, { selected });
+    if (found.length > 0 && !roomy) setSidebar(false);
+    return found.length;
+  };
+  useViewerEvent('click', ({ longitude, latitude }) => void lookAt(longitude, latitude));
+  useViewerEvent('dataset', () => setPlace(null));
+  const marked = useSelect('aero', (state) => state.aero.selected !== null);
+  const closeCard = () => {
+    setPlace(null);
+    if (marked) setAero(viewer, { selected: null });
+  };
 
   const isOpening =
     !current && (datasets.state === 'loading' || (datasets.state === 'ready' && datasets.list.length > 0));
@@ -231,6 +271,13 @@ function Page({ map }: { map: HTMLElement }) {
             const last = viewer.store.get().selection.at(-1);
             if (last !== undefined) viewer.flyToFlight(last);
           },
+          a: () => {
+            const middle = viewer.middle();
+            // The card has to be there before it can take the focus.
+            const count = middle ? flushSync(() => lookAt(...middle)) : 0;
+            if (count > 0) document.querySelector<HTMLElement>('.airspace-card li > button')?.focus();
+            else inform('No airspace is shown in the middle of the map.');
+          },
           h: () => setBare(!bare),
           2: () => show('2d'),
           3: () => show('3d'),
@@ -239,6 +286,7 @@ function Page({ map }: { map: HTMLElement }) {
           Escape: () => {
             if (drawing) viewer.cancelDrawing();
             else if (viewer.store.get().selection.length > 0) viewer.store.set({ selection: [] });
+            else if (place || marked) closeCard();
             else setLarge(null);
           },
         }
@@ -274,7 +322,15 @@ function Page({ map }: { map: HTMLElement }) {
           importing={process.state.job?.progress ?? null}
         />
         {current && sidebar && !bare && (
-          <Sidebar current={current} tab={tab} onTab={setTab} search={search} onDraw={() => void draw()} />
+          <Sidebar
+            current={current}
+            tab={tab}
+            onTab={setTab}
+            search={search}
+            onDraw={() => void draw()}
+            aeroWork={aeroWork}
+            onAddAero={onAddAero}
+          />
         )}
         <main className="stage" data-details={hasSelection && !bare}>
           {current && !bare && !drawing && <HoverLabel current={current} map={map} />}
@@ -315,6 +371,9 @@ function Page({ map }: { map: HTMLElement }) {
             ))}
           </div>
           <Foot current={current} bare={bare} drawing={drawing} look={look} />
+          {current && !bare && !drawing && (place || marked) && (
+            <AirspaceCard place={place} onClose={closeCard} />
+          )}
           {current && hasSelection && !bare && <Details current={current} onNotice={inform} />}
           {current && !bare && <Drawer />}
           {!current && (
@@ -329,6 +388,7 @@ function Page({ map }: { map: HTMLElement }) {
         {current && !bare && <Timeline />}
         {isOpening && <Reserved />}
         <Help open={help} onClose={() => setHelp(false)} />
+        <AddDialog open={adding} onClose={() => setAdding(false)} add={add} />
         <ImportDialog
           open={importing}
           onClose={() => setImporting(false)}
@@ -409,6 +469,7 @@ function Foot(props: { current: OpenDataset | null; bare: boolean; drawing: bool
         {!bare && (
           <div className="legends">
             <ResultLegends />
+            <AirspaceLegend />
             <LegendOnMap answer={look.answer} look={look.count} />
           </div>
         )}

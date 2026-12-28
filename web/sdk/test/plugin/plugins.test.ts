@@ -12,7 +12,7 @@ import type { ViewerState } from '../../src/types.ts';
 import { resultTable, style } from './results.ts';
 
 const info = (id: string, version = '1'): PluginInfo => ({
-  ...{ id, title: id, description: '', version, bundled: false, analyses: [] },
+  ...{ id, title: id, description: '', version, bundled: false, analyses: [], attributes: [] },
   web: `/api/plugins/${id}/web/${version}/index.js`,
 });
 

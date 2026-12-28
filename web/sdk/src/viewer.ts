@@ -1,6 +1,15 @@
 import type { Layer } from '@deck.gl/core';
 import type { TrackRamp } from '@visualizair/tracks';
-import { Api, ApiError, type AreaSearch, isAbort, type ServerConfig, type ServerEvent } from './api.ts';
+import { Aero } from './aero/aero.ts';
+import {
+  Api,
+  ApiError,
+  type AreaSearch,
+  type SearchedArea,
+  isAbort,
+  type ServerConfig,
+  type ServerEvent,
+} from './api.ts';
 import { Emitter } from './emitter.ts';
 import { visibleFlights } from './filter.ts';
 import { FlightLayers } from './flightLayers.ts';
@@ -9,11 +18,13 @@ import { DEFAULT_BUDGET, Loader } from './loader.ts';
 import { flightsOnMap } from './onMap.ts';
 import { PlaybackClock } from './playback.ts';
 import { Analyses } from './plugin/analyses.ts';
+import { Attributes } from './plugin/attributes.ts';
 import { Jobs } from './plugin/jobs.ts';
 import { FlightTint } from './plugin/layers.ts';
 import { Plugins } from './plugin/plugins.ts';
 import { tintFlights } from './plugin/tint.ts';
 import { type Hit, Pointer } from './pointer.ts';
+import { effective, recurringPeriods } from './recurring.ts';
 import { type Insets, Stage } from './stage.ts';
 import {
   type Box,
@@ -29,7 +40,9 @@ import { autoOpacity, flightColors, trackLook, trackRamp } from './style/index.t
 import type {
   DatasetDetail,
   FlightDetail,
+  FlightFilter,
   FlightTable,
+  Moments,
   OpenDataset,
   ResolvedStyle,
   Store,
@@ -64,6 +77,9 @@ const SAME_OPACITY = 0.002;
 /** Losing the graphics card twice within this time means that starting again does not help. */
 const CONTEXT_LOSS_MS = 20_000;
 
+/** A change of these changes what is shown of the aeronautical data. */
+const AERO_KEYS = ['aero', 'altitude', 'view', 'filter'] as const;
+
 /** Asks the server for style and settings and puts the map into an element. Rejects if either is impossible. */
 export async function createViewer(container: HTMLElement, api = new Api()): Promise<Viewer> {
   const [style, config] = await Promise.all([api.style(), api.config()]);
@@ -76,6 +92,8 @@ export class Viewer implements ViewerApi {
   readonly jobs: Jobs;
   readonly analyses: Analyses;
   readonly plugins: Plugins;
+  readonly attributes: Attributes;
+  readonly aero: Aero;
   insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
   private readonly container: HTMLElement;
@@ -111,6 +129,10 @@ export class Viewer implements ViewerApi {
   private tints: FlightTint[] = [];
   /** What the map shows. During playback the state follows this a few times per second. */
   private live: { window: [number, number]; cursor: number | null };
+  private spans: Float64Array | null = null;
+  /** The last answer of `moments`, and that with which the filter was applied. */
+  private limits: Moments | null = null;
+  private appliedMoments: Moments | null = null;
   private altitudeScale = 0;
   private tilt: { from: number; to: number; begin: number } | null = null;
   private hovered: number | null = null;
@@ -144,6 +166,7 @@ export class Viewer implements ViewerApi {
     this.live = { window: this.store.get().timeWindow, cursor: null };
     this.playback = new PlaybackClock({
       period: () => (this.open ? [this.open.detail.start, this.open.detail.end] : [0, 0]),
+      periods: () => this.spans,
       window: () => this.store.get().timeWindow,
       show: (window, cursor, settled) => {
         this.live = { window, cursor };
@@ -159,6 +182,14 @@ export class Viewer implements ViewerApi {
       // While a dataset opens, the state is already the new one and the filters are not yet applied.
       current: () => (this.switching ? null : this.open),
     };
+    this.attributes = new Attributes({
+      ...{ api, jobs: this.jobs },
+      // Also while a dataset opens: its filter asks for the tables at once.
+      current: () => this.open,
+      plugins: () => this.plugins.list,
+      onSettled: () => this.open && this.applyFilter(),
+      onError: (error, summary) => this.tell(error, summary),
+    });
     this.plugins = new Plugins({
       ...shared,
       analyses: { run: (analysis, params) => this.analyses.run(analysis, params) },
@@ -180,12 +211,23 @@ export class Viewer implements ViewerApi {
     this.analyses = new Analyses({
       ...shared,
       style: () => this.look,
+      attributes: this.attributes.table,
+      moments: () => this.moments,
       plugins: () => this.plugins.list,
       custom: this.plugins,
       layerError: (id) => this.plugins.layerError(id),
       openDataset: (id) => this.openDataset(id),
       redraw: () => this.showResults(),
       reveal: (box) => this.stage?.reveal(box, this.insets),
+      onError: (error, summary) => this.tell(error, summary),
+    });
+    this.aero = new Aero({
+      ...{ api, store: this.store },
+      style: () => this.look,
+      flyTo: (box) => this.stage?.flyTo(box, this.insets),
+      reveal: (box) => this.stage?.reveal(box, this.insets),
+      redraw: () => this.redraw(),
+      onChange: () => this.emitter.emit('aero', this.aero),
       onError: (error, summary) => this.tell(error, summary),
     });
     this.pointer = new Pointer({
@@ -207,9 +249,12 @@ export class Viewer implements ViewerApi {
         void this.reloadStyle();
         void this.reloadDatasets();
         void this.reloadPlugins();
+        void this.aero.reload();
+        if (this.open?.areaProblem) this.searchAgain();
       },
     );
     void this.reloadPlugins();
+    void this.aero.reload();
   }
 
   private onServer(event: ServerEvent): void {
@@ -220,6 +265,11 @@ export class Viewer implements ViewerApi {
         return void this.reloadDatasets();
       case 'plugins':
         return void this.reloadPlugins();
+      case 'aero':
+        void this.aero.reload();
+        // Other data may have other borders under the same name.
+        if (this.search && 'airspace' in this.search.area) this.searchAgain();
+        return;
       case 'job':
         this.jobs.receive(event.job);
         return this.emitter.emit('job', event.job);
@@ -249,6 +299,26 @@ export class Viewer implements ViewerApi {
 
   get shown(): Uint8Array | null {
     return this.shownNow;
+  }
+
+  get periods(): Float64Array | null {
+    return this.spans;
+  }
+
+  get moments(): Moments | null {
+    const { timeWindow, playback } = this.store.get();
+    const [from, to] = playback.window ?? timeWindow;
+    const { start: first, end: last } = this.open?.detail ?? { start: from, end: to };
+    const { spans: periods } = this;
+    const next: Moments = { start: from > first ? from : -Infinity, end: to < last ? to : Infinity, periods };
+    if (from <= first && to >= last && !periods) this.limits = null;
+    else if (
+      this.limits?.start !== next.start ||
+      this.limits.end !== next.end ||
+      this.limits.periods !== periods
+    )
+      this.limits = next;
+    return this.limits;
   }
 
   get opacity(): number {
@@ -303,7 +373,8 @@ export class Viewer implements ViewerApi {
     if (!this.open) return false;
     const { state: fitting, outside } = fitState(state, this.open.detail, this.open.flights);
     this.playback.pause();
-    this.analyses.restore(() => this.store.set(fitting));
+    // A view from before there were recurring times shows all of them.
+    this.analyses.restore(() => this.store.set({ recurring: null, ...fitting }));
     return !outside;
   }
 
@@ -325,7 +396,7 @@ export class Viewer implements ViewerApi {
     const visible = new Uint8Array(flights.length).fill(1);
     this.open = {
       ...{ detail, flights, visible, visibleCount: flights.length },
-      ...{ areaIds: null, searching: false, airborne: null },
+      ...{ areaIds: null, areaProblem: null, searching: false, loadingAttributes: [], airborne: null },
     };
     this.layers = new FlightLayers(detail.chunks);
     this.loader = new Loader({
@@ -347,6 +418,7 @@ export class Viewer implements ViewerApi {
     }
     const { timeWindow, cursor, playback } = this.store.get();
     this.live = { window: timeWindow, cursor: null };
+    this.findPeriods();
     this.playback.configure(playback);
     if (cursor !== null) this.playback.seek(cursor);
     this.applyView(false);
@@ -385,6 +457,8 @@ export class Viewer implements ViewerApi {
     this.search?.controller.abort();
     this.search = null;
     this.open = null;
+    this.attributes.clear();
+    this.spans = null;
     this.shownNow = null;
     this.chunks = [];
     this.details = new Map();
@@ -418,8 +492,11 @@ export class Viewer implements ViewerApi {
     // `showDataset` brings the rest up to date afterwards, all at once.
     if (this.switching) {
       if (changed.has('theme')) this.showMode();
+      if (changed.has('aero')) this.aero.stateChanged(changed);
       return;
     }
+    const isOtherTime = changed.has('timeWindow') || changed.has('playback') || changed.has('recurring');
+    if (changed.has('recurring')) this.findPeriods();
     if (changed.has('playback')) this.playback.configure(state.playback);
     if (changed.has('timeWindow') || changed.has('cursor')) this.adoptTime(state);
     if (changed.has('camera') && this.stage && !sameCamera(state.camera, this.stage.camera)) {
@@ -428,14 +505,19 @@ export class Viewer implements ViewerApi {
     if (changed.has('view')) this.applyView(!changed.has('camera'));
     if (changed.has('theme')) this.showMode();
     if (changed.has('filter') || changed.has('altitude')) this.filter();
-    else if (changed.has('timeWindow') || changed.has('playback')) this.searchArea();
+    else if (isOtherTime) {
+      this.searchArea();
+      this.followMoments();
+    }
+    if (changed.has('recurring')) this.followWindow();
     if (changed.has('selection')) {
       this.paint();
       this.loadDetails();
     }
     if (changed.has('style')) this.restyle();
     if (changed.has('showTracks')) this.redraw();
-    if (changed.has('timeWindow') || changed.has('playback')) this.analyses.scopeChanged();
+    if (isOtherTime) this.analyses.scopeChanged();
+    if (AERO_KEYS.some((key) => changed.has(key))) this.aero.stateChanged(changed);
     if (changed.has('analyses')) this.analyses.sync();
   }
 
@@ -451,10 +533,18 @@ export class Viewer implements ViewerApi {
     }
   }
 
+  /** The spans of the recurring time in the open recording. */
+  private findPeriods(): void {
+    const recurring = effective(this.store.get().recurring);
+    const { start, end } = this.open?.detail ?? {};
+    this.spans =
+      recurring && start !== undefined && end !== undefined ? recurringPeriods(recurring, start, end) : null;
+  }
+
   /** After the window or the cursor moved. */
   private followWindow(): void {
     const { window, cursor } = this.live;
-    this.loader?.update(window, cursor ?? window[0]);
+    this.loader?.update(window, cursor ?? window[0], this.spans);
     this.countSoon();
     this.redraw();
   }
@@ -463,7 +553,9 @@ export class Viewer implements ViewerApi {
 
   private filter(): void {
     if (!this.open) return;
-    this.stage?.showArea(this.store.get().filter.area?.polygon ?? null);
+    const { area, attributes } = this.store.get().filter;
+    this.stage?.showArea(cornersOf(area));
+    this.attributes.need(Object.keys(attributes));
     this.searchArea();
     this.applyFilter();
   }
@@ -474,47 +566,80 @@ export class Viewer implements ViewerApi {
     if (!open) return;
     const area = this.areaSearch(open.detail);
     if (equal(this.search?.area ?? null, area)) return;
-    const isOther = !equal(this.search?.area.polygon ?? null, area?.polygon ?? null);
+    const isOther = !equal(this.search && placeOf(this.search.area), area && placeOf(area));
     this.search?.controller.abort();
-    const search = area && { area, controller: new AbortController() };
+    this.startSearch(area && { area, controller: new AbortController() }, isOther);
+  }
+
+  /** The same question may have another answer now. */
+  private searchAgain(): void {
+    if (!this.search) return;
+    this.search.controller.abort();
+    this.startSearch({ area: this.search.area, controller: new AbortController() }, false);
+  }
+
+  /** Events such as landings count only at the times that are chosen, so another time may let other flights pass. */
+  private followMoments(): void {
+    if (!this.open || this.moments === this.appliedMoments) return;
+    const names = Object.keys(this.store.get().filter.attributes);
+    if (names.some((name) => this.attributes.table(name)?.hasMoments)) this.applyFilter();
+  }
+
+  private startSearch(search: Viewer['search'], isOther: boolean): void {
+    const { open } = this;
+    if (!open) return;
     this.search = search;
     // The flights of the same area at another time stay until the new ones are known, those of another area do not.
-    this.open = { ...open, areaIds: isOther ? null : open.areaIds, searching: area !== null };
+    this.open = {
+      ...open,
+      areaIds: isOther ? null : open.areaIds,
+      areaProblem: isOther ? null : open.areaProblem,
+      searching: search !== null,
+    };
     if (search) setTimeout(() => void this.askForArea(open.detail, search), isOther ? 0 : SEARCH_DELAY_MS);
   }
 
   /** The area with the limits that count now. During playback that is the time window from before. */
   private areaSearch({ start, end }: DatasetDetail): AreaSearch | null {
-    const { filter, timeWindow, playback, altitude } = this.store.get();
+    const { filter, timeWindow, playback, altitude, recurring } = this.store.get();
     if (!filter.area) return null;
+    const times = effective(recurring);
     const [from, to] = playback.window ?? timeWindow;
     return {
-      polygon: filter.area.polygon,
+      ...placeOf(filter.area),
       ...((from > start || to < end) && { start: from, end: to }),
       ...(altitude[0] !== null && { altitudeMin: altitude[0] }),
       ...(altitude[1] !== null && { altitudeMax: altitude[1] }),
+      ...(times && { recurring: times }),
     };
   }
 
   private async askForArea(detail: DatasetDetail, search: NonNullable<Viewer['search']>): Promise<void> {
     if (this.search !== search) return;
-    let areaIds = this.open!.areaIds;
+    // Without an answer, the flights that were found before belong to other limits, or to an airspace that is gone.
+    let areaIds: OpenDataset['areaIds'] = null;
+    let areaProblem: string | null = null;
     try {
       areaIds = await this.api.search(detail.id, search.area, search.controller.signal);
     } catch (error) {
-      if (this.search === search) this.tell(error, 'The flights in the area could not be found');
+      if (this.search !== search) return;
+      areaProblem = error instanceof Error ? error.message : String(error);
+      this.tell(error, 'The flights in the area could not be found, so this filter hides nothing');
     }
     if (this.search !== search) return;
-    this.open = { ...this.open!, areaIds, searching: false };
+    this.open = { ...this.open!, areaIds, areaProblem, searching: false };
     this.applyFilter();
   }
 
   private applyFilter(): void {
     const open = this.open!;
     const { filter, altitude } = this.store.get();
-    const visible = visibleFlights(open.flights, filter, open.areaIds, altitude);
+    const { attributes } = this;
+    const { moments } = this;
+    this.appliedMoments = moments;
+    const visible = visibleFlights(open.flights, filter, open.areaIds, altitude, attributes.table, moments);
     const visibleCount = visible.reduce((sum, flag) => sum + flag, 0);
-    this.open = { ...open, visible, visibleCount };
+    this.open = { ...open, visible, visibleCount, loadingAttributes: attributes.waiting() };
     if (this.hovered !== null && visible[this.hovered] === 0) this.hover.leave();
     this.paint();
     this.emitter.emit('filtered', this.open);
@@ -541,6 +666,7 @@ export class Viewer implements ViewerApi {
       chunks: this.chunks,
       colors: this.colors,
       timeWindow: this.live.window,
+      periods: this.spans,
       altitude: this.store.get().altitude,
     });
     this.countedAt = performance.now();
@@ -642,6 +768,7 @@ export class Viewer implements ViewerApi {
   private onPlugins(what: 'list' | 'layers' | 'tracks'): void {
     if (this.destroyed) return;
     if (what === 'tracks') return this.paint();
+    if (what === 'list') this.attributes.pluginsChanged();
     this.analyses.refresh();
     this.redraw();
   }
@@ -763,13 +890,27 @@ export class Viewer implements ViewerApi {
         void this.analyses.chooseRow(analysis, table.info.name, hit.row).catch((error: unknown) => {
           this.tell(error, 'The flights of this place could not be shown');
         });
-      } else if (!isUsed && !add) this.store.set({ selection: [] });
+      } else if (!isUsed) {
+        if (!add) this.store.set({ selection: [] });
+        if (hit === null) this.askForPlace(x, y);
+      }
       return;
     }
     const flight = this.open.flights.idOf(hit.index);
     const others = selection.filter((id) => id !== flight);
     if (!add) this.store.set({ selection: [flight] });
     else this.store.set({ selection: others.length < selection.length ? others : [...others, flight] });
+  }
+
+  private askForPlace(x: number, y: number): void {
+    const place = this.open && this.stage?.placeAt(x, y);
+    if (place) this.emitter.emit('click', { x, y, longitude: place[0], latitude: place[1] });
+  }
+
+  middle(): [longitude: number, latitude: number] | null {
+    const [width, height] = this.size();
+    const { top, right, bottom, left } = this.insets;
+    return this.stage?.placeAt((left + width - right) / 2, (top + height - bottom) / 2) ?? null;
   }
 
   // ---------------------------------------------------------------- camera
@@ -837,9 +978,16 @@ export class Viewer implements ViewerApi {
 
   private buildLayers(stage: Stage): Layer[] {
     if (!this.layers) return [];
-    const { style, altitude, showTracks } = this.store.get();
+    const { style, altitude, showTracks, camera } = this.store.get();
     const { below, above } = this.resultLayers(stage);
-    const tracks = this.layers.build({
+    const aero = this.aero.layers({
+      style: this.look,
+      zoom: camera.zoom,
+      size: this.size(),
+      altitudeScale: this.altitudeScale,
+      beforeId: stage.labelLayer,
+    });
+    const [tracks, ...chosen] = this.layers.build({
       chunks: this.chunks,
       flightColors: this.colors,
       ramp: this.ramp,
@@ -847,6 +995,7 @@ export class Viewer implements ViewerApi {
       overrides: style,
       opacity: this.opacityNow,
       timeWindow: this.live.window,
+      periods: this.spans,
       cursor: this.live.cursor,
       altitude,
       altitudeScale: this.altitudeScale,
@@ -856,7 +1005,8 @@ export class Viewer implements ViewerApi {
       labelLayer: stage.labelLayer,
       showTracks,
     });
-    return below.length + above.length === 0 ? tracks : [...below, ...tracks, ...above];
+    // Selected flights lie above the airspaces, and names above everything.
+    return [...below, ...aero.fills, tracks!, ...aero.lines, ...chosen, ...above, ...aero.labels];
   }
 
   screenshot(): Promise<Blob> {
@@ -890,11 +1040,13 @@ export class Viewer implements ViewerApi {
         const before = this.store.get().camera;
         if (!sameCamera(moved, before)) this.store.set({ camera: moved });
         // Another zoom has room for other labels.
-        if (moved.zoom !== before.zoom && this.analyses.list.length > 0) this.redraw();
+        const hasLabels = this.analyses.list.length > 0 || this.aero.isShown;
+        if (moved.zoom !== before.zoom && hasLabels) this.redraw();
       },
       onPointer: (x, y) => this.hover.move(x, y),
       onPointerLeave: () => this.hover.leave(),
       onClick: (x, y, add) => this.onClick(x, y, add),
+      onRightClick: (x, y) => this.askForPlace(x, y),
       onReady: () => this.redraw(),
       onFallback: () => this.emitter.emit('style', this.answer),
       onTooFewCorners: (corners) => this.emitter.emit('tooFewCorners', corners),
@@ -903,7 +1055,7 @@ export class Viewer implements ViewerApi {
       onLayerError: (error, layer) => this.onLayerError(error, layer),
     });
     stage.allowTilt(view.mode === '3d');
-    stage.showArea(filter.area?.polygon ?? null);
+    stage.showArea(cornersOf(filter.area));
     return stage;
   }
 
@@ -927,6 +1079,7 @@ export class Viewer implements ViewerApi {
     this.stage = null;
     this.analyses.forgetLayers();
     this.plugins.forgetLayers();
+    this.aero.forgetLayers();
     try {
       if (again) throw new Error('The graphics card stopped twice in a short time');
       this.stage = this.createStage();
@@ -959,9 +1112,23 @@ export class Viewer implements ViewerApi {
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.closeDataset();
     this.analyses.destroy();
+    this.attributes.destroy();
+    this.aero.destroy();
     this.plugins.destroy();
     this.stage?.destroy();
     this.stage = null;
     this.emitter.clear();
   }
+}
+
+type Area = NonNullable<FlightFilter['area']>;
+
+const cornersOf = (area: Area | null): [number, number][] | null =>
+  area && 'polygon' in area ? area.polygon : null;
+
+/** What the server needs to know of an area. The name of an airspace is for people. */
+function placeOf(area: Area | AreaSearch): SearchedArea {
+  if ('polygon' in area) return { polygon: area.polygon };
+  const { set, uid, matchKey } = area.airspace;
+  return { airspace: { set, uid, ...(matchKey && { matchKey }) } };
 }

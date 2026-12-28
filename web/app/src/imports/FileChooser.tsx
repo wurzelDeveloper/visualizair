@@ -5,6 +5,10 @@ import { Icon } from '../ui/Icon';
 import { chosenText, sizeText, splitPath } from './request';
 
 interface FileChooserProps {
+  /** What can be chosen, and what becomes of it. */
+  hint: string;
+  /** Whether a folder can be used as a whole. */
+  wholeFolder: boolean;
   busy: boolean;
   /** Why the chosen files could not be read. */
   mistake: string | null;
@@ -14,7 +18,7 @@ interface FileChooserProps {
 }
 
 /** Folders and files on the computer of the server. A path can also be typed. */
-export function FileChooser({ busy, mistake, onChange, onChoose }: FileChooserProps) {
+export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoose }: FileChooserProps) {
   const { imports } = useServices();
   const [folder, setFolder] = useState<FolderAnswer | null>(null);
   const [path, setPath] = useState('');
@@ -57,10 +61,7 @@ export function FileChooser({ busy, mistake, onChange, onChoose }: FileChooserPr
   const places = imports.settings.folders.filter((place) => place !== folder?.path);
   return (
     <>
-      <p>
-        Choose tables (CSV, Parquet) or adsb.lol archives. Several files, or a whole folder, become one
-        dataset. Your files stay as they are.
-      </p>
+      <p>{hint}</p>
       <form
         className="path-line"
         onSubmit={(event) => {
@@ -138,17 +139,21 @@ export function FileChooser({ busy, mistake, onChange, onChoose }: FileChooserPr
             ? 'Looking at the files…'
             : folder && chosen.size > 0
               ? chosenText(folder, chosen)
-              : 'Tick files, or use the whole folder.'}
+              : wholeFolder
+                ? 'Tick files, or use the whole folder.'
+                : 'Tick one or more files.'}
         </span>
         <span className="spacer" />
-        <button
-          type="button"
-          className={chosen.size === 0 ? undefined : 'quiet'}
-          disabled={busy || !folder}
-          onClick={() => onChoose([folder!.path])}
-        >
-          Use whole folder
-        </button>
+        {wholeFolder && (
+          <button
+            type="button"
+            className={chosen.size === 0 ? undefined : 'quiet'}
+            disabled={busy || !folder}
+            onClick={() => onChoose([folder!.path])}
+          >
+            Use whole folder
+          </button>
+        )}
         <button
           type="button"
           className="primary"

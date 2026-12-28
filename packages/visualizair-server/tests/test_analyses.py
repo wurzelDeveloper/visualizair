@@ -40,7 +40,10 @@ from visualizair_server.worker import Connection
 
 PLUGINS = Path(__file__).parent / "plugins"
 DS = "small-day-342b42"
-EVERYTHING = {"start": None, "end": None, "altitudeMin": None, "altitudeMax": None, "flightBits": None}
+EVERYTHING = {
+    **{"start": None, "end": None, "altitudeMin": None, "altitudeMax": None},
+    **{"recurring": None, "flightBits": None},
+}
 
 
 def serve(settings: Settings) -> TestClient:
@@ -504,7 +507,7 @@ def test_a_plugin_that_ends_or_hangs_the_process_only_harms_itself(own, tmp_path
     (folder / "plugin.py").write_text(code + FATAL[how])
     with serve(own) as client, client.websocket_connect(f"ws://{HOST}/api/events") as socket:
         answer = client.get("/api/plugins").json()
-        others = {"density", "airports", "simple", "hazards", "slow-reader"}
+        others = {"density", "airports", "simple", "hazards", "slow-reader", "events", "chart-office"}
         assert {plugin["id"] for plugin in answer["plugins"]} == others
         (problem,) = answer["problems"]
         assert problem["plugin"] == str(folder) and "left out until its files change" in problem["message"]

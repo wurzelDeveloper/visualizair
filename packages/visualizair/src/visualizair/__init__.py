@@ -12,12 +12,24 @@ vz.run("density.map", ds, scope=vz.Scope(altitude_max_m=3000))    # an analysis 
 
 __version__ = "0.1.0.dev0"
 
-from . import hexagons, style
+from . import aero, hexagons, style
 from .dataset import Dataset
 from .dataset import open_dataset as open
 from .ingest.run import OpenQuestions, import_tracks
 from .ingest.run import inspect_tracks as inspect
-from .plugins import Chart, Column, Context, Plugin, Result, Scope, Table, layers, run
+from .plugins import (
+    Chart,
+    Column,
+    Context,
+    Plugin,
+    Recurring,
+    Result,
+    Scope,
+    Table,
+    attributes,
+    layers,
+    run,
+)
 from .sources.base import Area, ImportOptions, Inspection, ReaderError
 
 __all__ = [
@@ -31,9 +43,12 @@ __all__ = [
     "OpenQuestions",
     "Plugin",
     "ReaderError",
+    "Recurring",
     "Result",
     "Scope",
     "Table",
+    "aero",
+    "attributes",
     "hexagons",
     "import_tracks",
     "inspect",

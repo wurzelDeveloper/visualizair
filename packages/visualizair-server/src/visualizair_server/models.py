@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 from pydantic.json_schema import SkipJsonSchema
+from visualizair.plugins import ParameterError
+from visualizair.plugins.recurring import Recurring
 
 Level = Literal["30s", "5s", "raw"]
 
@@ -77,15 +79,54 @@ Latitude = Annotated[float, Field(ge=-90, le=90)]
 Moment = Annotated[float, Field(ge=0, le=253402300799, description="seconds since 1970")]
 
 
-class AreaSearch(Model):
-    #: Few corners, because the time of a search grows with them. The engine takes more.
-    polygon: list[tuple[Longitude, Latitude]] = Field(
-        max_length=200, description="corners as longitude, latitude"
+class RecurringTime(Model):
+    days: list[int] | None = Field(
+        max_length=7, description="0 is Monday, the day on which the span begins; null for every day"
     )
+    from_: float | None = Field(alias="from", description="seconds since midnight on the clock of the zone")
+    to: float | None = Field(description="the first second that does not belong to the span")
+    zone: str = Field(max_length=100, description='"UTC", or a name such as "Europe/Berlin"')
+
+    @model_validator(mode="after")
+    def _known(self) -> RecurringTime:
+        """The engine knows the time zones. Their names are names of files, so none is used before it was looked up."""
+        try:
+            self.recurring()
+        except ParameterError as error:
+            raise ValueError(str(error)) from None
+        return self
+
+    def recurring(self) -> Recurring:
+        return Recurring.from_page(self.model_dump(by_alias=True))
+
+
+class AirspaceKey(Model):
+    set: str = Field(max_length=300)
+    uid: str = Field(max_length=300)
+    match_key: str | Absent = Field(
+        None, max_length=1000, description="finds it in newer data if the uid has changed"
+    )
+
+
+class AreaSearch(Model):
+    """Exactly one of ``polygon`` and ``airspace``."""
+
+    #: Few corners, because the time of a search grows with them. The engine takes more.
+    polygon: list[tuple[Longitude, Latitude]] | Absent = Field(
+        None, max_length=200, description="corners as longitude, latitude"
+    )
+    airspace: AirspaceKey | Absent = Field(None, description="flights inside it, in area and height")
     start: Moment | None = None
     end: Moment | None = None
     altitude_min: float | None = Field(None, description="metres")
     altitude_max: float | None = Field(None, description="metres")
+    recurring: RecurringTime | None = None
+
+    @model_validator(mode="after")
+    def _one_area(self) -> AreaSearch:
+        if (self.polygon is None) == (self.airspace is None):
+            raise ValueError("the search needs either a polygon or an airspace")
+        return self
 
 
 class FoundFlights(Model):
@@ -154,12 +195,20 @@ class TrackStyle(SnakeModel):
     rules: list[TrackRule]
 
 
+class AirspaceStyle(SnakeModel):
+    groups: dict[str, str]
+    line_width: float
+    fill_opacity: float
+    label_size: float
+
+
 class ResolvedStyle(SnakeModel):
     palette: dict[str, str]
     page: dict[str, str | float]
     scales: dict[str, ResolvedScale]
     tracks: TrackStyle
     basemap: dict[str, str | float]
+    airspaces: AirspaceStyle
     plugins: dict[str, dict[str, Scalar]]
 
 
@@ -189,6 +238,12 @@ class AnalysisInfo(Model):
     parameters: dict[str, Any] = Field(description="JSON schema of an object whose properties have defaults")
 
 
+class AttributesInfo(Model):
+    id: str
+    title: str
+    description: str
+
+
 class PluginInfo(Model):
     id: str
     title: str
@@ -196,6 +251,7 @@ class PluginInfo(Model):
     version: str
     bundled: bool
     analyses: list[AnalysisInfo]
+    attributes: list[AttributesInfo]
     web: str | None
 
 
@@ -218,6 +274,7 @@ class ScopeLimits(Model):
     end: Moment | None
     altitude_min: float | None = Field(description="metres")
     altitude_max: float | None = Field(description="metres")
+    recurring: RecurringTime | None
 
 
 class AnalysisScope(ScopeLimits):
@@ -232,6 +289,10 @@ class AnalysisRequest(Model):
     scope: AnalysisScope
 
 
+class AttributesRequest(Model):
+    dataset: str
+
+
 class JobError(Model):
     message: str
     detail: str | None
@@ -239,7 +300,7 @@ class JobError(Model):
 
 class Job(Model):
     id: str
-    kind: Literal["analysis", "import"]
+    kind: Literal["analysis", "import", "attributes", "aero"]
     title: str
     state: Literal["waiting", "running", "done", "failed", "cancelled"]
     progress: float
@@ -264,6 +325,7 @@ class ColumnInfo(Model):
     unit: str
     decimals: int | None
     hidden: bool
+    event: bool = Field(False, description="the time at which what the row is about happened")
     kind: Literal["number", "text", "boolean", "time", "list"]
 
 
@@ -464,6 +526,144 @@ class ImportSettings(Model):
     enabled: bool
     reason: str | None
     folders: list[str]
+
+
+# --- Aeronautical data ------------------------------------------------------------------------------------------
+
+
+class Country(Model):
+    code: str
+    name: str
+
+
+class AeroSourceInfo(Model):
+    id: str
+    title: str
+    licence: str
+    url: str
+    note: str
+    countries: list[Country]
+
+
+class AeroCounts(Model):
+    airspaces: int
+    navaids: int
+    points: int
+    rejected: int
+    warnings: int
+
+
+AirspaceGroup = Literal[
+    *("controlled", "uncontrolled", "special_use", "equipment", "aerodrome", "information"),
+    *("atc", "activity", "region", "planning", "other"),
+]
+
+
+class KindCount(Model):
+    kind: str
+    group: AirspaceGroup
+    airspaces: int
+
+
+class ClassCount(Model):
+    icao_class: str | None
+    airspaces: int
+
+
+class AeroSetInfo(Model):
+    id: str = Field(description='"openaip/DE/2026-12-28"; part of addresses')
+    source: str
+    title: str
+    country: str | None
+    retrieved: str
+    effective_from: str | None
+    effective_to: str | None
+    publisher: str | None
+    licence: str | None
+    attribution: str | None
+    noncommercial: bool | None = Field(description="null: not known, and then to be treated like true")
+    terms: str | None = Field(description="terms of use that the publisher has written into the file")
+    added: bool = Field(description="a file of the user, not a download")
+    version: str
+    counts: AeroCounts
+    kinds: list[KindCount]
+    classes: list[ClassCount]
+    box: tuple[float, float, float, float] | None = Field(description="west, south, east, north")
+
+
+class DamagedAeroSet(Model):
+    id: str
+    reason: str
+
+
+class AeroAnswer(Model):
+    online: bool = Field(description="false if the server was started with --offline")
+    sources: list[AeroSourceInfo]
+    sets: list[AeroSetInfo]
+    damaged: list[DamagedAeroSet] = Field(description="sets that cannot be used, only removed")
+    countries: list[Country] = Field(description="all of ISO 3166, by name")
+
+
+class AeroIssue(Model):
+    severity: Literal["rejected", "warning", "info"]
+    code: str
+    name: str
+    detail: str
+    file: str
+
+
+class AeroFetchRequest(Model):
+    """Names only. Where they are downloaded from is written in the program or plugin."""
+
+    source: str = Field(max_length=100)
+    countries: list[Annotated[str, Field(pattern="^[A-Z]{2}$")]] = Field(min_length=1, max_length=300)
+
+
+class AeroInspectRequest(Model):
+    paths: list[str] = Field(min_length=1, max_length=1000)
+    options: dict[str, Any] = Field(description="fields of the options of the reader")
+
+
+class AeroSetFields(Model):
+    title: str
+    country: str | None
+    publisher: str | None
+    licence: str | None
+    attribution: str | None
+    effective_from: str | None
+
+
+Text = Annotated[str, Field(max_length=1000)]
+
+
+class GivenSetFields(AeroSetFields):
+    """What a file proposes can be anything. What the page sends back becomes the name of a folder."""
+
+    title: Annotated[str, Field(max_length=200)]
+    country: Annotated[str, Field(pattern="^[A-Z]{2}$")] | None
+    publisher: Text | None
+    licence: Text | None
+    attribution: Text | None
+    effective_from: Annotated[str, Field(pattern="^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | None
+
+
+class AeroImportRequest(AeroInspectRequest):
+    set: GivenSetFields
+
+
+class FoundContent(Model):
+    label: str
+    count: int
+
+
+class AeroInspection(Model):
+    reader: str
+    title: str
+    contents: list[FoundContent]
+    proposed: AeroSetFields
+    options: dict[str, Any] = Field(description="JSON schema whose defaults are the proposed values")
+    confirm: list[str]
+    notes: list[str]
 
 
 # --- Everything else --------------------------------------------------------------------------------------------

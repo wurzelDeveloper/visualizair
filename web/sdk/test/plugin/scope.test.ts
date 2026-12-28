@@ -1,21 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { LoadedAttributes } from '../../src/plugin/attributeTable.ts';
 import { flightBits, hasScope, Scopes } from '../../src/plugin/scope.ts';
 import { visibleFlights } from '../../src/filter.ts';
 import { initialState } from '../../src/state.ts';
 import type { OpenDataset, ViewerState } from '../../src/types.ts';
 import { flightsOf } from '../table.ts';
-import { resultInfo } from './results.ts';
+import { resultInfo, resultTable } from './results.ts';
 
 const flights = flightsOf({
   callsign: ['A', 'B', 'C', 'D'],
   altitude_min_m: [0, 0, 0, 0],
   altitude_max_m: [9000, 9000, 9000, 9000],
 });
-const opened = (state: ViewerState, searching = false): OpenDataset => {
+const opened = (state: ViewerState, searching = false, loadingAttributes: string[] = []): OpenDataset => {
   const visible = visibleFlights(flights, state.filter, null, state.altitude);
   return {
     detail: { id: 'day', version: 'v1', start: 1000, end: 2000 },
     ...{ flights, visible, visibleCount: visible.reduce((a, b) => a + b, 0), areaIds: null, searching },
+    ...{ loadingAttributes, areaProblem: null },
   } as unknown as OpenDataset;
 };
 const state = (patch: Partial<ViewerState> = {}): ViewerState => ({
@@ -47,7 +49,14 @@ describe('flightBits', () => {
 });
 
 describe('the scope of an analysis', () => {
-  const everything = { start: null, end: null, altitudeMin: null, altitudeMax: null, flightBits: null };
+  const everything = {
+    start: null,
+    end: null,
+    altitudeMin: null,
+    altitudeMax: null,
+    recurring: null,
+    flightBits: null,
+  };
 
   it('is everything without filters', () => {
     expect(of({})).toEqual(everything);
@@ -69,6 +78,43 @@ describe('the scope of an analysis', () => {
     expect(new Scopes().of(null, opened(state(), true), state())).toBeNull();
   });
 
+  it('is not known as long as nobody can say which flights are in the area', () => {
+    const open = { ...opened(state()), areaProblem: 'The airspace is gone' };
+    expect(new Scopes().of(null, open, state())).toBeNull();
+  });
+
+  it('counts events only at the chosen times, also for the analysis from which flights were chosen', () => {
+    const table = new LoadedAttributes(
+      resultInfo('r', []),
+      resultTable({ flight_id: [1, 2], time: [1100, 1900] }, { times: ['time'], event: 'time' }),
+      flights,
+    );
+    const moments = { start: 1000, end: 1500, periods: null };
+    const chosen = { ids: [1, 2], label: 'Two', version: 'v1', from: 'airports.movements' };
+    const attributes = { 'airports.runways': { columns: { time: { min: 0 } } } };
+    const now = state({ filter: { ...initialState().filter, flights: chosen, attributes } });
+    const visible = (limits: typeof moments | null) =>
+      new Scopes(
+        () => table,
+        () => limits,
+      ).page('airports.movements', opened(now), now).flights;
+    expect(visible(null)).toBe(2);
+    expect(visible(moments)).toBe(1);
+  });
+
+  it('waits for the values of a filter', () => {
+    expect(new Scopes().of(null, opened(state(), false, ['airports.runways']), state())).toBeNull();
+  });
+
+  it('has the recurring time, unless it leaves nothing out', () => {
+    const recurring = { days: [0, 1], from: null, to: null, zone: 'UTC' };
+    expect(of({ recurring })).toEqual({ ...everything, recurring });
+    expect(new Scopes().page(null, opened(state()), state({ recurring }))).toMatchObject({
+      ...{ recurring, everything: false },
+    });
+    expect(of({ recurring: { ...recurring, days: null } })).toEqual(everything);
+  });
+
   it('does not count the choice in its own table, or the table would shrink to the chosen row', () => {
     const chosen = { ids: [2], label: 'Arrivals EDDF', version: 'v1', from: 'airports.movements' };
     const filter = { ...initialState().filter, flights: chosen };
@@ -82,6 +128,10 @@ describe('the scope of an analysis', () => {
     expect(hasScope(info, page, 'v1', 4)).toBe(true);
     expect(hasScope(info, page, 'v2', 4)).toBe(false);
     expect(hasScope(info, { ...page, start: 1 }, 'v1', 4)).toBe(false);
+    const recurring = { days: [0], from: null, to: null, zone: 'UTC' };
+    expect(hasScope(info, { ...page, recurring }, 'v1', 4)).toBe(false);
+    const nights = { ...info, scope: { ...info.scope, recurring } };
+    expect(hasScope(nights, { ...page, recurring: { ...recurring } }, 'v1', 4)).toBe(true);
     // Two of four flights here and there need not be the same two.
     const some = { ...info, scope: { ...info.scope, flights: 2 } };
     expect(hasScope(some, { ...page, flights: 2 }, 'v1', 4)).toBe(false);

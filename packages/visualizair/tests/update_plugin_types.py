@@ -11,10 +11,12 @@ TYPES = REPOSITORY / "packages/visualizair/src/visualizair/templates/typescript/
 COPIES = {
     "types.ts": "web/sdk/src/types.ts",
     "tracks.ts": "web/tracks/src/chunk.ts",
+    "aero/types.ts": "web/sdk/src/aero/types.ts",
     "plugin/types.ts": "web/sdk/src/plugin/types.ts",
     "plugin/entry.ts": "web/sdk/src/plugin/entry.ts",
 }
 
 if __name__ == "__main__":
     for copy, original in COPIES.items():
+        (TYPES / copy).parent.mkdir(exist_ok=True)
         (TYPES / copy).write_bytes((REPOSITORY / original).read_bytes())

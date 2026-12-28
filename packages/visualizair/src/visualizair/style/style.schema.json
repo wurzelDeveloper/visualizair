@@ -1,6 +1,101 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "AirspaceGroups": {
+      "additionalProperties": false,
+      "description": "One colour for each group of kinds, see ``visualizair.aero.GROUPS``.",
+      "properties": {
+        "controlled": {
+          "description": "CTR, TMA, CTA and areas of class A to E",
+          "type": "string",
+          "title": "Controlled"
+        },
+        "uncontrolled": {
+          "description": "The same with class F or G",
+          "type": "string",
+          "title": "Uncontrolled"
+        },
+        "special_use": {
+          "description": "Restricted, danger, prohibited, reserved",
+          "type": "string",
+          "title": "Special Use"
+        },
+        "equipment": {
+          "description": "TMZ and RMZ",
+          "type": "string",
+          "title": "Equipment"
+        },
+        "aerodrome": {
+          "description": "ATZ and information zones",
+          "type": "string",
+          "title": "Aerodrome"
+        },
+        "information": {
+          "description": "Sectors for flight information and VFR",
+          "type": "string",
+          "title": "Information"
+        },
+        "atc": {
+          "description": "Control sectors, delegated areas, free route airspace",
+          "type": "string",
+          "title": "Atc"
+        },
+        "activity": {
+          "description": "Gliding, parachuting, drones and others",
+          "type": "string",
+          "title": "Activity"
+        },
+        "region": {
+          "description": "FIR and UIR",
+          "type": "string",
+          "title": "Region"
+        },
+        "planning": {
+          "description": "Only for flight plans",
+          "type": "string",
+          "title": "Planning"
+        },
+        "other": {
+          "description": "\"#rrggbb\", a name from [palette], or a CSS colour name",
+          "type": "string",
+          "title": "Other"
+        }
+      },
+      "title": "AirspaceGroups",
+      "type": "object"
+    },
+    "Airspaces": {
+      "additionalProperties": false,
+      "properties": {
+        "line_width": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number",
+          "description": "Pixels",
+          "title": "Line Width"
+        },
+        "fill_opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number",
+          "description": "Large controlled areas are never filled",
+          "title": "Fill Opacity"
+        },
+        "label_size": {
+          "maximum": 40,
+          "minimum": 6,
+          "type": "number",
+          "description": "Pixels",
+          "title": "Label Size"
+        },
+        "groups": {
+          "$ref": "#/$defs/AirspaceGroups",
+          "description": "Colours"
+        }
+      },
+      "title": "Airspaces",
+      "type": "object"
+    },
     "Basemap": {
       "additionalProperties": false,
       "properties": {
@@ -404,6 +499,9 @@
         },
         "tracks": {
           "$ref": "#/$defs/Tracks"
+        },
+        "airspaces": {
+          "$ref": "#/$defs/Airspaces"
         },
         "basemap": {
           "$ref": "#/$defs/Basemap",
@@ -1130,6 +1228,9 @@
     },
     "tracks": {
       "$ref": "#/$defs/Tracks"
+    },
+    "airspaces": {
+      "$ref": "#/$defs/Airspaces"
     },
     "basemap": {
       "$ref": "#/$defs/Basemap",

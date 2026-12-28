@@ -9,6 +9,10 @@ export interface ResultLegend {
 
 const isOnMap = (layer: ResultLayer) => layer.visible && layer.error === null;
 
+/** Why a result does not fit what the map shows now. */
+export const staleText = ({ isFromElsewhere }: ShownResult): string =>
+  isFromElsewhere ? 'From a notebook, with its own filters.' : 'Filters or plugin changed.';
+
 /** What the visible layers of the results need explained, the newest result first. */
 export const resultLegends = (results: readonly ShownResult[]): ResultLegend[] =>
   results.flatMap((shown) =>

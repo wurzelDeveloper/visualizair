@@ -1,4 +1,4 @@
-"""``visualizair plugin check``: load one plugin, run each of its analyses on a tiny recording, look over its files."""
+"""``visualizair plugin check``: load one plugin, try its analyses and attributes on a tiny recording, look over its files."""
 
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..dataset import Dataset
-from .define import Analysis, Plugin
+from .define import Analysis, FlightAttributes, Plugin
 from .errors import problem_of
+from .flight_attributes import execute_attributes
 from .layers import Custom
-from .load import current, load_folder
+from .load import current, instead, load_folder
 from .run import execute
 from .sample import sample_dataset
 from .scope import Scope
@@ -54,20 +55,51 @@ def check_plugin(folder: Path) -> Iterator[Finding]:
         yield Finding(False, f"{place}{problem.message}", problem.detail)
     if plugin is None:
         return
-    parts = [f"analysis {id}" for id in plugin.analyses] + [f"reader {id}" for id in plugin.readers]
+    parts = [
+        f"{what} {id}"
+        for what, found in (
+            ("analysis", plugin.analyses),
+            ("attributes", plugin.attributes),
+            ("reader", plugin.readers),
+            ("source of aeronautical data", plugin.aero_sources),
+            ("reader of aeronautical data", plugin.aero_readers),
+        )
+        for id in found
+    ]
     parts += [name for name in ("web/index.js", "profiles", "style.toml") if (folder / name).exists()]
     yield Finding(True, f'The plugin "{plugin.id}" loads: {", ".join(parts)}')
     custom: set[str] = set()
-    if plugin.analyses:
-        with tempfile.TemporaryDirectory(prefix="visualizair-check-") as scratch:
+    if plugin.analyses or plugin.attributes:
+        with instead([*others, plugin]), tempfile.TemporaryDirectory(prefix="visualizair-check-") as scratch:
             dataset = sample_dataset(Path(scratch))
+            for attributes in plugin.attributes.values():
+                yield _check_attributes(attributes, dataset)
             for analysis in plugin.analyses.values():
                 yield from _check_analysis(analysis, dataset, Path(scratch), custom)
     yield from _check_web(plugin, custom)
+    for id in [*plugin.aero_sources, *plugin.aero_readers]:
+        yield Finding(
+            True, f"The aeronautical part {id} loads. Whether it reads your files, only they can show"
+        )
     for id in plugin.readers:
         yield Finding(
             True, f"The reader {id} loads. Try it on your files with visualizair.testing.check_reader"
         )
+
+
+def _check_attributes(attributes: FlightAttributes, dataset: Dataset) -> Finding:
+    try:
+        table = execute_attributes(attributes, dataset).tables[0]
+    except (Exception, SystemExit) as error:
+        return _failure(attributes, "on a small recording", error)
+    columns = ", ".join(column for column in table.arrow.column_names if column != "flight_id")
+    return Finding(True, f"{attributes.name} works on a small recording ({len(table):,} rows with {columns})")
+
+
+def _failure(found: Analysis | FlightAttributes, case: str, error: BaseException) -> Finding:
+    problem = problem_of(error, found.plugin.folder, found.plugin.id)
+    place = f"{Path(problem.file).name}, line {problem.line}: " if problem.line else ""
+    return Finding(False, f"{found.name} fails {case}. {place}{problem.message}", problem.detail)
 
 
 def _check_analysis(
@@ -79,9 +111,7 @@ def _check_analysis(
             result = execute(analysis, dataset, scope=scope)
             result.save(scratch / "result")
         except (Exception, SystemExit) as error:
-            problem = problem_of(error, analysis.plugin.folder, analysis.plugin.id)
-            place = f"{Path(problem.file).name}, line {problem.line}: " if problem.line else ""
-            yield Finding(False, f"{analysis.name} fails {case}. {place}{problem.message}", problem.detail)
+            yield _failure(analysis, case, error)
             return  # the second case would mostly say the same again
         else:
             custom |= {layer.layer for layer in result.layers if isinstance(layer, Custom)}

@@ -87,7 +87,7 @@ export function ParamForm({ info, name, params, onRun }: ParamFormProps) {
   );
 }
 
-const drafts = (fields: Field[], params: Record<string, unknown>): Record<string, Draft> =>
+export const drafts = (fields: Field[], params: Record<string, unknown>): Record<string, Draft> =>
   Object.fromEntries(
     fields.map((field) => [
       field.name,
@@ -102,7 +102,7 @@ function ScopeLine({ name }: { name: string }) {
   const subscribe = useCallback(
     (changed: () => void) => {
       const ends = [
-        viewer.store.subscribe(['timeWindow', 'playback', 'altitude'], changed),
+        viewer.store.subscribe(['timeWindow', 'playback', 'altitude', 'recurring'], changed),
         viewer.on('onMap', changed),
       ];
       return () => ends.forEach((end) => end());
@@ -111,6 +111,9 @@ function ScopeLine({ name }: { name: string }) {
   );
   // As text: during playback the state changes with every frame, and the words do not.
   const text = useSyncExternalStore(subscribe, () => {
+    // Then nothing can run, and any number of flights would be wrong.
+    if (current && current.areaProblem !== null)
+      return 'The flights in the area of the filter are not known. Remove that filter first.';
     const scope = current && viewer.analyses.scope(name);
     return scope ? pageScopeText(scope, flightsIn(scope, name, viewer), current.detail) : '';
   });
@@ -119,8 +122,8 @@ function ScopeLine({ name }: { name: string }) {
 
 /** How many flights an analysis would count now, or null if the map shows others. */
 function flightsIn(scope: PageScope, name: string, { store, onMap }: ViewerApi): number | null {
-  const { start, end, altitudeMin, altitudeMax, flights } = scope;
-  if ([start, end, altitudeMin, altitudeMax].every((limit) => limit === null)) return flights;
+  const { start, end, altitudeMin, altitudeMax, recurring, flights } = scope;
+  if ([start, end, altitudeMin, altitudeMax, recurring].every((limit) => limit === null)) return flights;
   // In playback the window from before counts, and a choice of flights does not count for the analysis it comes from.
   const { playback, filter } = store.get();
   return playback.window || filter.flights?.from === name ? null : onMap;
@@ -137,7 +140,8 @@ interface FieldRowProps {
 /** Longer than this, the words of a choice need the whole width. */
 const SHORT_CHOICE = 18;
 
-function FieldRow({ field, draft, mistake, onChange, onLeave }: FieldRowProps) {
+/** One field with its label, limits and mistake. */
+export function FieldRow({ field, draft, mistake, onChange, onLeave }: FieldRowProps) {
   const id = useId();
   const { label, unit, description } = field;
   const hint = [description, field.kind === 'number' && limitsText(field)].filter(Boolean).join(' · ');

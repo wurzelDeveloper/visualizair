@@ -1,4 +1,4 @@
-import type { Airborne, OpenDataset, ViewerApi } from '@visualizair/sdk';
+import { type Airborne, isInPeriods, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
 import { count } from '../format';
 import { clock, DAY, dateTime, dayName, HOUR } from '../time';
 import { density } from './density';
@@ -36,6 +36,8 @@ const TOP = 4;
 const HANDLE = 4;
 /** In seconds. Closer than this the histogram would only show single flights as blocks. */
 const SHORTEST_VIEW = 120;
+/** How much of the histogram the times that are left out keep. Beside the time window it is the same, by CSS. */
+const LEFT_OUT = 0.68;
 const SHORTEST_WINDOW = 1;
 /** Pixels per line, for browsers that count the wheel in lines. One notch is 3 lines or 120 pixels. */
 const LINE = 40;
@@ -91,6 +93,7 @@ export class TimelineView {
     listen(start, 'keydown', (event) => this.key(event, 'start'));
     listen(end, 'keydown', (event) => this.key(event, 'end'));
     this.stops.push(viewer.store.subscribe(WINDOW_KEYS, () => this.placeWindow()));
+    this.stops.push(viewer.store.subscribe(['recurring'], () => this.redraw()));
     this.stops.push(viewer.store.subscribe(['cursor', 'playback'], ({ cursor }) => this.placeCursor(cursor)));
     // While playing, the state follows only a few times per second.
     this.stops.push(viewer.playback.onTick((cursor) => this.placeCursor(cursor)));
@@ -376,6 +379,8 @@ export class TimelineView {
   private figures(time: number): string {
     // As in the drawing: shorter gaps are part of an average.
     if (isInGap(this.current!, time, this.interval)) return 'no data received';
+    const { periods } = this.viewer;
+    if (periods && this.interval < DAY && !isInPeriods(periods, time, time)) return 'left out';
     if (!this.current!.airborne) return 'aircraft are being counted';
     const at = Math.floor((time - this.origin) / this.interval);
     const all = this.all[at] ?? 0;
@@ -417,6 +422,7 @@ export class TimelineView {
       context.fillStyle = color('--plot-filtered');
       this.area(context, this.filtered, y, bottom);
       this.drawGaps(context, color('--plot-gap'), bottom);
+      this.dimLeftOut(context, color('--surface'), bottom);
       if (airborne) this.showScale(context, top, color('--grid'), y);
       else for (const label of this.elements.scale) label.hidden = true;
     }
@@ -468,6 +474,23 @@ export class TimelineView {
       const top = snapped(Math.min(y(levels[i]!), bottom - 1));
       context.fillRect(left, top, right - left - seam, bottom - top);
     }
+  }
+
+  /** Weekdays and hours that do not count look like what lies beside the time window. */
+  private dimLeftOut(context: CanvasRenderingContext2D, color: string, bottom: number): void {
+    const { periods } = this.viewer;
+    if (!periods) return;
+    context.save();
+    context.globalAlpha = LEFT_OUT;
+    context.fillStyle = color;
+    let left = 0;
+    // One more turn after the last span, for the rest of the plot.
+    for (let i = 0; i <= periods.length && left < this.width; i += 2) {
+      const right = i < periods.length ? Math.min(this.width, this.toX(periods[i]!)) : this.width;
+      if (right > left) context.fillRect(left, 0, right - left, bottom);
+      if (i < periods.length) left = Math.max(left, this.toX(periods[i + 1]!));
+    }
+    context.restore();
   }
 
   private drawGaps(context: CanvasRenderingContext2D, color: string, bottom: number): void {

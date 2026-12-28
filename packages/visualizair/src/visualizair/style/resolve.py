@@ -49,10 +49,15 @@ class _Resolver:
         self.broken_scales: set[str] = set()
 
     def resolve(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
-        merged: dict[str, dict[str, Any]] = {"palette": {}, "page": {}, "basemap": {}}
+        merged: dict[str, dict[str, Any]] = {"palette": {}, "page": {}, "basemap": {}, "airspaces": {}}
         for part in parts:
             for section, values in merged.items():
+                before = values.get(
+                    "groups", {}
+                )  # of airspaces: a file can change the colour of one group only
                 values |= part.get(section, {})
+                if before:
+                    values["groups"] = before | values["groups"]
         self.raw_palette = merged["palette"]
         palette = {name: self._color(("palette", name), color) for name, color in self.raw_palette.items()}
         scales = self._scales([part.get("scales", {}) for part in parts])
@@ -64,6 +69,7 @@ class _Resolver:
             "scales": scales,
             "tracks": self._colors(("tracks",), {**tracks, "color": color}) | {"rules": rules},
             "basemap": self._colors(("basemap",), merged["basemap"]),
+            "airspaces": self._colors(("airspaces",), merged["airspaces"]),
         }
 
     def settings(self, parts: list[dict[str, Any]], plugins: Settings, built_in: Collection[str]) -> dict:

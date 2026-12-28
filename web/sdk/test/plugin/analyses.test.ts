@@ -50,12 +50,19 @@ function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters
     {
       ...{ id: 'test', title: 'Test', description: '', version: 'p1', bundled: false, web: null },
       analyses: [{ id: 'cells', title: 'Cells', description: '', parameters }],
+      attributes: [],
     },
   ];
   let open: OpenDataset | null = null;
   const start = (id: string) => {
     const detail = { id, version: 'v1', start: 1000, end: 2000 };
-    open = { detail, flights, searching: false, areaIds: null } as unknown as OpenDataset;
+    open = {
+      detail,
+      flights,
+      searching: false,
+      ...{ areaIds: null, areaProblem: null },
+      loadingAttributes: [],
+    } as unknown as OpenDataset;
     filter();
   };
   const filter = () => {
@@ -83,6 +90,8 @@ function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters
   const reveal = vi.fn();
   const analyses = new Analyses({
     ...{ api, jobs, store, plugins: () => plugins, current: () => open, style: () => style },
+    attributes: () => null,
+    moments: () => null,
     custom: { draw: () => [], end: ({ id }) => ended.push(id) },
     layerError: () => null,
     openDataset: async (id) => {
@@ -108,6 +117,11 @@ function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters
       jobs.receive({ ...job(id, 'done'), ...more });
       await settle();
     },
+    /** The airspace of the filter is gone, or there again. */
+    setAreaProblem: (areaProblem: string | null) => {
+      open = { ...open!, areaProblem };
+      analyses.scopeChanged();
+    },
     changePlugin: (version: string) => {
       plugins = plugins.map((plugin) => ({ ...plugin, version }));
       analyses.scopeChanged();
@@ -125,7 +139,11 @@ describe('running an analysis', () => {
     expect(started[0]!.request).toEqual({
       dataset: 'day',
       params: { width: 5 },
-      scope: { start: null, end: null, altitudeMin: null, altitudeMax: null, flightBits: null },
+      scope: {
+        ...{ start: null, end: null, altitudeMin: null, altitudeMax: null },
+        recurring: null,
+        flightBits: null,
+      },
     });
     jobs.receive(job('job1', 'running', { progress: 0.4, text: 'Counting' }));
     expect(shown().job).toMatchObject({ progress: 0.4, text: 'Counting' });
@@ -288,6 +306,35 @@ describe('filters', () => {
     analyses.setFollow('test.cells', true);
     await vi.advanceTimersByTimeAsync(500);
     expect(started).toHaveLength(2);
+  });
+
+  it('stay with their result, so that the page can name them after they have changed', async () => {
+    const { analyses, shown, search, finish, settle } = setup();
+    search('a');
+    analyses.run('test.cells', {});
+    await settle();
+    await finish('job1');
+    search('b');
+    expect(shown()).toMatchObject({ stale: true, filter: { text: 'a' } });
+  });
+
+  it('by an area that nobody knows start nothing, say why, and make an old result stale', async () => {
+    const { analyses, shown, started, setAreaProblem, finish, settle } = setup();
+    analyses.run('test.cells', {});
+    await settle();
+    await finish('job1');
+    setAreaProblem('The airspace is not on this computer');
+    expect(shown().stale).toBe(true);
+    analyses.again('test.cells');
+    await settle();
+    expect(started).toHaveLength(1);
+    expect(shown().error?.message).toContain('the flights in the area of the filter are not known');
+    expect(shown().result).not.toBeNull();
+    setAreaProblem(null);
+    analyses.again('test.cells');
+    await settle();
+    expect(started).toHaveLength(2);
+    expect(shown().error).toBeNull();
   });
 
   it('of a saved view that the plugin does not know any more are left out', async () => {

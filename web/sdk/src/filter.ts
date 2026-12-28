@@ -1,4 +1,6 @@
-import type { ColumnCondition, FlightFilter, FlightTable, Range } from './types.ts';
+import type { LoadedAttributes } from './plugin/attributeTable.ts';
+import type { AttributeTable } from './plugin/types.ts';
+import type { ColumnCondition, FlightFilter, FlightTable, Moments, Range } from './types.ts';
 
 type Value = string | number | boolean | null;
 
@@ -7,19 +9,26 @@ const SEARCHED = ['callsign', 'registration', 'icao24', 'typecode'];
 /**
  * 1 for each flight that passes the filter, by flight index. `areaIds` are the flights that cross the area of the
  * filter, as the server found them; null if there is no answer yet, and then the area does not hide anything. Of the
- * altitude band, flights pass that reach it at any time.
+ * altitude band, flights pass that reach it at any time. `attributes` gives the tables that the filter names; without its
+ * table, a condition does not hide anything either. `moments` are the time limits for rows that say when they happened.
  */
 export function visibleFlights(
   flights: FlightTable,
   filter: FlightFilter,
   areaIds: ArrayLike<number> | null,
   [lowest, highest]: Range = [null, null],
+  attributes: (name: string) => AttributeTable | null = () => null,
+  moments: Moments | null = null,
 ): Uint8Array {
   const visible = new Uint8Array(flights.length).fill(1);
   if (filter.area && areaIds) keepOnly(visible, areaIds, flights);
   if (filter.flights) keepOnly(visible, filter.flights.ids, flights);
   for (const [column, condition] of Object.entries(filter.columns)) {
     applyCondition(visible, flights.column(column), condition);
+  }
+  for (const [name, wanted] of Object.entries(filter.attributes)) {
+    // There is only this one kind of tables. The type for the page and for plugins does not show how it filters.
+    (attributes(name) as LoadedAttributes | null)?.keep(visible, wanted, moments);
   }
   if (lowest !== null) applyCondition(visible, flights.column('altitude_max_m'), { min: lowest });
   if (highest !== null) applyCondition(visible, flights.column('altitude_min_m'), { max: highest });

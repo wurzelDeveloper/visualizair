@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
+from ..aero.model import AeroError, AeroReader, AeroSource, as_source
+from ..aero.model import as_reader as as_aero_reader
 from ..sources.base import TrajectoryReader, as_reader
 from .errors import PluginError
 from .parameters import parameters_of, schema_of
@@ -17,6 +19,7 @@ from .parameters import parameters_of, schema_of
 if TYPE_CHECKING:
     from .context import Context
     from .result import Result
+    from .tables import Table
 
 #: The version of the plugin interface.
 API = 1
@@ -60,6 +63,36 @@ class Analysis:
         }
 
 
+class FlightAttributes:
+    """A calculation that gives values to flights, for filtering. Made by ``@plugin.flight_attributes``."""
+
+    def __init__(
+        self, plugin: Plugin, id: str, title: str, description: str, function: Callable[..., Table | Result]
+    ):
+        self.plugin = plugin
+        self.id = id
+        self.title = title
+        self.description = description
+        self.function = function
+        if parameters_of(function) is not None:
+            raise PluginError(
+                f"{function.__name__} can only take the context: def {function.__name__}(ctx: vz.Context)."
+                " Attributes have no parameters; put what a user may change into style.toml"
+            )
+
+    @property
+    def name(self) -> str:
+        """``airports.runways``"""
+        return f"{self.plugin.id}.{self.id}"
+
+    def __repr__(self) -> str:
+        return f"FlightAttributes({self.name!r})"
+
+    def answer(self) -> dict[str, Any]:
+        """``AttributesInfo`` in web/sdk/src/plugin/types.ts."""
+        return {"id": self.id, "title": self.title, "description": self.description}
+
+
 class Plugin:
     """The parts of a plugin. A file ``plugin.py`` makes exactly one.
 
@@ -81,7 +114,10 @@ class Plugin:
         self.title = _text(title, "title") or id
         self.description = _text(description, "description")
         self.analyses: dict[str, Analysis] = {}
+        self.attributes: dict[str, FlightAttributes] = {}
         self.readers: dict[str, TrajectoryReader] = {}
+        self.aero_sources: dict[str, AeroSource] = {}
+        self.aero_readers: dict[str, AeroReader] = {}
         #: Filled in when the plugin is found in a folder or package.
         self.folder: Path | None = None
         self.version = ""
@@ -90,7 +126,8 @@ class Plugin:
         self.bundled = False
 
     def __repr__(self) -> str:
-        return f"Plugin({self.id!r}, analyses: {', '.join(self.analyses) or 'none'})"
+        parts = [*self.analyses, *self.attributes]
+        return f"Plugin({self.id!r}, analyses and attributes: {', '.join(parts) or 'none'})"
 
     def analysis(self, id: str, title: str = "", description: str = "") -> Callable[[F], F]:
         """Makes an analysis of a function that takes the context and, if needed, a Pydantic model with parameters.
@@ -98,18 +135,32 @@ class Plugin:
         The function stays a plain function. Without a description, the first paragraph of its docstring is used.
         """
         check_id(id, "an analysis")
+        return self._adder(id, title, description, "analysis", self.analyses, Analysis)
 
+    def flight_attributes(self, id: str, title: str = "", description: str = "") -> Callable[[F], F]:
+        """Makes a filter of a function that takes the context and returns a table.
+
+        The table has the column ``flight_id`` and at least one more, and one row per event, such as a landing: a flight
+        can have none, one or several. It is calculated once for the whole recording. Then the page filters flights by its
+        columns, and so do ``vz.Scope(attributes=...)`` and ``ctx.attributes``.
+        """
+        check_id(id, "attributes of flights")
+        return self._adder(id, title, description, "flight_attributes", self.attributes, FlightAttributes)
+
+    def _adder(
+        self, id: str, title: str, description: str, decorator: str, known: dict[str, Any], kind: type
+    ) -> Callable[[F], F]:
         def add(function: F) -> F:
             if not callable(function) or not hasattr(function, "__name__"):
-                raise PluginError(f"@plugin.analysis({id!r}) must stand above a function")
-            before = self.analyses.get(id)
+                raise PluginError(f"@plugin.{decorator}({id!r}) must stand above a function")
+            before = known.get(id)
             # A cell of a notebook that is run again defines the same function again.
             if before and _place(before.function) != _place(function):
-                raise PluginError(f"The plugin {self.id} has two analyses with the id {id!r}. Change one.")
+                what = "analyses" if kind is Analysis else "attributes"
+                raise PluginError(f"The plugin {self.id} has two {what} with the id {id!r}. Change one.")
             text = _text(description, "description") or _first_paragraph(function)
-            found = Analysis(self, id, _text(title, "title") or id, text, function)
-            self.analyses[id] = found
-            function.__visualizair_analysis__ = found
+            found = known[id] = kind(self, id, _text(title, "title") or id, text, function)
+            setattr(function, f"__visualizair_{decorator}__", found)
             return function
 
         return add
@@ -122,6 +173,23 @@ class Plugin:
             raise PluginError(str(error)) from error
         self.readers[instance.id] = instance
         return reader
+
+    def aero_source(self, source: Any) -> Any:
+        """Adds somebody who offers aeronautical data for download, a class like ``vz.aero.AeroSource``."""
+        return self._add_aero(source, as_source, self.aero_sources)
+
+    def aero_reader(self, reader: Any) -> Any:
+        """Adds a reader for files with aeronautical data, a class like ``vz.aero.AeroReader``."""
+        return self._add_aero(reader, as_aero_reader, self.aero_readers)
+
+    @staticmethod
+    def _add_aero(given: Any, check: Callable[[Any], Any], known: dict[str, Any]) -> Any:
+        try:
+            made = check(given)
+        except AeroError as error:
+            raise PluginError(str(error)) from error
+        known[made.id] = made
+        return given
 
     @property
     def web_folder(self) -> Path | None:
@@ -138,6 +206,7 @@ class Plugin:
             "version": self.version,
             "bundled": self.bundled,
             "analyses": [analysis.answer() for analysis in self.analyses.values()],
+            "attributes": [attributes.answer() for attributes in self.attributes.values()],
             "web": f"/api/plugins/{self.id}/web/{self.version}/index.js" if self.web_folder else None,
         }
 

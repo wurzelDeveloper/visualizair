@@ -20,10 +20,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
-from visualizair import render, style
+from visualizair import aero, render, style
 from visualizair.sources.base import ReaderError
 
 from . import __version__
+from .aero_api import aero_routes
+from .aeronautics import Aeronautics
 from .basemap import Basemap
 from .catalog import Catalog
 from .events import Events, watch
@@ -73,6 +75,8 @@ class Settings:
     plugins: tuple[Path, ...] = ()
     imports: Imports = Imports(None, (), "Importing is not set up.")
     results: Results = field(default_factory=Results)
+    #: Nothing can be downloaded, whatever the page asks for.
+    offline: bool = False
 
 
 class ArrowResponse(Response):
@@ -111,11 +115,12 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     workers = Workers(folders)
     catalog = Catalog(folders, workers, events.send)
     jobs = Jobs(library, workers, catalog, results, imports, settings.style, events.send)
+    aeronautics = Aeronautics(jobs, workers, catalog, imports, not settings.offline, events.send)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         style_file = lambda: settings.style or style.default_path()  # noqa: E731
-        task = asyncio.create_task(watch(events, library, style_file, catalog.watch))
+        task = asyncio.create_task(watch(events, library, style_file, catalog.watch, aeronautics.look))
         cleaning = asyncio.create_task(asyncio.to_thread(jobs.clean))
         yield
         for work in (task, cleaning):
@@ -219,21 +224,31 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
 
     @api.post("/api/datasets/{ds}/flights/search")
     async def search(ds: str, area: AreaSearch, request: Request) -> FoundFlights:
-        """The flights whose line crosses the area or lies in it, within the limits."""
+        """The flights whose line crosses the area or lies in it, within the limits.
+
+        With an airspace instead of a polygon: those that are inside one of its volumes, in area and height at one time.
+        """
         found = entry(ds)
+        limits = {
+            "start": _moment(area.start),
+            "end": _moment(area.end),
+            "altitude_min": area.altitude_min,
+            "altitude_max": area.altitude_max,
+            "recurring": area.recurring and area.recurring.recurring(),
+        }
 
         def work() -> list[int]:
-            return render.flights_in_area(
-                found.dataset,
-                area.polygon,
-                start=_moment(area.start),
-                end=_moment(area.end),
-                altitude_min=area.altitude_min,
-                altitude_max=area.altitude_max,
+            if area.airspace is None:
+                return render.flights_in_area(found.dataset, area.polygon, **limits)
+            key = area.airspace
+            return render.flights_through(
+                found.dataset, aero.volumes_of(key.set, key.uid, key.match_key), **limits
             )
 
         try:
             return FoundFlights(flights=await query(request, work))
+        except aero.AeroMissing:
+            raise
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
 
@@ -288,6 +303,7 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
         return Response(content, media_type="application/json", headers={"cache-control": "no-cache"})
 
     api.include_router(plugin_routes(library, catalog, jobs, results, imports, events.send))
+    api.include_router(aero_routes(aeronautics))
     api.add_api_websocket_route("/api/events", events.listen)
     api.add_route("/basemap/{path:path}", Basemap().answer, include_in_schema=False)
     api.mount("/", page or Page())
@@ -304,12 +320,19 @@ def _explain_errors(api: FastAPI) -> None:
     @api.exception_handler(RequestValidationError)
     async def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
         first = error.errors()[0]
-        place = ".".join(str(part) for part in first["loc"][1:])
+        if first["type"] == "value_error":  # our own sentence
+            return JSONResponse({"detail": str(first["ctx"]["error"])}, 422)
+        # Pydantic puts names of types such as "list[int]" between the fields.
+        place = ".".join(str(part) for part in first["loc"][1:] if "[" not in str(part))
         return JSONResponse({"detail": f"Invalid request: {place or 'body'}: {first['msg']}"}, 422)
 
     @api.exception_handler(BadName)
     async def bad_name(_: Request, error: BadName) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, 422)
+
+    @api.exception_handler(aero.AeroMissing)
+    async def missing(_: Request, error: aero.AeroMissing) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, 404)
 
     @api.exception_handler(ReaderError)
     async def bad_input(_: Request, error: ReaderError) -> JSONResponse:

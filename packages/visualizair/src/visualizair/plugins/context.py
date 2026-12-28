@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import threading
 from collections.abc import Callable
 from functools import cached_property
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import duckdb
 
 from .. import style as styles
-from .errors import Cancelled, PluginError
+from .errors import Cancelled, ParameterError, PluginError
 from .scope import Scope, create_views
 from .tables import Table, table_of
 
@@ -23,6 +24,7 @@ Progress = Callable[[float, str], None]
 
 #: A query ends soon after it is interrupted, but an interruption between two queries has no effect.
 _INTERRUPT_EVERY_S = 0.05
+_VIEW = re.compile(r"[A-Za-z_]\w{0,62}")
 
 
 class Cancel:
@@ -51,9 +53,14 @@ class Cancel:
             raise Cancelled("The analysis was cancelled")
 
     def watch(self, *connections: duckdb.DuckDBPyConnection) -> None:
-        """From now on these are interrupted, until ``release``."""
-        self._connections = connections
+        """From now on these are interrupted too, until ``unwatch`` or ``release``."""
+        with self._lock:
+            self._connections += connections
         self.check()
+
+    def unwatch(self, connection: duckdb.DuckDBPyConnection) -> None:
+        with self._lock:  # an interruption that is under way must not hit a connection that is closed
+            self._connections = tuple(known for known in self._connections if known is not connection)
 
     def release(self) -> None:
         with self._lock:  # an interruption that is under way must not hit the next user of the connection
@@ -82,7 +89,9 @@ class Context:
         style: styles.Style | None = None,
         progress: Progress | None = None,
         cancel: Cancel | None = None,
+        asked: tuple[str, ...] = (),
     ):
+        """``asked``: the attributes that are being calculated and need this, from the outside in."""
         #: The whole dataset, without filters.
         self.dataset = dataset
         #: The filters as numbers. The views ``scoped_*`` have applied them already.
@@ -91,16 +100,20 @@ class Context:
         self._style = style
         self._report = progress
         self._cancel = cancel or Cancel()
+        self._asked = asked
+        self._share = 0.0  # the last progress
+        self._named: set[str] = set()
         # A connection of its own, so that the views of two analyses do not get into each other's way.
         self._con = dataset._database.cursor()
         self._con.execute("SET TimeZone = 'UTC'")
         self._con.execute("SET python_scan_all_frames = true")  # "FROM frame" finds a variable of the plugin
-        self._cancel.watch(self._con, dataset._con)
+        self._cancel.watch(self._con)
+        tables = {name: self._table_for_filter(name) for name in self.scope.attributes or ()}
         #: How many flights pass the filters.
-        self.flights = create_views(self._con, self.scope)
+        self.flights = create_views(self._con, self.scope, tables)
 
     def close(self) -> None:
-        self._cancel.release()
+        self._cancel.unwatch(self._con)
         self._con.close()
 
     def __enter__(self) -> Context:
@@ -132,9 +145,9 @@ class Context:
     def sql(self, query: str, /, **params: Any) -> duckdb.DuckDBPyRelation:
         """Run SQL. The result is calculated when it is used: pass it to ``ctx.table``, or fetch it.
 
-        Views: ``points``, ``points_5s``, ``points_30s``, ``flights``, ``coverage``, ``airports``, and with the current
-        filters ``scoped_points``, ``scoped_points_5s``, ``scoped_points_30s``, ``scoped_flights``. Values are named
-        parameters: ``ctx.sql("FROM scoped_flights WHERE typecode = $type", type="A320")``.
+        Views: those of ``Dataset.sql``, and with the current filters ``scoped_points``, ``scoped_points_5s``,
+        ``scoped_points_30s``, ``scoped_flights`` and ``scoped_times``. Values are named parameters:
+        ``ctx.sql("FROM scoped_flights WHERE typecode = $type", type="A320")``.
         """
         if not isinstance(query, str):
             raise PluginError(f"ctx.sql needs SQL text, not {type(query).__name__}")
@@ -165,9 +178,42 @@ class Context:
         self._cancel.check()
         return table
 
+    def attributes(self, attributes: str, /, *, name: str | None = None) -> Table:
+        """What a plugin knows about the flights, such as "airports.runways": one row per event, with ``flight_id``.
+
+        From now on SQL knows the table by ``name``; without one it is ``airports_runways``. It holds all flights of the
+        recording: join it with ``scoped_flights`` for those within the filters.
+        """
+        table = self._table_of_attributes(attributes)
+        name = name or re.sub(r"\W", "_", attributes)
+        if not isinstance(name, str) or not _VIEW.fullmatch(name):
+            raise PluginError(f"{name!r} cannot be the name of a view: use letters, digits and _")
+        # With the name of a view of the dataset, nobody could tell which one a query means.
+        taken = self._con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = $1", [name])
+        if name.startswith("scoped_") or taken.fetchall()[0][0] and name not in self._named:
+            raise PluginError(f"There is already a view {name}. Choose another name: name=...")
+        self._con.register(name, table.arrow)
+        self._named.add(name)
+        return table
+
+    def _table_for_filter(self, name: str) -> Table:
+        from .load import current
+
+        try:
+            current().attributes(name)
+        except PluginError as error:  # a wrong name is a wrong filter
+            raise ParameterError(str(error)) from None
+        return self._table_of_attributes(name)
+
+    def _table_of_attributes(self, name: str) -> Table:
+        from .flight_attributes import table_for
+
+        return table_for(name, self)
+
     def progress(self, fraction: float, text: str = "") -> None:
         """Say how far the calculation is, from 0 to 1. Call it now and then: here the user can cancel."""
         self._cancel.check()
+        fraction = float(fraction)
+        self._share = min(1.0, max(0.0, fraction)) if math.isfinite(fraction) else 0.0
         if self._report is not None:
-            fraction = float(fraction)
-            self._report(min(1.0, max(0.0, fraction)) if math.isfinite(fraction) else 0.0, str(text))
+            self._report(self._share, str(text))

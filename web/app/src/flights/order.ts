@@ -61,19 +61,6 @@ export function orderOfTexts({ values, codes }: ColumnIndex, descending: boolean
   return order;
 }
 
-/** The part of `order` that passes, optionally only flights that overlap a time window. */
-export function rowsOf(
-  order: Int32Array,
-  visible: Uint8Array,
-  during: { starts: ArrayLike<number>; ends: ArrayLike<number>; window: [number, number] } | null,
-): Int32Array {
-  const rows = new Int32Array(order.length);
-  let length = 0;
-  for (const index of order) {
-    if (visible[index] === 0) continue;
-    if (during && !(during.starts[index]! <= during.window[1] && during.ends[index]! >= during.window[0]))
-      continue;
-    rows[length++] = index;
-  }
-  return rows.subarray(0, length);
-}
+/** The part of `order` that passes. */
+export const rowsOf = (order: Int32Array, passes: Uint8Array): Int32Array =>
+  order.filter((index) => passes[index] !== 0);

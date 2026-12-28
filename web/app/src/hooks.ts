@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import type { OpenDataset, ViewerApi, ViewerEvents, ViewerState } from '@visualizair/sdk';
+import type { Moments, OpenDataset, ViewerApi, ViewerEvents, ViewerState } from '@visualizair/sdk';
 import type { Services } from './services';
 
 export const ServicesContext = createContext<Services | null>(null);
@@ -49,6 +49,22 @@ export function useCurrent(): OpenDataset | null {
     [viewer],
   );
   return useSyncExternalStore(subscribe, () => viewer.current);
+}
+
+/** The time limits for events, null without any. During playback they are those from before, so nothing renders. */
+export function useMoments(): Moments | null {
+  const viewer = useViewer();
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const stops = [
+        viewer.store.subscribe(['timeWindow', 'recurring', 'playback'], changed),
+        viewer.on('dataset', changed),
+      ];
+      return () => stops.forEach((stop) => stop());
+    },
+    [viewer],
+  );
+  return useSyncExternalStore(subscribe, () => viewer.moments);
 }
 
 export function useViewerEvent<K extends keyof ViewerEvents>(
@@ -112,6 +128,21 @@ export function useSetting<T>(name: string, initial: T): [T, (value: T) => void]
     [name],
   );
   return [value, store];
+}
+
+const kept = new Map<string, unknown>();
+
+/** Like `useState`, but the value outlasts the component, for example while another tab is open. */
+export function useKept<T>(key: string, initial: T): [T, (value: T) => void] {
+  const [, render] = useState(0);
+  const set = useCallback(
+    (next: T) => {
+      kept.set(key, next);
+      render((count) => count + 1);
+    },
+    [key],
+  );
+  return [kept.has(key) ? (kept.get(key) as T) : initial, set];
 }
 
 /** Size of an element in CSS pixels, [0, 0] before the first layout. */

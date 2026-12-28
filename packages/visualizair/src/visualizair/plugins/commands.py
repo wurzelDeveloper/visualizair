@@ -1,4 +1,4 @@
-"""``visualizair run`` and ``visualizair plugin list | new | check``."""
+"""``visualizair run``, ``visualizair attributes`` and ``visualizair plugin list | new | check``."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import shlex
 import sys
 import threading
 import time
+import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, wait
 from pathlib import Path
@@ -18,10 +19,12 @@ from ..model import FT
 from .check import check_plugin
 from .context import Cancel, Progress
 from .create import create_plugin
-from .define import Plugin
+from .define import Analysis, FlightAttributes, Plugin
 from .errors import ParameterError, problem_of
 from .export import export
+from .flight_attributes import execute_attributes
 from .load import load
+from .recurring import Recurring
 from .result import Result
 from .run import execute
 from .scope import Scope
@@ -37,6 +40,13 @@ def add_folder_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def use_folders(args: argparse.Namespace) -> None:
+    """For commands that find the readers and sources of the usual plugins by themselves."""
+    if args.plugins:
+        for problem in load(args.plugins).problems:
+            warnings.warn(f"A plugin cannot be used. {problem}", stacklevel=2)
+
+
 def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progress]) -> None:
     parser.description = (
         "Run an analysis and print its result. 'visualizair plugin list' shows what there is."
@@ -46,8 +56,7 @@ def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progres
     parser.add_argument(
         "--set", action="append", default=[], type=_setting, metavar="NAME=VALUE", help="a parameter"
     )
-    parser.add_argument("--out", type=Path, metavar="DIR", help="write tables and charts into this folder")
-    parser.add_argument("--overwrite", action="store_true", help="replace files in the folder of --out")
+    _add_output(parser, "write tables and charts into this folder")
     add_folder_option(parser)
     scope = parser.add_argument_group("only a part of the traffic")
     scope.add_argument("--start", metavar="TIME", help="such as 2025-07-10T06:00, UTC")
@@ -57,13 +66,43 @@ def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progres
     scope.add_argument(
         "--where", metavar="SQL", help="condition on the table flights, such as \"typecode = 'A320'\""
     )
+    scope.add_argument(
+        "--attributes",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("NAME", "SQL"),
+        help="condition on what a plugin knows about flights: airports.runways \"runway = '23'\"",
+    )
+    scope.add_argument("--days", metavar="DAYS", help="weekdays that count, such as Mon-Fri or Sat,Sun")
+    scope.add_argument("--time", metavar="FROM-TO", help="hours that count on each day, such as 06:00-09:00")
+    scope.add_argument("--zone", metavar="ZONE", help="of --days and --time, such as Europe/Berlin [UTC]")
     parser.set_defaults(run=_run, make_progress=make_progress)
 
 
+def add_attributes(parser: argparse.ArgumentParser, make_progress: Callable[[], Progress]) -> None:
+    parser.description = (
+        "Print or save what a plugin knows about each flight, such as the runways it used."
+        " 'visualizair plugin list' shows what there is."
+    )
+    parser.add_argument("attributes", metavar="NAME", help="such as airports.runways")
+    parser.add_argument("dataset", metavar="DATASET", help="folder of the dataset")
+    _add_output(parser, "write the table into this folder, as CSV and Parquet")
+    add_folder_option(parser)
+    parser.set_defaults(run=_attributes, make_progress=make_progress)
+
+
+def _add_output(parser: argparse.ArgumentParser, text: str) -> None:
+    parser.add_argument("--out", type=Path, metavar="DIR", help=text)
+    parser.add_argument("--overwrite", action="store_true", help="replace files in the folder of --out")
+
+
 def add_plugin(parser: argparse.ArgumentParser) -> None:
-    parser.description = "See, create and check plugins: own analyses, layers, panels and readers."
+    parser.description = (
+        "See, create and check plugins: own analyses, attributes of flights, layers, panels and readers."
+    )
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
-    known = commands.add_parser("list", help="show all plugins, their analyses and what is wrong")
+    known = commands.add_parser("list", help="show all plugins, what they can do and what is wrong")
     add_folder_option(known)
     known.set_defaults(run=_list)
     new = commands.add_parser("new", help="create a plugin that works, to start from")
@@ -73,7 +112,7 @@ def add_plugin(parser: argparse.ArgumentParser) -> None:
         "--typescript", action="store_true", help="web part in TypeScript; building it needs Node"
     )
     new.set_defaults(run=_new)
-    check = commands.add_parser("check", help="load a plugin and try its analyses on a small recording")
+    check = commands.add_parser("check", help="load a plugin and try it on a small recording")
     check.add_argument("folder", type=Path, metavar="DIR")
     check.set_defaults(run=_check)
 
@@ -97,14 +136,42 @@ def _run(args: argparse.Namespace) -> int:
         altitude_min_m=None if args.altitude_min_ft is None else args.altitude_min_ft * FT,
         altitude_max_m=None if args.altitude_max_ft is None else args.altitude_max_ft * FT,
         where=args.where,
+        recurring=_recurring(args),
+        attributes=dict(args.attributes),
     )
+    return _calculate(
+        args, analysis, lambda **options: execute(analysis, dataset, dict(args.set), scope, **options)
+    )
+
+
+def _attributes(args: argparse.Namespace) -> int:
+    attributes = load(args.plugins).attributes(args.attributes)
+    dataset = open_dataset(args.dataset)
+    return _calculate(args, attributes, lambda **options: execute_attributes(attributes, dataset, **options))
+
+
+def _recurring(args: argparse.Namespace) -> Recurring | None:
+    if args.days is None and args.time is None:
+        if args.zone is not None:
+            raise ParameterError("--zone is the zone of --days and --time. Add one of them.")
+        return None
+    start, dash, end = (args.time or "").partition("-")
+    if args.time is not None and not (start and dash and end):
+        raise ParameterError(f"--time needs a beginning and an end, such as 06:00-09:00, not {args.time!r}")
+    return Recurring(args.days, start or None, end or None, args.zone or "UTC")
+
+
+def _calculate(
+    args: argparse.Namespace, wanted: Analysis | FlightAttributes, calculate: Callable[..., Result]
+) -> int:
+    """Calculate, print and write the result."""
     progress = args.make_progress()
     try:
-        result = _execute(analysis, dataset, dict(args.set), scope, progress)
+        result = _in_thread(calculate, progress=progress)
     except ParameterError:
         raise
     except (Exception, SystemExit) as error:
-        problem = problem_of(error, analysis.plugin.folder, analysis.name)
+        problem = problem_of(error, wanted.plugin.folder, wanted.name)
         print(f"{problem.detail}\nError in {problem}", file=sys.stderr)
         return 1
     finally:
@@ -116,13 +183,13 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _execute(*arguments: Any) -> Result:
+def _in_thread(calculate: Callable[..., Result], **options: Any) -> Result:
     """In a thread, because DuckDB does not notice Ctrl+C in every query. The main thread does, and cancels."""
     cancel, outcome = Cancel(), Future()
 
     def work() -> None:
         try:
-            outcome.set_result(execute(*arguments, cancel=cancel))
+            outcome.set_result(calculate(**options, cancel=cancel))
         except BaseException as error:
             outcome.set_exception(error)
 
@@ -150,6 +217,8 @@ def _list(args: argparse.Namespace) -> int:
             print(f"  {analysis.name}  {analysis.title}")
             for name, field in analysis.answer()["parameters"]["properties"].items():
                 print(f"    {name} = {field['default']}  {_explained(field)}".rstrip())
+        for attributes in plugin.attributes.values():
+            print(f"  {attributes.name}  {attributes.title}  (attributes of flights)")
         for part in _other_parts(plugin):
             print(f"  {part}")
     if not loaded.plugins:
@@ -166,6 +235,12 @@ def _explained(field: dict[str, Any]) -> str:
 
 def _other_parts(plugin: Plugin) -> list[str]:
     parts = [f"reader {id}: {reader.title}" for id, reader in plugin.readers.items()]
+    parts += [
+        f"source of aeronautical data {id}: {source.title}" for id, source in plugin.aero_sources.items()
+    ]
+    parts += [
+        f"reader of aeronautical data {id}: {reader.title}" for id, reader in plugin.aero_readers.items()
+    ]
     if plugin.web_folder:
         parts.append("layers and panels for the page")
     if plugin.folder:
@@ -185,7 +260,8 @@ def _new(args: argparse.Namespace) -> int:
     print(f"  visualizair run {args.name}.slow DATASET{own}")
     print(f"  visualizair serve DATASETS{own}")
     print(
-        "\nplugin.py holds the analysis, web/index.js the layer and the panel. Save a file and the page reloads it."
+        "\nplugin.py holds the analysis and what the page can filter by, web/index.js the layer and the panel."
+        " Save a file and the page reloads it."
     )
     if args.typescript:
         print(f"The web part is built from src/index.ts: cd {path} && npm install && npm run watch")

@@ -21,6 +21,10 @@ from .models import FileEntry, FolderAnswer, FolderEntry
 #: More files or folders than this are not listed.
 MAX_ENTRIES = 2000
 MAX_NAME = 80
+_NO_FOLDERS = (
+    "Other computers can reach this server, so it needs to know which files may be imported: "
+    "start it with --import-from FOLDER"
+)
 #: The fields of ``ImportOptions`` that the page may set. The others decide how much of the computer an import takes.
 OPTIONS = frozenset(
     (
@@ -41,7 +45,10 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Imports:
-    """``folders`` are those from which files may be chosen. ``target`` is None if importing is off, see ``reason``."""
+    """``folders`` are those from which files may be chosen, for recordings and for aeronautical data.
+
+    ``target`` is None if no recording can be imported; ``reason`` says why. Aeronautical data needs no such folder.
+    """
 
     target: Path | None
     folders: tuple[Path, ...]
@@ -57,6 +64,8 @@ class Imports:
             if not folder.is_dir():
                 raise ReaderError(f"--import-from: {folder} is not a folder")
         reason = None
+        if not folders and only_here:
+            folders = [*_home(), *(folder.resolve() for folder in served)]
         if target is None:
             reason = (
                 "The server shows single datasets and has no folder for new ones. Start it with a folder that contains "
@@ -64,26 +73,23 @@ class Imports:
             )
         elif not os.access(target, os.W_OK):
             reason = f"The folder for new datasets, {target}, cannot be written to."
-        elif not folders and not only_here:
-            reason = (
-                "Other computers can reach this server, so it needs to know which files may be imported: "
-                "start it with --import-from FOLDER"
-            )
-        if reason:
-            return cls(None, (), reason)
-        if not folders:
-            folders = [*_home(), *(folder.resolve() for folder in served)]
-        return cls(target, tuple(dict.fromkeys(folders)))
+        elif not folders:
+            reason = _NO_FOLDERS
+        return cls(None if reason else target, tuple(dict.fromkeys(folders)), reason)
 
     def check_enabled(self) -> None:
         if self.reason:
             raise Refused(403, self.reason)
 
+    def _check_folders(self) -> None:
+        if not self.folders:
+            raise Refused(403, _NO_FOLDERS)
+
     # --- Files --------------------------------------------------------------------------------------------------
 
     def file(self, text: str) -> Path:
         """The real place of a file or folder that the page has named, if it may be used."""
-        self.check_enabled()
+        self._check_folders()
         try:
             given = Path(text).expanduser()
             path = given.resolve()
@@ -116,7 +122,7 @@ class Imports:
 
     def listing(self, text: str | None) -> FolderAnswer:
         """What is in a folder, for choosing. Hidden files and links that lead out are left out."""
-        self.check_enabled()
+        self._check_folders()
         folder = self.file(text) if text else self.folders[0]
         if not folder.is_dir():
             raise Refused(422, f"{folder} is not a folder")

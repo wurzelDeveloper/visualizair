@@ -29,6 +29,8 @@ class Catalog:
         self._web: dict[str, str] = {}
         #: What plugins declare in their style.toml, for ``style.load``. None until they have been loaded.
         self.settings: dict[str, dict[str, Any]] | None = None
+        #: Who offers aeronautical data. None until they have been loaded.
+        self._aero_sources: list[dict[str, Any]] | None = None
 
     async def current(self) -> dict[str, Any]:
         """What ``tasks.load`` found. The first call takes as long as a process needs to start."""
@@ -90,6 +92,7 @@ class Catalog:
             problem = {"plugin": "all plugins", "message": failure.args[0], "file": None, "line": None}
             return {
                 "plugins": [],
+                "aeroSources": [],
                 "problems": [{**problem, "detail": failure.detail, "hint": False}],
             }
         self._workers.give_back(worker)
@@ -101,6 +104,10 @@ class Catalog:
         if worker.plugins["settings"] != self.settings:
             self.settings = worker.plugins["settings"]
             self._tell({"type": "style"})
+        if worker.plugins["aeroSources"] != self._aero_sources:
+            if self._aero_sources is not None:
+                self._tell({"type": "aero"})
+            self._aero_sources = worker.plugins["aeroSources"]
         return worker.plugins
 
     def _loaded(self, task: asyncio.Task[dict[str, Any]]) -> None:

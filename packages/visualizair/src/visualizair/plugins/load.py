@@ -9,6 +9,7 @@ import shlex
 import threading
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.metadata import EntryPoint, entry_points
@@ -16,11 +17,12 @@ from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import Any
 
+from ..aero.model import AeroReader, AeroSource
 from ..sources.base import ReaderError, TrajectoryReader
 from ..sources.profiles import load_profile
 from ..style import plugin_defaults
 from ..style.colors import suggest
-from .define import Analysis, Plugin, check_id
+from .define import Analysis, FlightAttributes, Plugin, check_id
 from .errors import PluginError, Problem, problem_of
 from .folders import config_folder
 from .modules import load_plugin_module
@@ -59,23 +61,42 @@ class Plugins:
 
     def analysis(self, name: str) -> Analysis:
         """By its full name, such as "density.map"."""
-        analyses = {found.name: found for plugin in self.plugins for found in plugin.analyses.values()}
-        if name in analyses:
-            return analyses[name]
+        return self._find(
+            name, {found.name: found for p in self.plugins for found in p.analyses.values()}, "analysis"
+        )
+
+    def attributes(self, name: str) -> FlightAttributes:
+        """By their full name, such as "airports.runways"."""
+        return self._find(
+            name,
+            {found.name: found for p in self.plugins for found in p.attributes.values()},
+            "table of attributes",
+        )
+
+    def _find(self, name: str, known: dict[str, Any], what: str) -> Any:
+        if name in known:
+            return known[name]
         plugin = name.partition(".")[0]
         for problem in self.problems:
             if plugin == problem.plugin or plugin == Path(problem.plugin).name:
                 raise PluginError(f"The plugin {plugin} cannot be used. {problem}")
-        raise PluginError(f'There is no analysis "{name}"{suggest(name, list(analyses))}')
+        text = f'There is no {what} "{name}"{suggest(name, list(known))}'
+        if plugin not in (loaded.id for loaded in self.plugins):
+            text += (
+                f". Own plugins have to be in {config_folder() / 'plugins'}. Others are used after"
+                ' vz.plugins.load("FOLDER") in Python, or with --plugins FOLDER in a shell'
+            )
+        raise PluginError(text)
 
 
 _lock = threading.RLock()
 _folders: tuple[Path, ...] = ()
 _loaded: tuple[dict[str, str], Plugins] | None = None
+_instead: Plugins | None = None
 
 
 def load(
-    folders: Folders = (),
+    folders: Folders | str | os.PathLike[str] = (),
     skip: Mapping[str, Problem] = MappingProxyType({}),
     begin: Callable[[str], None] | None = None,
 ) -> Plugins:
@@ -86,6 +107,8 @@ def load(
     of each other one before its code runs, because this code can end the process.
     """
     global _folders, _loaded
+    if isinstance(folders, str | os.PathLike):
+        folders = [folders]
     with _lock:
         _folders = tuple(Path(folder).expanduser().absolute() for folder in folders)
         versions, loaded = fingerprint(_folders), Plugins()
@@ -105,11 +128,24 @@ def load(
 def current() -> Plugins:
     """The plugins as they are on the disk now, with the folders of the last ``load``. Loads only after a change."""
     with _lock:
+        if _instead is not None:
+            return _instead
         if _loaded is None or _loaded[0] != fingerprint(_folders):
             for problem in load(_folders).problems:
                 if not problem.hint:
                     warnings.warn(f"A plugin cannot be used. {problem}", stacklevel=2)
         return _loaded[1]
+
+
+@contextmanager
+def instead(plugins: Sequence[Plugin]) -> Iterator[None]:
+    """Inside of it, ``current`` returns these: for a plugin on trial that asks for attributes of its own."""
+    global _instead
+    _instead = Plugins(list(plugins))
+    try:
+        yield
+    finally:
+        _instead = None
 
 
 def fingerprint(folders: Folders = ()) -> dict[str, str]:
@@ -146,6 +182,16 @@ def load_folder(folder: Path, others: Sequence[Plugin] = ()) -> tuple[Plugin | N
 def readers() -> dict[str, TrajectoryReader]:
     """Trajectory readers of all plugins, for the import."""
     return {id: reader for plugin in current().plugins for id, reader in plugin.readers.items()}
+
+
+def aero_sources() -> dict[str, AeroSource]:
+    """Those who offer aeronautical data for download, of all plugins."""
+    return {id: source for plugin in current().plugins for id, source in plugin.aero_sources.items()}
+
+
+def aero_readers() -> dict[str, AeroReader]:
+    """Readers of aeronautical data of all plugins."""
+    return {id: reader for plugin in current().plugins for id, reader in plugin.aero_readers.items()}
 
 
 def profile_folders() -> list[Path]:
@@ -309,8 +355,13 @@ def _check_new(plugin: Plugin, others: list[Plugin]) -> None:
             raise PluginError(
                 f'There is already a plugin "{plugin.id}" {where}, and it stays in use. Change the id of one of them'
             )
-        for id in plugin.readers.keys() & other.readers.keys():
-            raise PluginError(f'There is already a reader "{id}" {where}. Change the id of one of them')
+        for what, mine, theirs in (
+            ("reader", plugin.readers, other.readers),
+            ("source of aeronautical data", plugin.aero_sources, other.aero_sources),
+            ("reader of aeronautical data", plugin.aero_readers, other.aero_readers),
+        ):
+            for id in mine.keys() & theirs.keys():
+                raise PluginError(f'There is already a {what} "{id}" {where}. Change the id of one of them')
 
 
 def _read_settings(plugin: Plugin) -> list[Problem]:

@@ -137,6 +137,35 @@ def test_a_time_window_counts_only_what_is_in_it(load):
     assert sum(row["minutes"] for row in found) == pytest.approx(10)
 
 
+def test_recurring_hours_cut_lines_and_all_parts_add_up(load):
+    """Points every 7 s, so that the limits lie within lines."""
+    ds = load(
+        [row for row in zigzag("aa0001", seconds=1505) if (row["timestamp"] - T0).seconds % 35 in (0, 15)]
+    )
+
+    def minutes(**scope) -> float:
+        found = vz.run("density.map", ds, scope=vz.Scope(**scope)).table("cells").arrow.to_pylist()
+        return sum(row["minutes"] for row in found)
+
+    everything = minutes()
+    clock = [f"{T0 + dt.timedelta(minutes=m):%H:%M}" for m in (5, 6, 12)]
+    inside = minutes(recurring=vz.Recurring(start=clock[0], end=clock[2]))
+    assert inside == pytest.approx(7, abs=1e-6)
+    assert minutes(recurring=vz.Recurring(start=clock[2], end=clock[0])) == pytest.approx(
+        everything - 7, abs=1e-6
+    )
+    # The minute between two spans: a line can be in both of them.
+    assert minutes(recurring=vz.Recurring(start=clock[1], end=clock[0])) == pytest.approx(
+        everything - 1, abs=1e-6
+    )
+    window = {"start": T0 + dt.timedelta(minutes=10), "end": T0 + dt.timedelta(minutes=20)}
+    assert minutes(recurring=vz.Recurring(start=clock[0], end=clock[2]), **window) == pytest.approx(
+        2, abs=1e-6
+    )
+    other_day = "Mon" if T0.weekday() != 0 else "Tue"
+    assert minutes(recurring=vz.Recurring(days=other_day)) == 0
+
+
 def test_lines_are_cut_where_they_cross_a_limit(load):
     """A climb of 16 m in each line of 5 s, so that both limits of the band are inside a line, as are those of the window.
     The expected times are calculated by hand."""

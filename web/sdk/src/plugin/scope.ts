@@ -1,21 +1,32 @@
 import { visibleFlights } from '../filter.ts';
-import type { OpenDataset, ViewerState } from '../types.ts';
-import type { AnalysisScope, PageScope, ResultInfo } from './types.ts';
+import { equal } from '../store.ts';
+import { effective } from '../recurring.ts';
+import type { Moments, OpenDataset, ViewerState } from '../types.ts';
+import type { AnalysisScope, AttributeTable, PageScope, ResultInfo } from './types.ts';
 
 /** The filters of the page for analyses. */
 export class Scopes {
   private readonly bits = new WeakMap<Uint8Array, string | null>();
+  private readonly attributes: (name: string) => AttributeTable | null;
+  private readonly moments: () => Moments | null;
   private wider: { open: OpenDataset; filter: ViewerState['filter']; visible: Uint8Array } | null = null;
 
+  constructor(
+    attributes: (name: string) => AttributeTable | null = () => null,
+    moments: () => Moments | null = () => null,
+  ) {
+    this.attributes = attributes;
+    this.moments = moments;
+  }
+
   /**
-   * What an analysis gets now. Null while the server still looks for the flights in the area of the filter. The analysis
-   * from whose table the shown flights were chosen goes on counting all others too.
+   * What an analysis gets now. Null while the flights in the area of the filter or the attributes that it needs are not
+   * known, see `OpenDataset.areaProblem`. The analysis from whose table the shown flights were chosen goes on counting all others too.
    */
   of(analysis: string | null, open: OpenDataset, state: Readonly<ViewerState>): AnalysisScope | null {
-    if (open.searching) return null;
-    const { start, end, altitudeMin, altitudeMax } = limits(open, state);
+    if (open.searching || open.areaProblem !== null || open.loadingAttributes.length > 0) return null;
     const visible = this.visible(analysis, open, state);
-    return { start, end, altitudeMin, altitudeMax, flightBits: this.bitsOf(visible) };
+    return { ...limits(open, state), flightBits: this.bitsOf(visible) };
   }
 
   /** The same for people. */
@@ -33,7 +44,10 @@ export class Scopes {
     const { filter, altitude } = state;
     if (!analysis || filter.flights?.from !== analysis) return open.visible;
     if (this.wider?.open !== open || this.wider.filter !== filter) {
-      const visible = visibleFlights(open.flights, { ...filter, flights: null }, open.areaIds, altitude);
+      const others = { ...filter, flights: null };
+      const visible = visibleFlights(
+        ...([open.flights, others, open.areaIds, altitude, this.attributes, this.moments()] as const),
+      );
       this.wider = { open, filter, visible };
     }
     return this.wider.visible;
@@ -58,14 +72,18 @@ export function flightBits(visible: Uint8Array): string | null {
   return btoa(text);
 }
 
-/** Time window and altitude band; null where nothing is cut off. In playback the window from before counts. */
-function limits({ detail }: OpenDataset, { timeWindow, playback, altitude }: Readonly<ViewerState>) {
+/** Time window, recurring time and altitude band; null where nothing is cut off. In playback the window from before counts. */
+function limits(
+  { detail }: OpenDataset,
+  { timeWindow, recurring, playback, altitude }: Readonly<ViewerState>,
+) {
   const [from, to] = playback.window ?? timeWindow;
   return {
     start: from > detail.start ? from : null,
     end: to < detail.end ? to : null,
     altitudeMin: altitude[0],
     altitudeMax: altitude[1],
+    recurring: effective(recurring),
   };
 }
 
@@ -86,6 +104,7 @@ export function hasScope(
     scope.start === page.start &&
     scope.end === page.end &&
     scope.altitudeMin === page.altitudeMin &&
-    scope.altitudeMax === page.altitudeMax
+    scope.altitudeMax === page.altitudeMax &&
+    equal(scope.recurring ?? null, page.recurring)
   );
 }

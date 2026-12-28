@@ -208,6 +208,7 @@ def test_describe(con):
             "unit": "min",
             "decimals": 1,
             "hidden": False,
+            "event": False,
             "kind": "number",
         }
     }

@@ -97,6 +97,25 @@ scale = "duration"
 - Units are `m`, `ft`, `km`, `NM`; `m/s`, `kt`, `km/h`, `ft/min`; `s`, `min`, `h`. A scale without a unit takes numbers as
   they are. For columns that a source added, a unit means that the column is in metres, metres per second or seconds.
 
+## Airspaces
+
+```toml
+[airspaces]
+line_width   = 2
+fill_opacity = 0                # borders only
+
+[airspaces.groups]
+special_use = "orange"          # prohibited, restricted and danger areas
+
+[light.airspaces.groups]
+controlled = "#204489"
+```
+
+There is one colour for each group of kinds: `controlled`, `uncontrolled`, `special_use`, `equipment` (radio or transponder
+needed), `aerodrome`, `information`, `atc` (sectors), `activity` (gliding, parachutes, drones), `region`, `planning` and
+`other`. The legend of the map names them. Navaids, points and runways take only their text size, `label_size`, from here.
+The built-in colours differ from each other and from the altitude scale, also with red-green colour blindness.
+
 ## Settings of plugins
 
 A plugin can have settings, with defaults in a `style.toml` in its own folder. That file is a plain list without sections. The

@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { AnalysisInfo, AnalysisResult, ResultLayer, ShownResult, TableInfo } from '@visualizair/sdk';
+import { resultFilters } from '../filters/filterState';
+import { useAttributes } from '../filters/useAttributes';
 import { count, plural } from '../format';
 import { useCurrent, useViewer } from '../hooks';
 import { duration } from '../time';
@@ -8,6 +10,7 @@ import { Icon } from '../ui/Icon';
 import { Chart } from './Chart';
 import { TableExport } from './Exports';
 import { useLargeView } from './hooks';
+import { staleText } from './legends';
 import { ParamForm } from './ParamForm';
 import { hasPlaces } from './tableData';
 import { ResultGrid } from './ResultGrid';
@@ -111,9 +114,7 @@ function Status({ shown, canRun }: { shown: ShownResult; canRun: boolean }) {
     return (
       <div className="stale" role="status">
         <Icon name="warning" />
-        <span>
-          {isFromElsewhere ? 'From a notebook, with its own filters.' : 'Filters or plugin changed.'}
-        </span>
+        <span>{staleText(shown)}</span>
         {canRun && (
           <button type="button" onClick={() => analyses.again(analysis)}>
             {isFromElsewhere ? 'Run with the filters of the page' : 'Run again'}
@@ -130,7 +131,7 @@ interface FailureProps {
   onAgain: () => void;
 }
 
-function Failure({ error, hasResult, onAgain }: FailureProps) {
+export function Failure({ error, hasResult, onAgain }: FailureProps) {
   return (
     <div className="failure" role="alert">
       <Icon name="warning" />
@@ -159,13 +160,14 @@ export function Traceback({ text }: { text: string | null }) {
 
 function Findings({ shown, result }: { shown: ShownResult; result: AnalysisResult }) {
   const current = useCurrent();
+  const attributes = useAttributes();
   const { info } = result;
   const { facts, notes, charts, tables, scope } = info;
   return (
     <div className="findings" aria-busy={shown.job !== null}>
       {current && (
         <p className="hint basis" title={`Calculated in ${duration(info.seconds)}`}>
-          {scopeText(scope, info.flights, current.detail)}
+          {scopeText(scope, info.flights, current.detail, resultFilters(shown, current, attributes))}
         </p>
       )}
       {facts.length > 0 && (

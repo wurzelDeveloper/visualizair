@@ -86,13 +86,13 @@
 
 .picture-menu {
   width: 270px;
+  white-space: normal;
 }
 .picture-menu .stale {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
   margin: 8px 0;
-  white-space: normal;
 }
 .picture-menu .stale > button {
   grid-column: 2;

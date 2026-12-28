@@ -39,7 +39,8 @@ def every_route(app) -> list[tuple[str, str]]:
         "flight_id": "1",
         "name": "x",
         **{"id": "0" * 64, "plugin": "p", "analysis": "a", "version": "0", "path": "index.js"},
-        **{"table": "t", "kind": "csv", "number": "0"},
+        **{"table": "points", "kind": "csv", "number": "0"},
+        **{"attributes": "a", "source": "s", "country": "DE", "date": "2026-01-01", "places": "airports"},
     }
     return [
         (method.upper(), path.format(**values))
@@ -158,7 +159,9 @@ def test_other_websites_cannot_start_or_change_anything(browser):
     """Every address that does more than answer, whatever is added to the program later."""
     routes = [(method, path) for method, path in every_route(browser.app) if method != "GET"]
     assert {path.split("/")[2] for _, path in routes} >= {
+        "aero",
         "analyses",
+        "attributes",
         "imports",
         "jobs",
         "results",

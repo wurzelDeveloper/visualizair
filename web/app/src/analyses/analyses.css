@@ -61,6 +61,9 @@
 }
 .section > .form-head {
   justify-content: flex-start;
+}
+/* The button brings its own space. */
+.section > .form-head:has(.icon-button:first-child) {
   margin-left: -6px;
 }
 .form-head.back {

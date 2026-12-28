@@ -33,6 +33,8 @@ class Column:
 
     ``decimals``: digits after the point; None lets the page decide. ``hidden`` columns are in exports, but not in the
     table and in tooltips. ``kind="time"`` marks numbers that are seconds since 1970; columns of time need nothing.
+    ``event`` marks the time at which the event of the row happened, such as that of a landing, in attributes of flights:
+    with a time window or recurring hours only the rows count whose event lies in them. One column of a table can have it.
     """
 
     title: str
@@ -40,6 +42,7 @@ class Column:
     decimals: int | None = None
     hidden: bool = False
     kind: Literal["time"] | None = None
+    event: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.title, str) or not isinstance(self.unit, str):
@@ -50,6 +53,8 @@ class Column:
             raise PluginError(f"decimals must be a whole number from 0 to 15, not {self.decimals!r}")
         if self.kind not in (None, "time"):
             raise PluginError(f'kind must be "time" or left out, not {self.kind!r}')
+        if not isinstance(self.event, bool):
+            raise PluginError(f"event must be True or False, not {self.event!r}")
 
 
 @dataclass
@@ -102,7 +107,16 @@ class Table:
                 )
             if column.kind == "time" and self.kind(name) not in ("number", "time"):
                 raise PluginError(f'Table "{self.name}": {name} holds no numbers, so it cannot be a time')
+            if column.event and not column.kind and self.kind(name) != "time":
+                raise PluginError(
+                    f'Table "{self.name}": {name} holds no times, so it cannot be the moment of the event. For seconds'
+                    ' since 1970 add kind="time"'
+                )
             self.columns[name] = column
+        if len(events := [name for name, column in self.columns.items() if column.event]) > 1:
+            raise PluginError(
+                f'Table "{self.name}": {" and ".join(events)} are both marked with event=True. A row has one moment'
+            )
         return self
 
     def flights_from(self, table: Table, on: str, flight: str = "flight_id") -> Table:
@@ -144,6 +158,11 @@ class Table:
             return described.kind
         return _kind(self.arrow.schema.field(name).type)
 
+    @property
+    def event(self) -> str | None:
+        """The column with the moment of the event of each row."""
+        return next((name for name, column in self.columns.items() if column.event), None)
+
     def column(self, name: str) -> Column:
         """The description of a column, or its name as title."""
         return self.columns.get(name) or Column(name)
@@ -182,7 +201,9 @@ def _to_arrow(data: Any) -> pa.Table:
         return data.to_arrow_table()
     if isinstance(data, list) and all(isinstance(row, dict) for row in data):
         if not data:
-            raise PluginError("an empty list has no columns. Use SQL or an Arrow table with a schema")
+            raise PluginError(
+                "an empty list has no columns. Return a result without this table, or use SQL or an Arrow table with a schema"
+            )
         return pa.Table.from_pylist(data)
     pandas = sys.modules.get("pandas")  # only somebody who has imported it can bring such an object
     if pandas is not None and isinstance(data, pandas.DataFrame):

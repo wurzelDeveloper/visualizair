@@ -11,24 +11,30 @@ A flight is stored in one piece under the UTC day on which it starts.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import tempfile
 import threading
+import warnings
 from collections.abc import Iterable
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
 
-from .airports import view as airports_view
+from . import aero
+from .airports import views as airport_views
 from .hexagons import MACROS as HEXAGON_MACROS
 from .model import FT, FT_MIN, KT
 from .sources.base import Area, ReaderError
 from .sql import MACROS, in_area, literal, parquet
+
+if TYPE_CHECKING:
+    from .plugins.recurring import Recurring
 
 FORMAT = "visualizair-dataset"
 FORMAT_VERSION = 1
@@ -80,6 +86,16 @@ def is_dataset(folder: Path) -> bool:
         return False
 
 
+def version_of(folder: Path) -> str | None:
+    """Changes with every import into this folder. None if there is no dataset."""
+    try:
+        files = [(folder / name).stat() for name in (MANIFEST, "flights.parquet")]
+    except OSError:
+        return None
+    parts = [(file.st_mtime_ns, file.st_size, file.st_ino) for file in files]
+    return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
+
+
 def day_folder(dataset: Path, day: dt.date) -> Path:
     return dataset / "points" / f"day={day.isoformat()}"
 
@@ -100,6 +116,8 @@ class Dataset:
         self._database = duckdb.connect()
         self._database.execute(f"SET temp_directory = {literal(str(_spill_folder()))}")
         self._threads = threading.local()
+        #: Changes with every import, None if somebody has just removed the dataset.
+        self.version = version_of(self.path)
         self._create_views()
 
     def __repr__(self) -> str:
@@ -161,10 +179,12 @@ class Dataset:
         return self._con.sql(f"SELECT {columns} FROM {source}{where}", params=parameters or None)
 
     def sql(self, query: str, **params: Any) -> duckdb.DuckDBPyRelation:
-        """Run SQL with the views ``points``, ``points_5s``, ``points_30s``, ``flights``, ``coverage`` and ``airports``.
+        """Run SQL with the views ``points``, ``points_5s``, ``points_30s``, ``flights``, ``coverage``, ``airports`` and
+        ``runways``, and with the aeronautical data on this computer: ``airspaces``, ``airspace_volumes``, ``navaids`` and
+        ``aero_points``.
 
-        ``airports`` is a bundled list of the whole world (``visualizair.airports.COLUMNS``). ``distance_m(lat1, lon1, lat2,
-        lon2)`` and the functions of ``visualizair.hexagons`` can be used as well.
+        ``airports`` and ``runways`` are bundled lists of the whole world (``visualizair.airports``). ``distance_m(lat1, lon1,
+        lat2, lon2)`` and the functions of ``visualizair.hexagons`` can be used as well.
 
         Values are passed as named parameters: ``ds.sql("FROM flights WHERE callsign = $c", c="DLH123")``.
         """
@@ -227,9 +247,36 @@ class Dataset:
         ).fetchall()
         return [day for (day,) in rows]
 
+    def flights_through(
+        self,
+        set: str,
+        uid: str,
+        start: Moment | None = None,
+        end: Moment | None = None,
+        altitude_min_m: float | None = None,
+        altitude_max_m: float | None = None,
+        recurring: Recurring | None = None,
+    ) -> list[int]:
+        """The ids of the flights that are inside an airspace, in area and height at the same time.
+
+        ``set`` and ``uid`` as in the view ``airspaces``: ``ds.flights_through("openaip/DE/2026-12-28", uid)``. The rest are
+        filters as in ``vz.Scope``. Limits are compared with pressure altitude as it is. For limits above sea or ground
+        that is only about right: by up to 300 m with the weather, and above ground also by the height of the terrain. A
+        limit that is not published keeps no flight out; a warning says so.
+        """
+        from .render import flights_through
+
+        volumes = aero.volumes_of(set, uid)
+        for side, beyond in (("lower", "below"), ("upper", "above")):
+            if any(getattr(volume, f"{side}_basis") == "missing" for volume in volumes):
+                text = f"The {side} limit of {uid} is not published, so flights at any height {beyond} it count too"
+                warnings.warn(text, stacklevel=2)
+        return flights_through(self, volumes, start, end, altitude_min_m, altitude_max_m, recurring)
+
     def _create_views(self) -> None:
-        for statement in (*MACROS, *HEXAGON_MACROS, airports_view()):
+        for statement in (*MACROS, *HEXAGON_MACROS, *airport_views()):
             self._con.execute(statement)
+        aero.views(self._con)
         for name in ("flights", "coverage"):
             self._con.execute(
                 f"CREATE VIEW {name} AS SELECT * FROM {parquet([self.path / f'{name}.parquet'])}"

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { LayerLegend, LayerSpec, PluginInfo, ResultLayer, ShownResult } from '@visualizair/sdk';
+import type {
+  AttributesApi,
+  LayerLegend,
+  LayerSpec,
+  OpenDataset,
+  PluginInfo,
+  ResultLayer,
+  ShownResult,
+} from '@visualizair/sdk';
 import { resultLegends, trackColours } from '../src/analyses/legends';
 import { outdated, resultCaptions } from '../src/picture/resultCaptions';
 
@@ -24,7 +32,7 @@ const shown = (layers: ResultLayer[], more: Partial<ShownResult> = {}): ShownRes
     job: null,
     result: null,
   },
-  ...{ stale: false, isFromElsewhere: false, chosen: null, error: null, layers },
+  ...{ stale: false, isFromElsewhere: false, chosen: null, error: null, filter: null, layers },
   ...more,
 });
 const titles = (...layers: ResultLayer[]) =>
@@ -60,6 +68,7 @@ describe('the caption of a picture', () => {
   const plugins = [
     {
       ...{ id: 'density', title: '', description: '', version: '1', bundled: true, web: null },
+      attributes: [],
       analyses: [
         {
           ...{ id: 'map', title: '', description: '' },
@@ -73,13 +82,25 @@ describe('the caption of a picture', () => {
       ],
     },
   ] as PluginInfo[];
-  const all = { start: null, end: null, altitudeMin: null, altitudeMax: null, flights: 9, where: null };
+  const all = {
+    ...{ start: null, end: null, altitudeMin: null, altitudeMax: null, recurring: null },
+    ...{ flights: 9, where: null },
+  };
   const resultOf = (scope: object) =>
     ({
       info: { params: { width_km: 10 }, scope: { ...all, ...scope }, flights: 1204 },
     }) as unknown as ShownResult['result'];
+  const current = {
+    detail: day as OpenDataset['detail'],
+    flights: { kind: () => null } as unknown as OpenDataset['flights'],
+    areaProblem: null,
+  };
+  const attributes = {
+    list: [{ name: 'airports.runways', title: 'Runway use' }],
+    state: () => ({ status: 'ready', table: { columns: [{ name: 'runway', kind: 'text' }] } }),
+  } as unknown as AttributesApi;
   const notes = (more: Partial<ShownResult>, layers = [layer('hexagons', 'Cells')]) =>
-    resultCaptions([shown(layers, more)], plugins, day).map(({ note }) => note);
+    resultCaptions([shown(layers, more)], plugins, current, attributes).map(({ note }) => note);
 
   it('has the filters of the result and not those of the map', () => {
     const result = resultOf({ start: midnight + 6 * 3600, end: midnight + 9 * 3600, altitudeMax: 3048 });
@@ -88,6 +109,16 @@ describe('the caption of a picture', () => {
     expect(notes({ result, stale: true })).toEqual([`${text} · Filters or plugin have changed since`]);
     // Once for all layers of a result.
     expect(notes({ result }, [layer('hexagons', 'A'), layer('points', 'B')])).toEqual([text, '']);
+  });
+
+  it('has also the other filters that were set then, in words', () => {
+    const filter = {
+      ...{ text: 'dlh', columns: { typecode: { in: ['A320'] } }, area: null, flights: null },
+      attributes: { 'airports.runways': { columns: { runway: { in: ['23'] } } } },
+    };
+    expect(notes({ result: resultOf({}), filter })[0]).toMatch(
+      /1,204 flights, the whole recording; “dlh”; Runway use: 23; Type: A320$/,
+    );
   });
 
   it('says so if the whole recording or SQL of a notebook was used', () => {

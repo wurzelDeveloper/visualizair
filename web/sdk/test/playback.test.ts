@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { PlaybackClock } from '../src/playback.ts';
 
 /** A dataset from 1000 to 9000 and a map that shows what the clock says. */
-function setup(window: [number, number] = [1000, 9000]) {
+function setup(window: [number, number] = [1000, 9000], periods: number[] | null = null) {
   const shown: { window: [number, number]; cursor: number | null; settled: boolean }[] = [];
   let state = window;
   const requestFrame = vi.fn();
   const onSettings = vi.fn();
   const clock = new PlaybackClock({
     period: () => [1000, 9000],
+    periods: () => periods && Float64Array.from(periods),
     window: () => state,
     show(next, cursor, settled) {
       shown.push({ window: next, cursor, settled });
@@ -154,5 +155,48 @@ describe('PlaybackClock', () => {
     clock.speed = NaN;
     clock.trail = -5;
     expect([clock.speed, clock.trail]).toEqual([100, 600]);
+  });
+
+  describe('with recurring times', () => {
+    it('begins at the first one in the window and jumps over what is left out', () => {
+      const t = setup([1500, 9000], [2000, 2100, 5000, 5100, 20000, 20100]);
+      t.clock.play();
+      expect(t.last().cursor).toBe(2000);
+      t.run(120);
+      const cursors = t.shown.map(({ cursor }) => cursor!);
+      expect(cursors.every((time) => (time >= 2000 && time < 2100) || (time >= 5000 && time < 5100))).toBe(
+        true,
+      );
+      expect(cursors).toContain(5000);
+    });
+
+    it('stops at the end of the last one, where it is still inside, and then starts again', () => {
+      const t = setup([1000, 9000], [2000, 2100, 5000, 5100]);
+      t.clock.play();
+      t.run(200);
+      expect(t.clock.playing).toBe(false);
+      expect(t.last().cursor).toBeCloseTo(5100, 1);
+      expect(t.last().cursor).toBeLessThan(5100);
+      t.clock.play();
+      expect(t.last().cursor).toBe(2000);
+      expect(t.clock.playing).toBe(true);
+    });
+
+    it('goes on from a moment that is left out at the next one that counts', () => {
+      const t = setup([1000, 9000], [2000, 2100, 5000, 5100]);
+      t.clock.seek(3000);
+      expect(t.last().cursor).toBe(3000); // whoever moves the cursor there may look
+      t.clock.play();
+      expect(t.last().cursor).toBe(5000);
+    });
+
+    it('does not begin if nothing of the recording is left', () => {
+      for (const periods of [[], [9500, 9600]]) {
+        const t = setup([1000, 9000], periods);
+        t.clock.play();
+        expect(t.clock.playing).toBe(false);
+        expect(t.shown).toEqual([]);
+      }
+    });
   });
 });

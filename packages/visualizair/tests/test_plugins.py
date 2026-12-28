@@ -235,6 +235,7 @@ def test_run_with_function_scope_progress_and_parameters(plugin, ds):
     assert (origin["analysis"], origin["title"], origin["params"]["rows"]) == ("test.count", "Count", 3)
     assert origin["scope"] == {
         **{"start": T0.timestamp(), "end": None, "altitudeMin": None, "altitudeMax": 5000.0, "flights": 1},
+        "recurring": None,
         "where": "track_key = 'aa'",
     }
     # Of these filters, one flight passes and has a position in window and band.

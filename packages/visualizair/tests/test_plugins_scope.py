@@ -3,6 +3,7 @@
 import base64
 import datetime as dt
 import itertools
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -65,6 +66,17 @@ SCOPES = {
         "altitude_max_m": 5000.0,
         "flights": [0, 1, 2],
     },
+    # T0 is a Friday.
+    "recurring": {"recurring": vz.Recurring("Fri", "10:01", "10:03")},
+    "recurring in another zone": {"recurring": vz.Recurring("Fri", "12:01", "12:03", "Europe/Berlin")},
+    "recurring over midnight": {"recurring": vz.Recurring("Fri", "23:58", "00:02")},
+    "a whole day that recurs": {"recurring": vz.Recurring("Sat")},
+    "recurring on days without data": {"recurring": vz.Recurring("Mon-Wed")},
+    "recurring with other limits": {
+        "recurring": vz.Recurring(None, "00:01", "10:05"),
+        "start": MIDNIGHT + dt.timedelta(seconds=30),
+        "altitude_max_m": 5000.0,
+    },
 }
 
 
@@ -91,7 +103,20 @@ def test_points_and_flights_as_calculated_by_hand(ds, name, level):
         assert (row["altitude_ft"] is None) == (row["altitude_m"] is None)
 
 
-def by_hand(ds, level, start=None, end=None, altitude_min_m=None, altitude_max_m=None, flights=None):
+def recurs(moment, recurring):
+    """What the clock on the wall says."""
+    wall = moment.astimezone(ZoneInfo(recurring.zone))
+    seconds, day = wall.hour * 3600 + wall.minute * 60 + wall.second, wall.weekday()
+    start, end = recurring.start or 0, 86400 if recurring.end is None else recurring.end
+    days = range(7) if recurring.days is None else recurring.days
+    if start < end:
+        return start <= seconds < end and day in days
+    return seconds >= start and day in days or seconds < end and (day - 1) % 7 in days
+
+
+def by_hand(
+    ds, level, start=None, end=None, altitude_min_m=None, altitude_max_m=None, flights=None, recurring=None
+):
     rows = []
     for file in sorted((ds.path / "points").glob(f"day=*/{level}.parquet")):
         for row in pq.read_table(file).to_pylist():
@@ -100,6 +125,8 @@ def by_hand(ds, level, start=None, end=None, altitude_min_m=None, altitude_max_m
             if not row.get("altitude_plausible", True):
                 row["altitude_m"] = None
             if (start and row["timestamp"] < start) or (end and row["timestamp"] > end):
+                continue
+            if recurring and not recurs(row["timestamp"], recurring):
                 continue
             height = row["altitude_m"]
             limits = (altitude_min_m, altitude_max_m)
@@ -124,6 +151,9 @@ def test_the_cases_differ(ds):
     assert counts["one moment"] == 1
     assert counts["from a stored moment to another"] == 61
     assert counts["in the hole of a flight"] == counts["nothing"] == 0
+    assert counts["recurring"] == counts["recurring in another zone"] == 120
+    assert counts["recurring over midnight"] == 240
+    assert counts["recurring on days without data"] == 0 < counts["recurring with other limits"]
     assert counts["exactly 37,000 ft"] == 600 - 100 - 1
     assert 0 < counts["band"] < counts["only above"] == counts["only below"] < counts["everything"] - 601
 
@@ -243,3 +273,55 @@ def test_a_result_tells_the_number_of_flights_that_the_page_shows(ds):
     assert flights(**hole, where="typecode = 'C172'") == (0, 1)
     # Between two rows of the climb, 10 m apart.
     assert flights(altitude_min_m=1503, altitude_max_m=1507) == (0, 1)
+
+
+# --- Times and words --------------------------------------------------------------------------------------------
+
+
+def times(ds, **scope):
+    with Context(ds, Scope(**scope)) as ctx:
+        return ctx.sql('SELECT start, "end" FROM scoped_times ORDER BY start').fetchall()
+
+
+def test_scoped_times_are_what_the_filters_let_through(ds):
+    first, last = (dt.datetime.fromisoformat(text) for text in ds.manifest["time_range"])
+    beyond = dt.timedelta(microseconds=1)  # the last moment belongs to it
+    assert times(ds) == [(first, last + beyond)]
+    window = {"start": T0 + dt.timedelta(hours=1), "end": MIDNIGHT}
+    assert times(ds, **window) == [(window["start"], MIDNIGHT + beyond)]
+    night = vz.Recurring(None, "22:00", "02:00")
+    assert times(ds, recurring=night) == [
+        (MIDNIGHT - dt.timedelta(hours=2), MIDNIGHT + dt.timedelta(hours=2)),
+    ]
+    assert times(ds, recurring=night, **window) == [(MIDNIGHT - dt.timedelta(hours=2), MIDNIGHT + beyond)]
+    morning = vz.Recurring(None, "07:00", "10:05")
+    assert times(ds, recurring=morning) == [
+        (first, T0 + dt.timedelta(minutes=5)),
+        (MIDNIGHT + dt.timedelta(hours=7), last + beyond),
+    ]
+    assert times(ds, recurring=vz.Recurring("Tue")) == []
+    assert times(ds, start=MIDNIGHT + dt.timedelta(days=30)) == []
+
+
+def test_a_result_says_in_words_what_was_filtered(ds):
+    plugin = vz.Plugin(id="test", api=1)
+
+    @plugin.analysis(id="it")
+    def it(ctx):
+        return vz.Result(facts={"Flights": ctx.flights})
+
+    scope = vz.Scope(
+        start="2026-05-01T10:00",
+        end="2026-05-01T10:30:15",
+        altitude_max_m=10_000 * FT,
+        recurring=vz.Recurring("Mon-Fri", "06:00", "09:00", "Europe/Berlin"),
+        where="typecode < 'B'",
+    )
+    words = (
+        "Only: from 2026-05-01 10:00 UTC; until 2026-05-01 10:30:15 UTC;"
+        " Mon to Fri, 06:00 to 09:00 Europe/Berlin; below 10,000 ft; typecode < 'B'"
+    )
+    result = vz.run(it, ds, scope=scope)
+    assert words in str(result)
+    assert words.replace("<", "&lt;").replace("'", "&#x27;") in result._repr_html_()
+    assert "Only" not in str(vz.run(it, ds)) + vz.run(it, ds)._repr_html_()

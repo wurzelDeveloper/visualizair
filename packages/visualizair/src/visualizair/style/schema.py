@@ -33,7 +33,7 @@ ALTERNATIVE = "~"
 NO_DATES = "dates are not possible here; moments are numbers, in seconds since 1970"
 MAX_PATTERNS = 500
 #: Sections of later versions.
-NOT_YET = ("airspaces", "airports", "labels")
+NOT_YET = ("airports", "labels")
 
 
 def _color(value: Any, info: ValidationInfo) -> Any:
@@ -354,6 +354,29 @@ class Basemap(Section):
     label_size: Annotated[float, Field(ge=6, le=40)] | None = Field(None, description="Pixels")
 
 
+class AirspaceGroups(Section):
+    """One colour for each group of kinds, see ``visualizair.aero.GROUPS``."""
+
+    controlled: Color | None = Field(None, description="CTR, TMA, CTA and areas of class A to E")
+    uncontrolled: Color | None = Field(None, description="The same with class F or G")
+    special_use: Color | None = Field(None, description="Restricted, danger, prohibited, reserved")
+    equipment: Color | None = Field(None, description="TMZ and RMZ")
+    aerodrome: Color | None = Field(None, description="ATZ and information zones")
+    information: Color | None = Field(None, description="Sectors for flight information and VFR")
+    atc: Color | None = Field(None, description="Control sectors, delegated areas, free route airspace")
+    activity: Color | None = Field(None, description="Gliding, parachuting, drones and others")
+    region: Color | None = Field(None, description="FIR and UIR")
+    planning: Color | None = Field(None, description="Only for flight plans")
+    other: Color | None = None
+
+
+class Airspaces(Section):
+    line_width: Pixels | None = Field(None, description="Pixels")
+    fill_opacity: Share | None = Field(None, description="Large controlled areas are never filled")
+    label_size: Annotated[float, Field(ge=6, le=40)] | None = Field(None, description="Pixels")
+    groups: AirspaceGroups | None = Field(None, description="Colours")
+
+
 class Sections(Section):
     palette: Annotated[dict[Name, Color], Field(max_length=200)] | None = Field(
         None, description="Names for colours, to be used everywhere below"
@@ -363,6 +386,7 @@ class Sections(Section):
         None, description="Scales for numbers, shared by map, legend and charts"
     )
     tracks: Tracks | None = None
+    airspaces: Airspaces | None = None
     basemap: Basemap | None = Field(None, description="Background map")
     plugins: Annotated[dict[Name, PluginSettings], Field(max_length=200)] | None = Field(
         None, description="Settings of plugins, by the id of the plugin. Each plugin has names of its own"

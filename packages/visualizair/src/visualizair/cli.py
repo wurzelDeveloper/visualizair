@@ -1,4 +1,4 @@
-"""Command line: ``visualizair inspect | import | info | run | plugin``, and commands that other packages add.
+"""Command line: ``visualizair inspect | import | info | run | attributes | plugin | aero``, and commands that other packages add.
 
 A package adds a command with an entry point in the group ``visualizair.commands``: the name of the command, and a
 function that gets its parser, adds the arguments and sets ``run``. It is loaded only when the command is used.
@@ -20,6 +20,7 @@ from typing import Any, get_args
 import visualizair as vz
 
 from . import plugins
+from .aero import commands as aero_commands
 from .plugins import commands as plugin_commands
 from .sources.base import ImportOptions, Question, ReaderError
 
@@ -79,7 +80,13 @@ def _parser(wanted: str = "") -> argparse.ArgumentParser:
     info.add_argument("dataset", metavar="DATASET")
     info.set_defaults(run=_info)
     plugin_commands.add_run(commands.add_parser("run", help="run an analysis on a dataset"), _ProgressLine)
+    plugin_commands.add_attributes(
+        commands.add_parser("attributes", help="show what a plugin knows about each flight"), _ProgressLine
+    )
     plugin_commands.add_plugin(commands.add_parser("plugin", help="list, create and check plugins"))
+    aero_commands.add_aero(
+        commands.add_parser("aero", help="airspaces, navaids and points: download, add, list"), _ProgressLine
+    )
     _add_commands(commands, wanted)
     return parser
 
@@ -184,7 +191,7 @@ def _options(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _inspect(args: argparse.Namespace) -> int:
-    _use_plugins(args)
+    plugin_commands.use_folders(args)
     found = vz.inspect(args.paths, **_options(args))
     print(replace(found, questions=[]))  # they follow with the flags that answer them
     if found.free_columns and "altitude" in found.free_roles:
@@ -198,7 +205,7 @@ def _inspect(args: argparse.Namespace) -> int:
 
 
 def _import(args: argparse.Namespace) -> int:
-    _use_plugins(args)
+    plugin_commands.use_folders(args)
     progress = _ProgressLine()
     try:
         dataset = vz.import_tracks(
@@ -208,13 +215,6 @@ def _import(args: argparse.Namespace) -> int:
         progress.close()
     _print_dataset(dataset)
     return 0
-
-
-def _use_plugins(args: argparse.Namespace) -> None:
-    """The import finds the readers of the usual plugins by itself."""
-    if args.plugins:
-        for problem in plugins.load(args.plugins).problems:
-            warnings.warn(f"A plugin cannot be used. {problem}", stacklevel=2)
 
 
 def _info(args: argparse.Namespace) -> int:

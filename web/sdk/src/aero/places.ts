@@ -1,0 +1,194 @@
+import type { ResolvedStyle } from '../types.ts';
+import type { LabelBoard } from './board.ts';
+import { Columns } from './columns.ts';
+import { type Piece, rgb } from './labels.ts';
+import type { Region } from './region.ts';
+import type { PlacedSymbol, SymbolName } from './symbols.ts';
+import type { AirportPlace } from './types.ts';
+
+/** How the places of one kind look. */
+interface Look {
+  symbol: SymbolName;
+  /** Pixels, with the empty edge around the symbol. */
+  size: number;
+  /** From this zoom level on the symbol is shown, and from that one its name. */
+  from: number;
+  named: number;
+}
+
+/** The second line of a name comes this many zoom levels later. */
+const DETAILS = 3;
+
+/** Symbols with names, those in front first. */
+export class Places {
+  /** Longitude, latitude, longitude, ... */
+  private readonly places: Float64Array;
+  private readonly looks: (Look | undefined)[];
+  private readonly order: Uint32Array;
+  private readonly lines: (row: number) => (string | null)[];
+
+  /** `order` are the rows. `lines` gives the text of one: its second line is only for closer views. */
+  constructor(
+    places: Float64Array,
+    order: Uint32Array,
+    looks: (Look | undefined)[],
+    lines: (row: number) => (string | null)[],
+  ) {
+    this.places = places;
+    this.order = order;
+    this.looks = looks;
+    this.lines = lines;
+  }
+
+  /** What a region shows. */
+  choose(
+    region: Region,
+    board: LabelBoard,
+    style: ResolvedStyle,
+  ): { symbols: PlacedSymbol[]; pieces: Piece[] } {
+    const size = style.airspaces.label_size;
+    const color = rgb(String(style.page.text));
+    const symbols: PlacedSymbol[] = [];
+    const pieces: Piece[] = [];
+    for (const row of this.order) {
+      const look = this.looks[row];
+      if (!look || look.from > region.zoom) continue;
+      const [longitude, latitude] = [this.places[2 * row]!, this.places[2 * row + 1]!];
+      if (!region.contains(longitude, latitude)) continue;
+      const place = board.place(longitude, latitude, 0);
+      if (!place) continue;
+      symbols.push({ at: [longitude, latitude], symbol: look.symbol, size: look.size });
+      if (look.named > region.zoom) continue;
+      const lines = this.lines(row)
+        .slice(0, region.zoom >= look.named + DETAILS ? 2 : 1)
+        .filter((line) => line !== null);
+      const width = Math.max(0, ...lines.map((line) => line.length)) * size * 0.66;
+      const [x, y] = place;
+      const left = 0.34 * look.size + 2;
+      const half = 0.6 * size;
+      const bottom = y + half * (2 * lines.length - 1);
+      if (width === 0 || !board.take(x + left, y - half, x + left + width, bottom)) continue;
+      lines.forEach((text, i) =>
+        pieces.push({
+          ...{ at: [longitude, latitude, 0], text, offset: [left, 1.2 * size * i], align: 'start' },
+          ...{ size: i === 0 ? size : 0.9 * size, color },
+        }),
+      );
+    }
+    return { symbols, pieces };
+  }
+}
+
+const AIRPORTS: Record<string, Look> = {
+  large: { symbol: 'airport', size: 26, from: 4.5, named: 5.5 },
+  medium: { symbol: 'airport', size: 22, from: 6.5, named: 7.5 },
+  small: { symbol: 'airfield', size: 18, from: 8.5, named: 9.5 },
+  heliport: { symbol: 'heliport', size: 18, from: 11, named: 12 },
+  seaplane: { symbol: 'airfield', size: 18, from: 11, named: 12 },
+};
+/** In this order they get a name and are found. */
+const AIRPORT_KINDS = ['large', 'medium', 'small', 'seaplane', 'heliport', 'balloonport'];
+
+/** The bundled list of airports. */
+export class Airports extends Places {
+  private readonly columns: Columns;
+  private readonly ranked: Uint32Array;
+  private searched: string[] | null = null;
+
+  constructor(bytes: Uint8Array) {
+    const columns = new Columns('Airports', bytes);
+    const kinds = columns.text('kind');
+    const rank = kinds.map((kind) => AIRPORT_KINDS.indexOf(kind!) >>> 0); // others last
+    const ranked = Uint32Array.from(kinds, (_, row) => row).sort((a, b) => rank[a]! - rank[b]! || a - b);
+    const [codes, names] = [columns.text('airport'), columns.text('name')];
+    super(
+      columns.places('longitude', 'latitude'),
+      ranked,
+      kinds.map((kind) => AIRPORTS[kind!]),
+      // Fields without a code have one that somebody made up, such as "DE-0132".
+      (row) => (codes[row]!.includes('-') ? [names[row]!] : [codes[row]!, names[row]!]),
+    );
+    this.columns = columns;
+    this.ranked = ranked;
+  }
+
+  find(text: string, limit: number): AirportPlace[] {
+    const wanted = text.trim().toLowerCase();
+    if (wanted === '') return [];
+    const { columns } = this;
+    this.searched ??= columns.text('airport').map((code, row) =>
+      [code, columns.text('iata')[row], columns.text('name')[row], columns.text('municipality')[row]]
+        .map((word) => word ?? '')
+        .join('\n')
+        .toLowerCase(),
+    );
+    const found: { row: number; quality: number }[] = [];
+    for (const row of this.ranked) {
+      const place = this.searched[row]!.indexOf(wanted);
+      if (place < 0) continue;
+      // A code first, then a name or town that begins with the text, then the rest.
+      const [code, iata] = this.searched[row]!.split('\n', 2);
+      const isWord = place === 0 || /[^\p{L}\d]/u.test(this.searched[row]![place - 1]!);
+      found.push({ row, quality: wanted === code || wanted === iata ? 0 : isWord ? 1 : 2 });
+    }
+    found.sort((a, b) => a.quality - b.quality);
+    return found.slice(0, limit).map(({ row }) => this.place(row));
+  }
+
+  byCode(code: string): AirportPlace | null {
+    const row = this.columns.text('airport').indexOf(code);
+    return row < 0 ? null : this.place(row);
+  }
+
+  private place(row: number): AirportPlace {
+    const { columns } = this;
+    return {
+      code: columns.text('airport')[row]!,
+      name: columns.text('name')[row] ?? '',
+      municipality: columns.text('municipality')[row] ?? null,
+      longitude: columns.numbers('longitude')[row]!,
+      latitude: columns.numbers('latitude')[row]!,
+    };
+  }
+}
+
+const VOR = { size: 24, from: 6.5, named: 7.5 };
+const BEACON = { size: 22, from: 7.5, named: 8.5 };
+const NAVAIDS: Record<string, Look> = {
+  vor: { ...VOR, symbol: 'vor' },
+  vor_dme: { ...VOR, symbol: 'vor_dme' },
+  vortac: { ...VOR, symbol: 'vor_dme' },
+  tacan: { ...VOR, symbol: 'tacan' },
+  dme: { ...BEACON, symbol: 'dme' },
+  ndb: { ...BEACON, symbol: 'ndb' },
+  ndb_dme: { ...BEACON, symbol: 'ndb' },
+};
+/** Parts of an instrument landing system: they lie on the airport. */
+const OTHER_NAVAID: Look = { symbol: 'beacon', size: 16, from: 10.5, named: 11.5 };
+
+export function navaids(set: string, bytes: Uint8Array): Places {
+  const columns = new Columns(`Navaids of ${set}`, bytes);
+  const [idents, frequencies] = [columns.text('ident'), columns.text('frequency')];
+  return new Places(
+    columns.places('longitude', 'latitude'),
+    Uint32Array.from(idents, (_, row) => row),
+    columns.text('kind').map((kind) => NAVAIDS[kind!] ?? OTHER_NAVAID),
+    (row) => [idents[row] ?? columns.text('name')[row]!, frequencies[row]!],
+  );
+}
+
+export function points(set: string, bytes: Uint8Array): Places {
+  const columns = new Columns(`Points of ${set}`, bytes);
+  const names = columns.text('name');
+  const isCompulsory = columns.truths('compulsory');
+  const rows = Uint32Array.from(names, (_, row) => row);
+  return new Places(
+    columns.places('longitude', 'latitude'),
+    rows.sort((a, b) => isCompulsory[b]! - isCompulsory[a]! || a - b),
+    names.map((_, row) => ({
+      symbol: isCompulsory[row] ? 'compulsory' : 'point',
+      ...{ size: 16, from: 8.5, named: 9.5 },
+    })),
+    (row) => [names[row]!],
+  );
+}

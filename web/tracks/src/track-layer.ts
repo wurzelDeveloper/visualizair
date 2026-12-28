@@ -13,6 +13,7 @@ import { Model } from '@luma.gl/engine';
 import type { TrackChunk } from './chunk.ts';
 import { CHUNK_LAYOUT, GpuChunk } from './gpu-chunk.ts';
 import { ALTITUDE_SLACK, MARKER_BYTES, Markers, TIME_SLACK } from './markers.ts';
+import { spansIn } from './spans.ts';
 import {
   lineFragmentShader,
   lineVertexShader,
@@ -44,6 +45,7 @@ interface OwnProps {
   color?: Rgb | null;
   ramp?: TrackRamp | null;
   timeWindow?: [start: number, end: number] | null;
+  periods?: Float64Array | null;
   altitude?: [min: number | null, max: number | null];
   width?: number;
   altitudeScale?: number;
@@ -82,6 +84,7 @@ export class TrackLayer extends Layer<Required<OwnProps>> {
     color: { type: 'object', value: null, compare: true },
     ramp: { type: 'object', value: null, compare: false },
     timeWindow: { type: 'object', value: null, compare: true },
+    periods: { type: 'object', value: null, compare: false },
     altitude: { type: 'object', value: [null, null], compare: true },
     width: 1.5,
     altitudeScale: 0,
@@ -154,9 +157,9 @@ export class TrackLayer extends Layer<Required<OwnProps>> {
     if (props.ramp && props.ramp.colors !== oldProps.ramp?.colors) {
       state.rampTexture = this.updateTexture(state.rampTexture, props.ramp.colors);
     }
-    const changed = (['chunks', 'flightColors', 'color', 'ramp', 'altitude', 'cursor'] as const).some(
-      (name) => props[name] !== oldProps[name],
-    );
+    const changed = (
+      ['chunks', 'flightColors', 'color', 'ramp', 'altitude', 'cursor', 'periods'] as const
+    ).some((name) => props[name] !== oldProps[name]);
     if (changed) this.updateMarkers();
   }
 
@@ -201,23 +204,28 @@ export class TrackLayer extends Layer<Required<OwnProps>> {
 
   private drawLines(options: LayerDrawOptions, uniforms: Uniforms): void {
     const { lines, chunks } = this.state;
-    const { timeWindow, ramp } = this.props;
-    const [start, end] = timeWindow ?? EVERYTHING;
+    const { timeWindow, periods, ramp } = this.props;
+    const wanted = timeWindow ?? EVERYTHING;
     const drawOptions = this.drawOptions(lines, options);
     const own = lines.vertexArray;
     lines.shaderInputs.setProps({ track: uniforms });
     for (const { chunk, vertexArray } of chunks.values()) {
-      // Each chunk counts from its own epoch, because 32 bits are too few for seconds since 1970.
-      const chunkWindow = [
-        Math.max(start - chunk.epoch - TIME_SLACK, -HUGE),
-        Math.min(end - chunk.epoch + TIME_SLACK, HUGE),
-      ] as const;
-      if (chunk.timeMax < chunkWindow[0] || chunk.timeMin > chunkWindow[1]) continue;
+      const first = chunk.epoch + chunk.timeMin - TIME_SLACK;
+      const last = chunk.epoch + chunk.timeMax + TIME_SLACK;
       const timeOrigin = ramp?.by === 'time' ? ramp.domain[0] - chunk.epoch : 0;
-      lines.shaderInputs.setProps({ track: { timeWindow: chunkWindow, timeOrigin } });
-      lines.vertexArray = vertexArray;
-      lines.setInstanceCount(chunk.length);
-      lines.draw(options.renderPass, drawOptions);
+      // Usually one: the time window. With recurring times the chunk is drawn once for each span that it touches, so each
+      // line is cut at every limit, however many there are, and without them the shader has nothing more to do.
+      for (const [start, end] of spansIn(wanted, periods, first, last)) {
+        // Each chunk counts from its own epoch, because 32 bits are too few for seconds since 1970.
+        const chunkWindow = [
+          Math.max(start - chunk.epoch - TIME_SLACK, -HUGE),
+          Math.min(end - chunk.epoch + TIME_SLACK, HUGE),
+        ] as const;
+        lines.shaderInputs.setProps({ track: { timeWindow: chunkWindow, timeOrigin } });
+        lines.vertexArray = vertexArray;
+        lines.setInstanceCount(chunk.length);
+        lines.draw(options.renderPass, drawOptions);
+      }
     }
     lines.vertexArray = own;
   }
@@ -273,9 +281,10 @@ export class TrackLayer extends Layer<Required<OwnProps>> {
 
   private updateMarkers(): void {
     const { markers, arrows, arrowBuffer } = this.state;
-    const { cursor, chunks, altitude, ramp, color, flightColors } = this.props;
+    const { cursor, periods, chunks, altitude, ramp, color, flightColors } = this.props;
     if (cursor === null) return;
-    markers.update(chunks, {
+    const isLeftOut = periods !== null && spansIn([cursor, cursor], periods, cursor, cursor).length === 0;
+    markers.update(isLeftOut ? [] : chunks, {
       cursor,
       altitude,
       colorBy: ramp?.by ?? null,

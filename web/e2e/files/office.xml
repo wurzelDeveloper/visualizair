@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the end-to-end tests. -->
+<message:AIXMBasicMessage
+  gml:id="m1"
+  xmlns:aixm="http://www.aixm.aero/schema/5.1"
+  xmlns:gml="http://www.opengis.net/gml/3.2"
+  xmlns:message="http://www.aixm.aero/schema/5.1/message"
+>
+  <message:hasMember>
+    <aixm:Airspace gml:id="a1">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000001</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="t1">
+          <gml:validTime>
+            <gml:TimePeriod gml:id="p1">
+              <gml:beginPosition>2026-04-16T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown" />
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:type>D</aixm:type>
+          <aixm:designator>EDD991</aixm:designator>
+          <aixm:name>LAKE SIDE</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent gml:id="g1">
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume gml:id="v1">
+                  <aixm:upperLimit uom="FT">4000</aixm:upperLimit>
+                  <aixm:upperLimitReference>MSL</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection>
+                    <aixm:Surface gml:id="s1" srsName="urn:ogc:def:crs:EPSG::4326">
+                      <gml:patches>
+                        <gml:PolygonPatch>
+                          <gml:exterior>
+                            <gml:LinearRing>
+                              <gml:posList>49.7 9.4 49.7 10.6 50.1 10.6 50.1 9.4 49.7 9.4</gml:posList>
+                            </gml:LinearRing>
+                          </gml:exterior>
+                        </gml:PolygonPatch>
+                      </gml:patches>
+                    </aixm:Surface>
+                  </aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="a2">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000002</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="t2">
+          <gml:validTime>
+            <gml:TimePeriod gml:id="p2">
+              <gml:beginPosition>2026-04-16T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown" />
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:type>P</aixm:type>
+          <aixm:designator>EDP992</aixm:designator>
+          <aixm:name>POWER STATION</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent gml:id="g2">
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume gml:id="v2">
+                  <aixm:upperLimit uom="FT">1500</aixm:upperLimit>
+                  <aixm:upperLimitReference>SFC</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection>
+                    <aixm:Surface gml:id="s2" srsName="urn:ogc:def:crs:EPSG::4326">
+                      <gml:patches>
+                        <gml:PolygonPatch>
+                          <gml:exterior>
+                            <gml:LinearRing>
+                              <gml:posList>49.6 11.0 49.6 11.3 49.8 11.3 49.8 11.0 49.6 11.0</gml:posList>
+                            </gml:LinearRing>
+                          </gml:exterior>
+                        </gml:PolygonPatch>
+                      </gml:patches>
+                    </aixm:Surface>
+                  </aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+</message:AIXMBasicMessage>

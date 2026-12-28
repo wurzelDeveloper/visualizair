@@ -1,5 +1,5 @@
 import { isAbort } from './api.ts';
-import { type Plan, planLoading } from './plan.ts';
+import { type Plan, type PlanInput, planLoading } from './plan.ts';
 import type { ChunkInfo, Level, LoadProgress, TrackChunk } from './types.ts';
 
 export const DEFAULT_BUDGET = 10_000_000;
@@ -30,7 +30,7 @@ export class Loader {
   private readonly options: LoaderOptions;
   private readonly infos: ReadonlyMap<string, ChunkInfo>;
   private budget: number;
-  private view: { window: readonly [number, number]; focus: number } | null = null;
+  private view: Pick<PlanInput, 'window' | 'focus' | 'periods'> | null = null;
   private plan: Plan | null = null;
   private plannedAt = -Infinity;
   private planTimer: ReturnType<typeof setTimeout> | undefined;
@@ -50,8 +50,8 @@ export class Loader {
   }
 
   /** Tells what is looked at. Cheap enough for every frame. */
-  update(window: readonly [number, number], focus: number): void {
-    this.view = { window, focus };
+  update(window: readonly [number, number], focus: number, periods: Float64Array | null = null): void {
+    this.view = { window, focus, periods };
     if (this.planTimer !== undefined) return;
     const wait = this.plannedAt + PLAN_INTERVAL_MS - performance.now();
     if (wait <= 0) this.replan();

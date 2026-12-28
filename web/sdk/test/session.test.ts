@@ -6,12 +6,17 @@ import type { ViewerState } from '../src/types.ts';
 const full: ViewerState = {
   dataset: 'germany-day',
   timeWindow: [100, 200.5],
+  recurring: { days: [0, 4], from: 79200, to: 21600, zone: 'Europe/Berlin' },
   cursor: 150,
   playback: { speed: 300, trail: 50, window: [100, 180] },
   altitude: [null, 3000],
   filter: {
     text: 'dlh*',
     columns: { typecode: { in: ['A320', null] }, altitude_max_m: { min: 5 } },
+    attributes: {
+      'airports.runways': { columns: { movement: { in: ['landing'] }, time: { min: 5 } } },
+      'holding.turns': { none: true },
+    },
     area: {
       polygon: [
         [1, 2],
@@ -35,6 +40,12 @@ const full: ViewerState = {
     },
   ],
   showTracks: false,
+  aero: {
+    sets: ['openaip/DE/2026-12-28'],
+    ...{ airspaces: true, kinds: ['ctr', 'tma'], classes: ['C', null], labels: false },
+    ...{ airports: true, runways: false, navaids: true, points: false },
+    selected: { set: 'openaip/DE/2026-12-28', uid: '62614a', name: 'CTR HAMBURG' },
+  },
 };
 
 describe('saved views', () => {
@@ -47,6 +58,8 @@ describe('saved views', () => {
     const broken = {
       ...sessionOf(full),
       timeWindow: [200, 100],
+      recurring: { days: [9], from: null, to: null, zone: 'UTC' },
+      aero: { sets: ['a'] },
       cursor: 'now',
       playback: { speed: 0, trail: 5 },
       altitude: [3000, 10],
@@ -77,9 +90,53 @@ describe('saved views', () => {
       style: { width: -1, opacity: 5, color: { by: 'altitude', scale: 7, values: { x: 1, y: '#fff' } } },
     });
     expect(read).toEqual({
-      filter: { text: '', columns: { c: { max: 3 }, e: { in: [] } }, area: null, flights: null },
+      filter: {
+        ...{ text: '', columns: { c: { max: 3 }, e: { in: [] } }, attributes: {} },
+        ...{ area: null, flights: null },
+      },
       style: { color: { by: 'altitude', values: { y: '#fff' } } },
     });
+  });
+
+  it('lose recurring times that no clock shows', () => {
+    const good = { days: [4, 0, 0], from: 79200, to: 21600, zone: 'europe/berlin' };
+    const read = (change: object) =>
+      readSession({ theme: 'dark', recurring: { ...good, ...change } }).recurring;
+    expect(read({})).toEqual({ days: [0, 4], from: 79200, to: 21600, zone: 'Europe/Berlin' });
+    expect(read({ from: null, to: null })).toMatchObject({ from: null, to: null });
+    expect(read({ days: null, from: 0, to: 86400 })).toBeNull(); // leaves nothing out
+    const wrong = [
+      { days: [] },
+      { days: [1.5] },
+      { days: [-1] },
+      { days: 'Mon' },
+      { from: -1 },
+      { from: 86400 },
+    ];
+    for (const change of [...wrong, { to: 90000 }, { to: '9' }, { zone: 'Hamburg' }, { zone: 5 }]) {
+      expect(read(change), JSON.stringify(change)).toBeUndefined();
+    }
+  });
+
+  it('lose conditions on attributes that make no sense, but do not turn a filter into another one', () => {
+    const attributes = {
+      'airports.runways': { columns: { runway: { in: ['23'] }, time: { min: 'x' } } },
+      ...{ 'a.none': { none: true }, 'a.any': { columns: {} }, 'a.off': { none: false } },
+      ...{ 'a.broken': { columns: { runway: 5 } }, nonsense: { none: true }, 'a.b.c': { none: true } },
+    };
+    expect(readSession({ filter: { attributes } }).filter!.attributes).toEqual({
+      'airports.runways': { columns: { runway: { in: ['23'] } } },
+      ...{ 'a.none': { none: true }, 'a.any': { columns: {} } },
+    });
+  });
+
+  it('keep an airspace as the area, if it is named completely', () => {
+    const area = (airspace: unknown) => readSession({ filter: { area: { airspace } } }).filter!.area;
+    const airspace = { set: 'openaip/DE/2026-12-28', uid: 'x1', name: 'CTR HAMBURG' };
+    expect(area(airspace)).toEqual({ airspace });
+    expect(area({ ...airspace, name: 5 })).toEqual({ airspace: { ...airspace, name: 'x1' } });
+    expect(area({ set: 'a' })).toBeNull();
+    expect(area(null)).toBeNull();
   });
 
   it('lose lists and texts that would keep the page busy', () => {
@@ -94,7 +151,7 @@ describe('saved views', () => {
         area: { polygon: many(201).map((i) => [i / 10, i % 7]) },
       },
     });
-    expect(long.filter).toEqual({ text: '', columns: {}, area: null, flights: null });
+    expect(long.filter).toEqual({ text: '', columns: {}, attributes: {}, area: null, flights: null });
   });
 
   it('lose analyses that make no sense, and keep the others', () => {
@@ -186,7 +243,7 @@ describe('fitState', () => {
 
   it('drops flights that were chosen in another version of the dataset, but not the other filters', () => {
     const filter = (version: string) => ({
-      ...{ text: 'dlh', columns: {}, area: null },
+      ...{ text: 'dlh', columns: {}, attributes: {}, area: null },
       flights: { ids: [1], label: 'Arrivals', version },
     });
     expect(fit({ filter: filter('v1') }).state.filter).toEqual(filter('v1'));
