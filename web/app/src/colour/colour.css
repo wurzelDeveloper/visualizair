@@ -1,11 +1,19 @@
-.legend {
+.stage-foot > .legends {
   align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
   width: 272px;
   max-width: 100%;
   min-height: 0;
-  padding: 6px 12px 10px;
   overflow: auto;
   scrollbar-width: thin;
+}
+.legend {
+  flex: none;
+  padding: 6px 12px 10px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -14,13 +22,20 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-right: -6px;
+  margin: 0 -6px;
+}
+.legend header > h2:first-child {
+  margin-left: 6px;
 }
 .legend h2 {
   font-size: 1em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.legend .eye + h2 {
+  flex: 1;
+  margin-left: 4px;
 }
 .legend h2 .unit {
   font-weight: 400;
@@ -54,12 +69,14 @@
   transform: translateX(-50%);
   font-size: var(--small);
   color: var(--text-muted);
+  white-space: nowrap;
 }
+/* A long label begins or ends with the frame, 10 px beyond the bar. */
 .ramp li[data-edge='first'] {
-  transform: none;
+  transform: translateX(-10px);
 }
 .ramp li[data-edge='last'] {
-  transform: translateX(-100%);
+  transform: translateX(-100%) translateX(10px);
 }
 .entries li {
   display: flex;

@@ -230,6 +230,8 @@ test('sorts the list, chooses columns, and works with the keyboard', async ({ pa
   await viewer.tab('Flights');
   await page.getByRole('button', { name: 'Highest', exact: true }).click();
   const first = page.locator('[aria-rowindex="2"]');
+  await expect(first).toContainText('TST139');
+  await page.getByRole('button', { name: 'Highest', exact: true }).click();
   await expect(first).toContainText('LOW2');
   await page.getByRole('button', { name: 'Highest', exact: true }).click();
   await expect(first).toContainText('TST139');

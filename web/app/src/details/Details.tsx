@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FlightDetail, OpenDataset } from '@visualizair/sdk';
 import { columnLabel, count, feet, formatValue, LOW_FT, reasonSentence, type Value } from '../format';
-import { useSelect, useStateKey, useViewer } from '../hooks';
+import { useInset, useSelect, useStateKey, useViewer } from '../hooks';
 import { clock, dayName, duration, startOfDay } from '../time';
 import { IconButton } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -33,12 +33,7 @@ export function Details({ current, onNotice }: { current: OpenDataset; onNotice:
 
   const panel = useRef<HTMLElement>(null);
   // "Go to" should bring the flight beside this panel and not under it.
-  useEffect(() => {
-    viewer.insets = { top: 0, right: panel.current?.offsetWidth ?? 0, bottom: 0, left: 0 };
-    return () => {
-      viewer.insets = { top: 0, right: 0, bottom: 0, left: 0 };
-    };
-  }, [viewer]);
+  useInset('right', panel);
 
   if (id === undefined || index < 0) return null;
   const value = (column: string): Value => flights.value(column, index);

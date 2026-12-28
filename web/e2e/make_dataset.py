@@ -1,8 +1,9 @@
-"""Two small invented recordings for the end-to-end tests.
+"""Small invented recordings for the end-to-end tests.
 
     python make_dataset.py FOLDER
 
 ``day``: the flights that the tests look for (ACR1, LOW2, HOP3) and 40 more in the north. ``evening``: three flights.
+``landings``: nine flights between three airports. ``incoming`` is imported by the page itself.
 """
 
 import datetime as dt
@@ -109,8 +110,36 @@ def evening() -> list[dict]:
     return rows
 
 
+def landings() -> list[dict]:
+    """Between Frankfurt, Munich and Hamburg."""
+    eddf, eddm, eddh = (8.5706, 50.0333), (11.7861, 48.3538), (9.9882, 53.6304)
+    legs = [(eddf, eddm)] * 4 + [(eddm, eddf)] * 3 + [(eddf, eddh)] * 2
+    rows = []
+    for i, (start, end) in enumerate(legs, 1):
+        rows += flight(
+            200 + i, f"FRA{i}", "A320", "IFR", hour=6 + i, minutes=50, start=start, end=end, top_ft=33000
+        )
+    return rows
+
+
+def write_receiver(path: Path, altitude: str) -> None:
+    """A table to be imported by the page. Whether its altitude is in feet or in metres cannot be told from it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [f"ts,hex,callsign,lon,lat,{altitude}"]
+    for n in range(3):
+        for i in range(200):
+            time = int(DAY.timestamp()) + n * 3600 + i * 10
+            rows.append(
+                f"{time},3d{n:04x},IMP{n},{9 + i * 0.01:.4f},{50 + n / 2 + i * 0.002:.4f},{3000 + i % 50 * 20}"
+            )
+    path.write_text("\n".join(rows) + "\n")
+
+
 def main(folder: Path) -> None:
-    for name, rows in {"day": day(), "evening": evening()}.items():
+    write_receiver(folder / "incoming" / "receiver.csv", "alt")
+    # A name that nobody can guess.
+    write_receiver(folder / "incoming" / "odd.csv", "XH")
+    for name, rows in {"day": day(), "evening": evening(), "landings": landings()}.items():
         source = folder / "sources" / f"{name}.parquet"
         source.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(rows), source)

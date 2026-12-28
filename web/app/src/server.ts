@@ -4,10 +4,21 @@ import type { Services } from './services';
 /** The page as it is used: everything comes from the server that delivered it. */
 export async function serverServices(map: HTMLElement): Promise<Services> {
   const api = new Api();
-  const viewer = await createViewer(map, api);
+  const [viewer, { imports }] = await Promise.all([createViewer(map, api), api.config()]);
   return {
     viewer,
     datasets: () => api.datasets(),
+    imports: {
+      settings: imports,
+      files: (path) => api.files(path),
+      inspect: (request, signal) => api.inspectImport(request, signal),
+      start: (request) => api.startImport(request),
+      cancel: (job) => api.cancelJob(job),
+    },
+    downloads: {
+      table: (result, table, format) => api.tableAddress(result, table, format),
+      chart: (result, index) => api.chartAddress(result, index),
+    },
     views: {
       list: (dataset) => api.sessions(dataset),
       load: async (dataset, name) => readSession(await api.session(dataset, name)),

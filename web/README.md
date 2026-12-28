@@ -5,7 +5,7 @@ What `visualizair serve` shows in the browser, in three npm workspaces that buil
 | Folder                       | What it does                                                                             |
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
 | [`tracks`](tracks/README.md) | the deck.gl layer that draws millions of track points                                    |
-| `sdk`                        | loads data, keeps the state, applies the style, runs map and playback; no user interface |
+| `sdk`                        | loads data, keeps the state, runs map, playback, analyses and plugins; no user interface |
 | `app`                        | the user interface, in React                                                             |
 
 Whatever a panel changes goes through `viewer.store`, and the map follows. So the state is always complete, and a saved
@@ -26,7 +26,7 @@ Everything that needs data also needs the [server](../packages/visualizair-serve
 ## Work on the page
 
 ```sh
-export VISUALIZAIR_TOKEN=development
+export VISUALIZAIR_TOKEN=development-token
 packages/visualizair-server/.venv/bin/visualizair serve my-datasets --no-open --port 8765 &
 npm run dev
 ```
@@ -35,6 +35,21 @@ The address that Vite prints shows the data of that server. Changes appear at on
 
 `npm run build` puts the finished page into the server package, where `visualizair serve` finds it. It also collects
 the licences of everything in the page ([`app/notices.ts`](app/notices.ts)).
+
+## Plugins in the page
+
+The Python side of a plugin decides what an analysis returns; the page shows it: a form made from the JSON schema of the
+parameters (`app/src/analyses/schema.ts`), then facts, charts, tables and layers. [`docs/plugins.md`](../docs/plugins.md)
+is for authors of plugins.
+
+A plugin can also bring `web/index.js` with layers and panels. It imports `@visualizair/sdk`, `@deck.gl/core`,
+`@deck.gl/layers`, `@luma.gl/core`, `@luma.gl/engine` and `apache-arrow` by name, and has to get the same copies as the page,
+otherwise deck.gl refuses its layers. So [`app/shared.ts`](app/shared.ts) builds each of them as a file with a fixed name,
+`/shared/deck-core.js` and so on, and writes an import map into `index.html`. `npm run dev` does the same with the
+sources. The build copies the types of the plugin interface to `types/`.
+
+Charts are Vega-Lite. Its library is larger than the rest of the page and is only loaded with the first chart. It runs
+without `eval`, and what a chart wants to load from an address is refused.
 
 ## Test
 
@@ -48,15 +63,17 @@ the licences of everything in the page ([`app/notices.ts`](app/notices.ts)).
 The types of the server's answers are generated: after a change there, run
 `packages/visualizair-server/.venv/bin/python packages/visualizair-server/scripts/api_types.py`.
 
-`sdk/dev/check.mjs` checks what these tests do not: graphics memory, loading order and pictures with real, large
-recordings. Its first lines say how to start it.
+Two programs check what these tests do not, with real, large recordings: `sdk/dev/check.mjs` graphics memory, loading order
+and pictures, `sdk/dev/plugins.mjs` results, layers, the pointer and broken plugins. Their first lines say how to start
+them.
 
 ## Measure
 
 ```sh
-node web/bench/page.mjs 'http://127.0.0.1:8765/?token=development' my-day
+node web/bench/page.mjs 'http://127.0.0.1:8765/?token=development-token' my-day
 ```
 
 This measures the finished page, with all panels open: standing still, panning, playback, filter and 3D, and how long
-loading takes. The goal is 40 frames per second for a full day over Germany on the graphics chip of a laptop. Close other
-programs first, and compare only results of the same computer. `tracks/bench/run.mjs` measures the layer alone.
+loading takes. `--density 5` does the same with a density map of about 5 km. The goal is 40 frames per second for a
+full day over Germany on the graphics chip of a laptop. Close other programs first, and compare only results of the
+same computer. `tracks/bench/run.mjs` measures the layer alone.

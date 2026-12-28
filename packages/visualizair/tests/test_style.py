@@ -208,6 +208,14 @@ scale = "duration"
     assert scale["missing"] == look.dark["palette"]["grey"]
 
 
+def test_the_well_known_colour_maps_are_scales_too(load):
+    look = load('[tracks.color]\nby = "duration_s"\nscale = "viridis"\n[scales.magma]\ntype = "log"\n')
+    assert look.problems == ()
+    assert look.dark["tracks"]["color"] == {"by": "duration_s", "scale": "viridis"}
+    assert look.light["scales"]["viridis"]["colors"][-1] == "#fde725"
+    assert look.dark["scales"]["magma"]["type"] == "log"
+
+
 def test_new_colours_drop_the_trim_of_the_old_ones(load):
     text = """
 [scales.speed]
@@ -235,7 +243,7 @@ MISTAKES = {
         'did you mean "casing_width"',
     ),
     '[airspaces]\nline = "red"\n': (1, "airspaces", "not available yet"),
-    "[light.plugins.x]\na = 1\n": (1, "light.plugins", "not available yet"),
+    "[light.airports]\na = 1\n": (1, "light.airports", "not available yet"),
     "[dark.dark]\n": (1, "dark.dark", "unknown name"),
     "version = 2\n": (1, "version", "version 1"),
     "tracks = 5\n": (1, "tracks", "expected a section"),
@@ -415,6 +423,101 @@ def test_a_column_that_only_some_datasets_have_is_a_note(load):
     assert 'did you mean "callsign"' in look.problems[0].message
     assert look.dark["tracks"]["color"]["by"] == "classification"  # the file is used
     assert look.answer()["problems"][0]["column"] == "callsing"
+
+
+# ---------------------------------------------------------------- settings of plugins
+
+PLUGINS = {"slow-traffic": {"bubble": "orange", "label": "minutes", "size": 6, "animate": True}, "plain": {}}
+
+
+def test_settings_of_plugins_have_their_defaults(load, built_in, tmp_path):
+    assert built_in.dark["plugins"] == {}
+    for look in (style.load(tmp_path / "none.toml", plugins=PLUGINS), load("", plugins=PLUGINS)):
+        for mode in (look.dark, look.light):
+            settings = {"bubble": mode["palette"]["orange"], "label": "minutes", "size": 6, "animate": True}
+            assert mode["plugins"] == {"slow-traffic": settings, "plain": {}}
+
+
+def test_the_file_changes_settings_of_plugins(load):
+    look = load(
+        """
+[palette]
+orange = "#111111"
+[dark.palette]
+mine = "#222222"
+[plugins.slow-traffic]
+size = 8.5
+label = "red"           # stays a text, because the default is one
+[dark.plugins.slow-traffic]
+bubble = "mine"
+animate = false
+""",
+        plugins=PLUGINS,
+    )
+    assert look.problems == ()
+    dark, light = (mode["plugins"]["slow-traffic"] for mode in (look.dark, look.light))
+    assert dark == {"bubble": "#222222", "label": "red", "size": 8.5, "animate": False}
+    assert light == {"bubble": "#111111", "label": "red", "size": 8.5, "animate": True}
+    assert look.answer()["dark"]["plugins"]["slow-traffic"] == dark
+
+
+@pytest.mark.parametrize(
+    ("setting", "message"),
+    [
+        ('bubbel = "red"', 'unknown name "bubbel", did you mean "bubble"?'),
+        ('bubble = "blu"', 'did you mean "blue"'),
+        ("bubble = 5", "expected a colour in quotes"),
+        ('bubble = "mine"', "[dark.palette] only"),
+        ('size = "6"', 'expected a number (found "6")'),
+        ("size = true", "expected a number (found true)"),
+        ("size = nan", "expected a text in quotes, a number, true or false"),
+        ("size = [6]", "expected a text in quotes, a number, true or false"),
+        ("animate = 1", "expected true or false (found 1)"),
+        ("label = 5", "expected a text in quotes (found 5)"),
+        ("label = 2026-01-01", "a date is not possible here"),
+    ],
+)
+def test_mistakes_in_settings_of_plugins(load, setting, message):
+    look = load(f'[dark.palette]\nmine = "red"\n[plugins.slow-traffic]\n{setting}\n', plugins=PLUGINS)
+    (problem,) = look.problems
+    name = setting.split()[0]
+    assert (problem.line, problem.path) == (4, f"plugins.slow-traffic.{name}")
+    assert message in problem.message and problem.severity == "error"
+    assert look.dark["plugins"]["slow-traffic"]["size"] == 6
+
+
+def test_a_plugin_that_is_not_there_is_a_note(load):
+    text = "[tracks]\nwidth = 3\n[plugins.slow-trafic]\nsize = 3\n[plugins.other]\nx = 1\n[plugins.plain]\ny = 1\n"
+    look = load(text, plugins=PLUGINS)
+    assert [(problem.line, problem.severity) for problem in look.problems] == [
+        (3, "note"),
+        (5, "note"),
+        (8, "error"),
+    ]
+    assert 'did you mean "slow-traffic"' in look.problems[0].message
+    look = load(text.replace("y = 1", ""), plugins=PLUGINS)
+    assert look.dark["tracks"]["width"] == 3
+    assert load(text).problems == ()  # who does not know the plugins cannot judge
+
+
+def test_a_mistake_keeps_the_last_settings_that_still_fit_the_plugin(load):
+    assert load('[plugins.slow-traffic]\nsize = 9\nbubble = "red"\n', plugins=PLUGINS).problems == ()
+    newer = {"slow-traffic": {"bubble": "blue", "size": "large"}}
+    look = load("[plugins.slow-traffic]\nsize = 9\n", plugins=newer)
+    assert len(look.problems) == 1
+    assert look.dark["plugins"] == {"slow-traffic": {"bubble": "#ff0000", "size": "large"}}
+
+
+def test_what_a_plugin_declares(tmp_path):
+    file = tmp_path / "style.toml"
+    file.write_text('bubble = "orange"\nsize = 6\nlist = [1]\n"a b" = 1\n[section]\nx = 1\n')
+    values, problems = style.plugin_defaults(file)
+    assert values == {"bubble": "orange", "size": 6}
+    assert [(problem.line, problem.path) for problem in problems] == [(3, "list"), (4, "a b"), (5, "section")]
+    file.write_text("size = \n")
+    assert style.plugin_defaults(file)[0] == {}
+    assert style.plugin_defaults(file)[1][0].line == 1
+    assert "cannot read" in style.plugin_defaults(tmp_path / "none.toml")[1][0].message
 
 
 # ---------------------------------------------------------------- files that cannot be read

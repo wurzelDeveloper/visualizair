@@ -90,9 +90,37 @@ scale = "duration"
 - `missing` is the colour for points or flights without a value. An empty text counts as none.
 - `trim = [0.2, 1.0]` uses a part of the colours, `reverse = true` turns them round, `type = "log"` suits numbers that
   range from 1 to 10,000.
-- Named scales are `viridis`, `magma`, `inferno` and `plasma`. Part of them is hard to see on the map; `trim` helps.
+- Named colours are `viridis`, `magma`, `inferno` and `plasma`. Part of them is hard to see on the map; `trim` helps. Each is
+  also a scale of that name, so `scale = "viridis"` works without a section of its own.
+- `[scales.density]` colours the counts and densities in the results of analyses. It is a log scale, because a few places have
+  most of the traffic. An analysis can ask for another scale or type.
 - Units are `m`, `ft`, `km`, `NM`; `m/s`, `kt`, `km/h`, `ft/min`; `s`, `min`, `h`. A scale without a unit takes numbers as
   they are. For columns that a source added, a unit means that the column is in metres, metres per second or seconds.
+
+## Settings of plugins
+
+A plugin can have settings, with defaults in a `style.toml` in its own folder. That file is a plain list without sections. The
+type of a default says what is possible: a text, a number, `true` or `false`, or a colour if the default is one.
+
+```toml
+bubble  = "orange"
+size    = 6
+animate = true
+```
+
+In your own file you change them in the section with the id of the plugin. Colours can be names of your palette, and can differ
+between dark and light mode like everything else:
+
+```toml
+[plugins.slow-traffic]
+size = 9
+
+[light.plugins.slow-traffic]
+bubble = "#c2410c"
+```
+
+An unknown setting or a wrong type is a mistake like any other. A section for a plugin that is not there is only a note, so the
+same file can be used on several computers.
 
 ## Opacity
 
@@ -113,7 +141,7 @@ opacity = 0.15                  # the same for any number of flights, for exampl
 
 ## Which value wins
 
-First the plain values, each replacing the one before: built-in, your file, the controls of the page. Then the rules, from top to
+First the plain values, each replacing the one before: built-in or default of a plugin, your file, the controls of the page. Then the rules, from top to
 bottom: the last one that names a property wins. So a control in the page never removes your rules, and
 `show = false` always hides.
 

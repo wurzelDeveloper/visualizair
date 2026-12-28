@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 import traceback
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
@@ -16,15 +18,21 @@ from .library import Library
 #: from the system, this also works in folders shared with a container and for files that do not exist yet.
 STYLE_INTERVAL = 0.5
 DATASET_INTERVAL = 2.0
+PLUGIN_INTERVAL = 1.0
+#: A page that has not taken so many messages gets no more. It asks for everything when it connects again.
+MAX_WAITING = 1000
 
 
 class Events:
+    """The open pages. Each has its own list of messages, so a page that does not take them holds up no other."""
+
     def __init__(self) -> None:
-        self._open: set[WebSocket] = set()
+        self._open: dict[WebSocket, asyncio.Queue[dict[str, Any]]] = {}
 
     async def listen(self, socket: WebSocket) -> None:
         await socket.accept()
-        self._open.add(socket)
+        self._open[socket] = waiting = asyncio.Queue(MAX_WAITING)
+        sending = asyncio.create_task(_pass_on(waiting, socket))
         try:
             while True:
                 await socket.receive()  # nothing is expected, but this is how the end is noticed
@@ -33,17 +41,31 @@ class Events:
         except WebSocketDisconnect:
             pass
         finally:
-            self._open.discard(socket)
+            self._open.pop(socket, None)
+            sending.cancel()
 
-    async def send(self, type: str) -> None:
-        for socket in list(self._open):
+    def send(self, message: dict[str, Any]) -> None:
+        for socket, waiting in list(self._open.items()):
             try:
-                await asyncio.wait_for(socket.send_json({"type": type}), 5)
-            except (TimeoutError, RuntimeError, WebSocketDisconnect):
-                self._open.discard(socket)
+                waiting.put_nowait(message)
+            except (
+                asyncio.QueueFull
+            ):  # asleep, for example in a background tab; it asks again when it wakes up
+                del self._open[socket]
 
 
-async def watch(events: Events, library: Library, style_file: Callable[[], Path]) -> None:
+async def _pass_on(waiting: asyncio.Queue[dict[str, Any]], socket: WebSocket) -> None:
+    with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # it has just gone
+        while True:
+            await socket.send_json(await waiting.get())
+
+
+async def watch(
+    events: Events,
+    library: Library,
+    style_file: Callable[[], Path],
+    look_at_plugins: Callable[[], Awaitable[None]],
+) -> None:
     """Runs until it is cancelled."""
     style = _state(style_file())
     problems = library.problems
@@ -53,7 +75,7 @@ async def watch(events: Events, library: Library, style_file: Callable[[], Path]
         now = await asyncio.to_thread(lambda: _state(style_file()))
         if now != style:
             style = now
-            await events.send("style")
+            events.send({"type": "style"})
 
     async def look_at_datasets() -> None:
         nonlocal problems
@@ -63,11 +85,12 @@ async def watch(events: Events, library: Library, style_file: Callable[[], Path]
                 print(f"Note: {problem}", file=sys.stderr, flush=True)
         problems = library.problems
         if changed:
-            await events.send("datasets")
+            events.send({"type": "datasets"})
 
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(_repeat(STYLE_INTERVAL, look_at_style))
         tasks.create_task(_repeat(DATASET_INTERVAL, look_at_datasets))
+        tasks.create_task(_repeat(PLUGIN_INTERVAL, look_at_plugins))
 
 
 async def _repeat(interval: float, look: Callable[[], Awaitable[None]]) -> None:

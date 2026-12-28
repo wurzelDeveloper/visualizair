@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { thirdPartyNotices } from './notices.ts';
+import { entryName, importMap, pluginTypes, sharedEntries } from './shared.ts';
 
 const server = '../../packages/visualizair-server/src/visualizair_server/';
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -22,6 +23,11 @@ export default defineConfig({
   root: folder('.'),
   plugins: [
     react(),
+    importMap(),
+    pluginTypes({
+      'types.ts': '../sdk/src/types.ts',
+      'plugin/types.ts': '../sdk/src/plugin/types.ts',
+    }),
     thirdPartyNotices([
       { title: 'Background map and its font', file: folder(`${server}basemap/LICENCES.md`) },
       { title: 'Noto Sans', file: folder(`${server}basemap/glyphs/OFL.txt`) },
@@ -39,5 +45,11 @@ export default defineConfig({
     // The security rules of the server allow files, not data in addresses.
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 3000,
+    rolldownOptions: {
+      input: { index: folder('./index.html'), ...sharedEntries },
+      // Whatever a plugin imports from a shared module has to be there under its own name.
+      preserveEntrySignatures: 'strict',
+      output: { entryFileNames: entryName },
+    },
   },
 });

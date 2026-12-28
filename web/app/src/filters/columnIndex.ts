@@ -19,12 +19,16 @@ export function columnIndex(flights: FlightTable, column: string): ColumnIndex |
 
 function build(flights: FlightTable, column: string): ColumnIndex | null {
   const data = flights.column(column);
-  if (!data) return null;
+  return data && indexOf(flights.length, (i) => data[i] ?? null);
+}
+
+/** The index of a column of any table. */
+export function indexOf(length: number, read: (row: number) => Value): ColumnIndex {
   const codeOf = new Map<Value, number>();
   const values: Value[] = [];
-  const codes = new Int32Array(flights.length);
-  for (let i = 0; i < codes.length; i++) {
-    let value = data[i] ?? null;
+  const codes = new Int32Array(length);
+  for (let i = 0; i < length; i++) {
+    let value = read(i);
     if (value !== value || value === '') value = null; // NaN stands for "missing" in number columns
     let code = codeOf.get(value);
     if (code === undefined) {

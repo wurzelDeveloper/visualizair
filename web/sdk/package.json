@@ -6,11 +6,15 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./plugin": "./src/plugin/entry.ts"
   },
   "dependencies": {
     "@deck.gl/core": "10.0.0",
+    "@deck.gl/layers": "10.0.0",
     "@deck.gl/maplibre": "10.0.0",
+    "@luma.gl/core": "10.0.7",
+    "@luma.gl/engine": "10.0.7",
     "@visualizair/tracks": "0.1.0-dev.0",
     "apache-arrow": "21.2.0",
     "maplibre-gl": "6.23.1"

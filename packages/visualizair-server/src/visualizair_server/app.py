@@ -21,11 +21,15 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 from visualizair import render, style
+from visualizair.sources.base import ReaderError
 
 from . import __version__
 from .basemap import Basemap
+from .catalog import Catalog
 from .events import Events, watch
 from .guard import Guard
+from .imports import Imports, Refused
+from .jobs import Jobs
 from .library import Entry, Library
 from .models import (
     AreaSearch,
@@ -33,6 +37,7 @@ from .models import (
     DatasetDetail,
     DatasetSummary,
     FoundFlights,
+    ImportSettings,
     Level,
     Problem,
     SavedView,
@@ -40,13 +45,15 @@ from .models import (
     StyleAnswer,
 )
 from .pages import Page
+from .plugin_api import ARROW, plugin_routes
+from .results import Results
 from .sessions import BadName, Sessions
+from .workers import Workers
 
 #: Queries at the same time. The others wait; each of them uses several threads already.
 PARALLEL_QUERIES = 4
 MAX_BODY = 1024 * 1024
 T = TypeVar("T")
-ARROW = "application/vnd.apache.arrow.stream"
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,10 @@ class Settings:
     #: Hosts from which the page may load map data.
     hosts: tuple[str, ...] = ()
     sessions: Sessions = field(default_factory=Sessions)
+    #: Folders with plugins, besides those that are always looked at.
+    plugins: tuple[Path, ...] = ()
+    imports: Imports = Imports(None, (), "Importing is not set up.")
+    results: Results = field(default_factory=Results)
 
 
 class ArrowResponse(Response):
@@ -70,12 +81,15 @@ class ArrowResponse(Response):
 
 def create_app(settings: Settings) -> ASGIApp:
     """The complete server, with all checks around it."""
-    app = GzipText(create_api(settings))
-    return Guard(app, settings.token, settings.host, settings.port, settings.hosts)
+    page = Page()
+    app = GzipText(create_api(settings, page))
+    return Guard(app, settings.token, settings.host, settings.port, settings.hosts, page.inline_scripts)
 
 
 class GzipText:
     """Compresses JSON and the page. Tracks stay as they are: on one computer, packing takes longer than sending."""
+
+    PLAIN = (".arrow", ".csv", ".parquet", ".png")
 
     def __init__(self, app: ASGIApp):
         self._plain = app
@@ -83,19 +97,30 @@ class GzipText:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
-        app = self._plain if path.endswith(".arrow") or path.startswith("/basemap/") else self._compressed
+        app = self._plain if path.endswith(self.PLAIN) or path.startswith("/basemap/") else self._compressed
         await app(scope, receive, send)
 
 
-def create_api(settings: Settings) -> FastAPI:
-    library, sessions = settings.library, settings.sessions
+def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
+    library, sessions, imports, results = (
+        *(settings.library, settings.sessions),
+        *(settings.imports, settings.results),
+    )
     events = Events()
+    folders = [str(folder) for folder in settings.plugins]
+    workers = Workers(folders)
+    catalog = Catalog(folders, workers, events.send)
+    jobs = Jobs(library, workers, catalog, results, imports, settings.style, events.send)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        task = asyncio.create_task(watch(events, library, lambda: settings.style or style.default_path()))
+        style_file = lambda: settings.style or style.default_path()  # noqa: E731
+        task = asyncio.create_task(watch(events, library, style_file, catalog.watch))
+        cleaning = asyncio.create_task(asyncio.to_thread(jobs.clean))
         yield
-        task.cancel()
+        for work in (task, cleaning):
+            work.cancel()
+        await jobs.close()
 
     api = FastAPI(
         title="visualizAIR",
@@ -216,7 +241,7 @@ def create_api(settings: Settings) -> FastAPI:
     async def current_style() -> Response:
         # Not one of the queries: a file with thousands of mistakes must not keep the tracks waiting.
         answer = await anyio.to_thread.run_sync(
-            lambda: style.load(settings.style).answer(), limiter=style_limiter
+            lambda: style.load(settings.style, plugins=catalog.settings).answer(), limiter=style_limiter
         )
         return JSONResponse(answer, headers={"cache-control": "no-cache"})
 
@@ -245,7 +270,15 @@ def create_api(settings: Settings) -> FastAPI:
     @api.get("/api/config")
     async def config() -> ServerConfig:
         address = "/api/basemap.json" if isinstance(settings.basemap, Path) else settings.basemap
-        return ServerConfig(version=__version__, basemap=BasemapConfig(style=address))
+        return ServerConfig(
+            version=__version__,
+            basemap=BasemapConfig(style=address),
+            imports=ImportSettings(
+                enabled=imports.reason is None,
+                reason=imports.reason,
+                folders=[str(folder) for folder in imports.folders],
+            ),
+        )
 
     @api.get("/api/basemap.json", include_in_schema=False)
     async def own_basemap() -> Response:
@@ -254,9 +287,10 @@ def create_api(settings: Settings) -> FastAPI:
         content = await anyio.to_thread.run_sync(settings.basemap.read_bytes)
         return Response(content, media_type="application/json", headers={"cache-control": "no-cache"})
 
+    api.include_router(plugin_routes(library, catalog, jobs, results, imports, events.send))
     api.add_api_websocket_route("/api/events", events.listen)
     api.add_route("/basemap/{path:path}", Basemap().answer, include_in_schema=False)
-    api.mount("/", Page())
+    api.mount("/", page or Page())
     return api
 
 
@@ -276,6 +310,14 @@ def _explain_errors(api: FastAPI) -> None:
     @api.exception_handler(BadName)
     async def bad_name(_: Request, error: BadName) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, 422)
+
+    @api.exception_handler(ReaderError)
+    async def bad_input(_: Request, error: ReaderError) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, 422)
+
+    @api.exception_handler(Refused)
+    async def refused(_: Request, error: Refused) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, error.status)
 
     @api.exception_handler(duckdb.IOException)
     async def unreadable(_: Request, error: duckdb.IOException) -> JSONResponse:

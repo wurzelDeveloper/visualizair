@@ -7,9 +7,19 @@ import type {
   Range,
   ViewerApi,
 } from '@visualizair/sdk';
-import { categoryLabel, columnLabel, columnUnit, count, feet, type Kind, moment, number } from '../format';
+import {
+  categoryLabel,
+  columnLabel,
+  columnUnit,
+  count,
+  feet,
+  type Kind,
+  moment,
+  number,
+  plural,
+} from '../format';
 
-export const NO_FILTER: FlightFilter = { text: '', columns: {}, area: null };
+export const NO_FILTER: FlightFilter = { text: '', columns: {}, area: null, flights: null };
 const NO_LIMITS: Range = [null, null];
 
 export function setFilter(viewer: ViewerApi, patch: Partial<FlightFilter>): void {
@@ -79,6 +89,12 @@ export function chips(filter: FlightFilter, altitude: Range, flights: FlightTabl
       key: 'area',
       text: `Area with ${count(filter.area.polygon.length)} corners`,
       remove: (viewer) => setFilter(viewer, { area: null }),
+    });
+  if (filter.flights)
+    list.push({
+      key: 'flights',
+      text: `${filter.flights.label} · ${plural(filter.flights.ids.length, 'flight')}`,
+      remove: (viewer) => setFilter(viewer, { flights: null }),
     });
   return list;
 }

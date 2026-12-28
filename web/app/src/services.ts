@@ -1,10 +1,38 @@
-import type { DatasetSummary, SavedView, ViewerApi, ViewerState } from '@visualizair/sdk';
+import type {
+  DatasetSummary,
+  FolderAnswer,
+  ImportRequest,
+  ImportSettings,
+  InspectionAnswer,
+  Job,
+  SavedView,
+  ViewerApi,
+  ViewerState,
+} from '@visualizair/sdk';
 
 /** What the page needs from outside. The real one talks to the server; tests bring their own. */
 export interface Services {
   viewer: ViewerApi;
   datasets(): Promise<DatasetSummary[]>;
   views: SavedViews;
+  imports: Imports;
+  downloads: Downloads;
+}
+
+/** Files on the computer of the server, and what becomes of them. */
+export interface Imports {
+  settings: ImportSettings;
+  /** Without a path: where choosing files starts. */
+  files(path?: string): Promise<FolderAnswer>;
+  inspect(request: ImportRequest, signal: AbortSignal): Promise<InspectionAnswer>;
+  start(request: ImportRequest): Promise<Job>;
+  cancel(job: string): Promise<void>;
+}
+
+/** Addresses of what belongs to a result. */
+export interface Downloads {
+  table(result: string, table: string, format: 'csv' | 'parquet'): string;
+  chart(result: string, index: number): string;
 }
 
 export interface SavedViews {

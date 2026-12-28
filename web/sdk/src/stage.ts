@@ -1,4 +1,4 @@
-import type { DeckProps, LayersList } from '@deck.gl/core';
+import type { DeckProps, Layer, LayersList, PickingInfo } from '@deck.gl/core';
 import { MapLibreOverlay } from '@deck.gl/maplibre';
 import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -32,6 +32,8 @@ export interface StageOptions {
   onContextLost(): void;
   /** `detail` is for those who look for the cause. */
   onError(message: string, detail: string): void;
+  /** Error of one layer. True if somebody has dealt with it. */
+  onLayerError(error: Error, layer: Layer): boolean;
 }
 
 /** Pixels at the edges of the map that something covers. */
@@ -44,6 +46,8 @@ export interface Insets {
 
 const MAX_PITCH = 75;
 const CAMERA_MS = 700;
+/** A box with less pixels than this cannot be seen as one. */
+const SMALLEST_BOX = 10;
 /** A background map that has not even answered after this time does not come any more. */
 const MAP_TIMEOUT_MS = 15_000;
 /** Pixels of the picture per pixel of the screen, and the longest side that graphics cards are sure to manage. */
@@ -110,11 +114,15 @@ export class Stage {
       _pickable: false,
       getCursor: () => this.cursor,
       // The graphics context belongs to the map. With this said, `destroy` below may end the device.
-      deviceProps: { ownsHandle: false },
+      // A shader of a plugin that does not compile is one of its problems; luma.gl would cover the page with a report.
+      deviceProps: { ownsHandle: false, debugShaders: 'never' },
       onDeviceInitialized: (device) => {
         this.device = device;
       },
-      onError: (error) => options.onError('The tracks could not be drawn', error.message),
+      onError: (error, layer) => {
+        if (layer && options.onLayerError(error, layer)) return;
+        options.onError('The tracks could not be drawn', error.message);
+      },
     });
     this.pixelRatio = new PixelRatio(map);
 
@@ -224,6 +232,32 @@ export class Stage {
     this.map.flyTo({ center: [longitude, latitude], zoom, pitch, bearing, offset, maxDuration: 2000 });
   }
 
+  /** Moves the map only if the middle of the box cannot be seen, or if the box is too small or too large for the picture. */
+  reveal(box: Box, insets: Insets): void {
+    const [west, south, east, north] = box;
+    const [width, height] = this.size;
+    const { top, right, bottom, left } = insets;
+    const { longitude, latitude, zoom: whole } = cameraFor(box, width - left - right, height - top - bottom);
+    // The nearest copy of the world.
+    const turns = Math.round((this.map.getCenter().lng - longitude) / 360);
+    const { x, y } = this.map.project([longitude + 360 * turns, latitude]);
+    const [from, to] = [this.map.project([west, south]), this.map.project([east, north])];
+    const extent = Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y));
+    // A place without an extent has the same size on the screen at each zoom.
+    const isTiny = extent > 0 && extent < SMALLEST_BOX;
+    const isLarge = extent > Math.max(width, height);
+    const isSeen = x > left && x < width - right && y > top && y < height - bottom;
+    if (isSeen && !isTiny && !isLarge) return;
+    this.map.easeTo({
+      center: [longitude, latitude],
+      // A small box with its surroundings, so that one still knows where it is.
+      ...(isTiny && { zoom: Math.max(this.camera.zoom, whole - 3) }),
+      ...(isLarge && { zoom: whole }),
+      offset: [(left - right) / 2, (top - bottom) / 2],
+      duration: CAMERA_MS,
+    });
+  }
+
   /** In 2D the mouse cannot tilt or turn the map. */
   allowTilt(allowed: boolean): void {
     const { dragRotate, touchPitch, touchZoomRotate, keyboard } = this.map;
@@ -244,13 +278,23 @@ export class Stage {
     this.cursor = cursor;
   }
 
-  /** The flight index at a point of the map, or null. Draws the tracks once more, so it takes about one frame. */
-  pick(x: number, y: number): number | null {
+  /** What the layers have at a point of the map, or null. Draws them once more, so it takes about one frame. */
+  pick(x: number, y: number): PickingInfo | null {
     if (!this.ready || this.area.isDrawing) return null;
     this.overlay.setProps({ _pickable: true });
-    const found = this.overlay.pickObject({ x, y, radius: 5 });
-    this.overlay.setProps({ _pickable: false });
-    return found && found.index >= 0 ? found.index : null;
+    try {
+      const found = this.overlay.pickObject({ x, y, radius: 5 });
+      return found && found.index >= 0 ? found : null;
+    } finally {
+      this.overlay.setProps({ _pickable: false });
+    }
+  }
+
+  /** The place on the ground at a point of the map; null while the user draws an area. */
+  placeAt(x: number, y: number): [longitude: number, latitude: number] | null {
+    if (this.area.isDrawing) return null;
+    const { lng, lat } = this.map.unproject([x, y]).wrap();
+    return [lng, lat];
   }
 
   showArea(polygon: [number, number][] | null): void {

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import re
 from pathlib import Path
 
 from starlette.exceptions import HTTPException
@@ -34,10 +37,27 @@ MISSING_PAGE = _page(
 )
 
 
+#: The only script inside the page: where the shared modules are that the page and all plugins use.
+_IMPORT_MAP = re.compile(rb"""<script[^>]*\btype=["']?importmap["']?[^>]*>(.*?)</script>""", re.DOTALL)
+
+
 class Page(StaticFiles):
     def __init__(self, folder: Path = STATIC):
         super().__init__(directory=folder, html=True, check_dir=False)
         self._index = folder / "index.html"
+        self._hashes: tuple[object, tuple[str, ...]] = (None, ())
+
+    def inline_scripts(self) -> tuple[str, ...]:
+        """The hash of the import map as the security rules of a page name it; empty if there is none."""
+        try:
+            info = self._index.stat()
+            state = (info.st_mtime_ns, info.st_size, info.st_ino)
+            if self._hashes[0] != state:  # the page may be built again while the server runs
+                texts = _IMPORT_MAP.findall(self._index.read_bytes())
+                self._hashes = state, tuple(_hash(text) for text in texts)
+        except OSError:
+            return ()
+        return self._hashes[1]
 
     async def check_config(self) -> None:
         """Nothing: the page may be built while the server runs."""
@@ -52,3 +72,8 @@ class Page(StaticFiles):
         fixed = path.startswith("assets/")
         response.headers["cache-control"] = "public, max-age=31536000, immutable" if fixed else "no-cache"
         return response
+
+
+def _hash(script: bytes) -> str:
+    text = script.replace(b"\r\n", b"\n")  # as the browser reads it
+    return f"sha256-{base64.b64encode(hashlib.sha256(text).digest()).decode()}"

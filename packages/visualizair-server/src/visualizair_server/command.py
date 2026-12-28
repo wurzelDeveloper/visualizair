@@ -16,8 +16,10 @@ from pathlib import Path
 import uvicorn
 from visualizair.sources.base import ReaderError
 
+from .announce import announced
 from .app import Settings, create_app
 from .basemap import hosts_in
+from .imports import Imports
 from .library import Library
 
 PORT = 8765
@@ -59,6 +61,21 @@ def serve(parser: argparse.ArgumentParser) -> None:
         metavar="HOST",
         help="another host from which --basemap may load tiles and fonts, such as '*.example.org'",
     )
+    parser.add_argument(
+        "--plugins",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="a plugin, or a folder of plugins, besides those in your configuration folder; can be repeated",
+    )
+    parser.add_argument(
+        "--import-from",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="folder from which the page may import files; can be repeated [your home folder and PATH, if only this "
+        "computer can reach the server]",
+    )
     parser.set_defaults(run=run)
 
 
@@ -84,6 +101,9 @@ def run(args: argparse.Namespace) -> int:
         )
     basemap, hosts = _basemap(args.basemap, args.allow_host)
     library = Library(args.paths)
+    plugins = tuple(_folder("--plugins", folder) for folder in args.plugins)
+    only_here = args.host in ("127.0.0.1", "localhost", "::1")
+    imports = Imports.allowed(library.folder_for_new(), library.folders, only_here, args.import_from)
     listener = _listen(args.host, args.port)
     port = listener.getsockname()[1]
     settings = Settings(
@@ -94,18 +114,29 @@ def run(args: argparse.Namespace) -> int:
         style=Path(args.style).expanduser().absolute() if args.style else None,
         basemap=basemap,
         hosts=hosts,
+        plugins=plugins,
+        imports=imports,
     )
-    address = f"http://{_shown_host(args.host)}:{port}/?token={token}"
+    origin = f"http://{_shown_host(args.host)}:{port}"
+    address = f"{origin}/?token={token}"
     try:
         _print_start(library, address, args.host)
         if not args.no_open:
             # Some browsers block until their window is closed. The port is open already, so an early request waits.
             threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
-        _run_server(settings, listener)
+        with announced(origin, token, port):
+            _run_server(settings, listener)
     except KeyboardInterrupt:  # the usual end, possible as soon as the address is printed
         pass
     print("\nStopped.", file=sys.stderr)
     return 0
+
+
+def _folder(option: str, given: str) -> Path:
+    folder = Path(given).expanduser().absolute()
+    if not folder.is_dir():
+        raise ReaderError(f"{option}: {folder} is not a folder")
+    return folder
 
 
 def _run_server(settings: Settings, listener: socket.socket) -> None:

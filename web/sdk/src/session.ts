@@ -1,3 +1,4 @@
+import type { ShownAnalysis } from './plugin/types.ts';
 import type {
   Camera,
   ColumnCondition,
@@ -15,6 +16,12 @@ const MAX_SELECTED = 1000;
 const MAX_TEXT = 300;
 const MAX_COLUMNS = 50;
 const MAX_VALUES = 1000;
+/** All flights of a large airport in a year. */
+const MAX_FLIGHTS = 1_000_000;
+const MAX_ANALYSES = 20;
+/** Of the parameters of an analysis as JSON. */
+const MAX_PARAMETERS = 20_000;
+const MAX_LAYERS = 100;
 
 /** The state as a saved view. */
 export function sessionOf(state: ViewerState): object {
@@ -42,6 +49,8 @@ export function readSession(value: unknown): Partial<ViewerState> {
     view: view(value.view),
     theme: oneOf(value.theme, ['auto', 'dark', 'light']),
     style: style(value.style),
+    analyses: analyses(value.analyses),
+    showTracks: typeof value.showTracks === 'boolean' ? value.showTracks : undefined,
   };
   const known = Object.entries(parts).filter(([, part]) => part !== undefined);
   if (known.length === 0) throw new Error('This is not a saved view');
@@ -118,6 +127,7 @@ function filter(value: unknown): FlightFilter | undefined {
       }),
     ),
     area: area(value.area),
+    flights: flights(value.flights),
   };
 }
 
@@ -136,6 +146,51 @@ function area(value: unknown): FlightFilter['area'] {
   const corners = polygon.map((corner) => numbers(corner, 2)).filter((corner) => corner?.length === 2);
   if (corners.length !== polygon.length || corners.length < 3 || corners.length > MAX_CORNERS) return null;
   return { polygon: corners as [number, number][] };
+}
+
+function flights(value: unknown): FlightFilter['flights'] {
+  if (!isObject(value) || typeof value.version !== 'string') return null;
+  const ids = numbers(value.ids, MAX_FLIGHTS);
+  if (!ids) return null;
+  return {
+    ids,
+    label: typeof value.label === 'string' ? value.label.slice(0, MAX_TEXT) : '',
+    version: value.version,
+    ...(isAnalysisName(value.from) && { from: value.from }),
+  };
+}
+
+/** "density.map" */
+const isAnalysisName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= MAX_TEXT && /^[\w-]+\.[\w-]+$/.test(value);
+
+function analyses(value: unknown): ShownAnalysis[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const known = value.slice(0, MAX_ANALYSES).flatMap((entry): ShownAnalysis[] => {
+    if (!isObject(entry) || !isAnalysisName(entry.analysis)) return [];
+    // The server checks the parameters themselves.
+    const { params } = entry;
+    if (!isObject(params) || JSON.stringify(params).length > MAX_PARAMETERS) return [];
+    const { analysis, follow } = entry;
+    return [{ analysis, params, follow: follow === true, layers: layerChanges(entry.layers) }];
+  });
+  // Each one is shown once.
+  return known.filter((entry, i) => known.findIndex(({ analysis }) => analysis === entry.analysis) === i);
+}
+
+function layerChanges(value: unknown): ShownAnalysis['layers'] {
+  const layers = isObject(value) ? Object.entries(value).slice(0, MAX_LAYERS) : [];
+  return Object.fromEntries(
+    layers.flatMap(([id, change]) => {
+      if (!isObject(change)) return [];
+      const { visible, opacity } = change;
+      const checked = {
+        ...(typeof visible === 'boolean' && { visible }),
+        ...(isWithin(opacity, 0, 1) && { opacity }),
+      };
+      return [[id, checked]];
+    }),
+  );
 }
 
 function style(value: unknown): ViewerState['style'] | undefined {

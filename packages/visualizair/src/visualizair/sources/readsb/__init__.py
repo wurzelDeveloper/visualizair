@@ -20,8 +20,8 @@ import pyarrow as pa
 
 from visualizair.model import AIRCRAFT_SCHEMA
 from visualizair.sources.base import (
-    Column,
     ImportOptions,
+    InputColumn,
     Inspection,
     Licence,
     ReadContext,
@@ -48,19 +48,19 @@ _EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 
 _FORMAT = "defined by the readsb trace format"
 _COLUMNS = [
-    Column("timestamp", "timestamp + trace[][0]", "s", _FORMAT),
-    Column("latitude", "trace[][1]", None, _FORMAT),
-    Column("longitude", "trace[][2]", None, _FORMAT),
-    Column("altitude", "trace[][3]", "ft", f"{_FORMAT}; empty where flag 8 marks it as geometric"),
-    Column("geoaltitude", "trace[][10]", "ft", _FORMAT),
-    Column("groundspeed", "trace[][4]", "kt", _FORMAT),
-    Column("vertical_rate", "trace[][7]", "ft/min", f"{_FORMAT}; flag 4 marks geometric rates"),
-    Column("track", "trace[][5]", None, f"{_FORMAT}; on the ground it is the heading"),
-    Column("on_ground", 'trace[][3] = "ground"', None, _FORMAT),
-    Column("callsign", "trace[][8].flight", None, "given with every fourth point, filled in between"),
-    Column("squawk", "trace[][8].squawk", None, "given with every fourth point, filled in between"),
-    Column("source_break", "trace[][6]", None, "flag 2, new leg"),
-    Column("icao24", "icao", None, _FORMAT),
+    InputColumn("timestamp", "timestamp + trace[][0]", "s", _FORMAT),
+    InputColumn("latitude", "trace[][1]", None, _FORMAT),
+    InputColumn("longitude", "trace[][2]", None, _FORMAT),
+    InputColumn("altitude", "trace[][3]", "ft", f"{_FORMAT}; empty where flag 8 marks it as geometric"),
+    InputColumn("geoaltitude", "trace[][10]", "ft", _FORMAT),
+    InputColumn("groundspeed", "trace[][4]", "kt", _FORMAT),
+    InputColumn("vertical_rate", "trace[][7]", "ft/min", f"{_FORMAT}; flag 4 marks geometric rates"),
+    InputColumn("track", "trace[][5]", None, f"{_FORMAT}; on the ground it is the heading"),
+    InputColumn("on_ground", 'trace[][3] = "ground"', None, _FORMAT),
+    InputColumn("callsign", "trace[][8].flight", None, "given with every fourth point, filled in between"),
+    InputColumn("squawk", "trace[][8].squawk", None, "given with every fourth point, filled in between"),
+    InputColumn("source_break", "trace[][6]", None, "flag 2, new leg"),
+    InputColumn("icao24", "icao", None, _FORMAT),
 ]
 
 
@@ -151,7 +151,7 @@ def _notes(
     if not from_adsb_lol:
         notes.append(
             "The files do not say who published them, so the licence is unknown and the data counts as not to be "
-            "passed on. Set source_name and licence if you know them."
+            "passed on. State source and licence if you know them."
         )
         if named := [str(source.path) for source in catalog.sources if source.from_adsb_lol]:
             notes.append(f"From adsb.lol (ODbL 1.0) according to their own text: {', '.join(named)}")

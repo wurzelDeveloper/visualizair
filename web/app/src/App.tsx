@@ -5,12 +5,17 @@ import {
   cssVariables,
   legend,
   type DatasetSummary,
+  type ImportSettings,
   type LoadProgress,
   type OpenDataset,
   type StyleAnswer,
   type ViewerApi,
   type ViewerState,
 } from '@visualizair/sdk';
+import { Drawer } from './analyses/Drawer';
+import { LargeViewContext, type LargeView } from './analyses/hooks';
+import { ResultLabel } from './analyses/ResultLabel';
+import { ResultLegends } from './analyses/ResultLegends';
 import { Legend } from './colour/Legend';
 import { useShown } from './filters/FlightCount';
 import { Details } from './details/Details';
@@ -26,10 +31,12 @@ import {
   useStateKey,
   useViewerEvent,
 } from './hooks';
+import { ImportDialog } from './imports/ImportDialog';
+import { useImport } from './imports/useImport';
 import type { Services } from './services';
 import { datasetInAddress, keepView, keptView } from './reload';
 import { useShortcuts } from './shortcuts';
-import { Sidebar, SIDEBAR_WIDTH } from './Sidebar';
+import { Sidebar, SIDEBAR_WIDTH, type Tab } from './Sidebar';
 import { Attribution } from './status/Attribution';
 import { EmptyMap } from './status/EmptyMap';
 import { HoverLabel } from './status/HoverLabel';
@@ -100,11 +107,19 @@ function Page({ map }: { map: HTMLElement }) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const roomy = useMediaQuery(ROOMY);
   const [sidebar, setSidebar] = useState(roomy);
+  const [tab, setTab] = useSetting<Tab>('tab', 'filters');
   const [bare, setBare] = useState(false);
   const [help, setHelp] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [large, setLarge] = useState<LargeView | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [tooFew, setTooFew] = useState(false);
   useViewerEvent('tooFewCorners', () => setTooFew(true));
+  // A result may have nothing to draw. Without this it would arrive unseen.
+  useViewerEvent('notebook', () => {
+    setTab('analyses');
+    setSidebar(true);
+  });
   const search = useRef<HTMLInputElement>(null);
   const hasSelection = useSelect('selection', (state) => state.selection.length > 0);
 
@@ -122,10 +137,11 @@ function Page({ map }: { map: HTMLElement }) {
     setNotices((list) =>
       [...list.filter((entry) => entry.text !== notice.text), { ...notice, id }].slice(-3),
     );
-    if (notice.kind === 'info')
+    if (notice.kind === 'info' && !notice.action)
       setTimeout(() => setNotices((list) => list.filter((entry) => entry.id !== id)), 4000);
   }, []);
   const inform = useCallback((text: string) => notify({ kind: 'info', text }), [notify]);
+  useViewerEvent('notice', inform);
   useViewerEvent('error', ({ message, detail }) => notify({ kind: 'error', text: message, detail }));
 
   // ---------------------------------------------------------------- datasets
@@ -162,6 +178,22 @@ function Page({ map }: { map: HTMLElement }) {
   useEffect(() => {
     document.title = current ? `${current.detail.title} · visualizAIR` : 'visualizAIR';
   }, [current?.detail.title]);
+
+  const imported = (id: string) => {
+    const wasWatching = importing || !viewer.current;
+    setImporting(false);
+    if (wasWatching) void open(id);
+    // Whoever closed the dialog works on something else by now.
+    else
+      notify({
+        kind: 'info',
+        text: `The import of “${id}” is done.`,
+        action: { label: 'Open it', run: () => void open(id) },
+      });
+  };
+  const process = useImport(imported);
+  const { settings } = services.imports;
+  const onImport = settings.enabled ? () => setImporting(true) : null;
 
   const isOpening =
     !current && (datasets.state === 'loading' || (datasets.state === 'ready' && datasets.list.length > 0));
@@ -202,64 +234,108 @@ function Page({ map }: { map: HTMLElement }) {
           h: () => setBare(!bare),
           2: () => show('2d'),
           3: () => show('3d'),
+          t: () => viewer.store.set({ showTracks: !viewer.store.get().showTracks }),
           '?': () => setHelp(true),
           Escape: () => {
             if (drawing) viewer.cancelDrawing();
             else if (viewer.store.get().selection.length > 0) viewer.store.set({ selection: [] });
+            else setLarge(null);
           },
         }
       : { '?': () => setHelp(true) },
   );
 
+  const largeView = useMemo(
+    () => ({
+      view: large,
+      open(view: LargeView | null) {
+        setLarge(view);
+        // On a small window the side panel lies over the map, and so over what was just opened.
+        if (view && !roomy) setSidebar(false);
+      },
+    }),
+    [large, roomy],
+  );
   return (
     <LookContext value={look.count}>
-      <TopBar
-        datasets={datasets.state === 'ready' ? datasets.list : []}
-        current={current}
-        sidebar={sidebar && !bare}
-        onSidebar={() => {
-          setSidebar(!sidebar || bare);
-          setBare(false);
-        }}
-        onOpen={(id) => void open(id)}
-        onHelp={() => setHelp(true)}
-        onNotice={inform}
-      />
-      {current && sidebar && !bare && (
-        <Sidebar current={current} search={search} onDraw={() => void draw()} />
-      )}
-      <main className="stage" data-details={hasSelection && !bare}>
-        {current && !bare && !drawing && <HoverLabel current={current} map={map} />}
-        <div className="notices">
-          {drawing && (
-            <NoticeBox kind="info">
-              {tooFew
-                ? 'An area needs at least three corners. Click the next one.'
-                : 'Click the corners of the area. A double click or Enter closes it.'}{' '}
-              <button type="button" className="quiet" onClick={() => viewer.cancelDrawing()}>
-                Cancel
-              </button>
-            </NoticeBox>
+      <LargeViewContext value={largeView}>
+        <TopBar
+          datasets={datasets.state === 'ready' ? datasets.list : []}
+          current={current}
+          sidebar={sidebar && !bare}
+          onSidebar={() => {
+            setSidebar(!sidebar || bare);
+            setBare(false);
+          }}
+          onOpen={(id) => void open(id)}
+          onHelp={() => setHelp(true)}
+          onNotice={inform}
+          onImport={onImport}
+          importing={process.state.job?.progress ?? null}
+        />
+        {current && sidebar && !bare && (
+          <Sidebar current={current} tab={tab} onTab={setTab} search={search} onDraw={() => void draw()} />
+        )}
+        <main className="stage" data-details={hasSelection && !bare}>
+          {current && !bare && !drawing && <HoverLabel current={current} map={map} />}
+          {current && !bare && !drawing && <ResultLabel map={map} />}
+          <div className="notices">
+            {drawing && (
+              <NoticeBox kind="info">
+                {tooFew
+                  ? 'An area needs at least three corners. Click the next one.'
+                  : 'Click the corners of the area. A double click or Enter closes it.'}{' '}
+                <button type="button" className="quiet" onClick={() => viewer.cancelDrawing()}>
+                  Cancel
+                </button>
+              </NoticeBox>
+            )}
+            {look.answer && <StyleProblems answer={look.answer} flights={current?.flights ?? null} />}
+            {notices.map(({ id, kind, text, detail, action }) => (
+              <NoticeBox
+                key={id}
+                kind={kind}
+                onClose={() => setNotices((list) => list.filter((entry) => entry.id !== id))}
+              >
+                {text}
+                {detail && <span className="hint"> {detail}</span>}
+                {action && (
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => {
+                      action.run();
+                      setNotices((list) => list.filter((entry) => entry.id !== id));
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                )}
+              </NoticeBox>
+            ))}
+          </div>
+          <Foot current={current} bare={bare} drawing={drawing} look={look} />
+          {current && hasSelection && !bare && <Details current={current} onNotice={inform} />}
+          {current && !bare && <Drawer />}
+          {!current && (
+            <Start
+              datasets={datasets}
+              onRetry={() => void load()}
+              settings={settings}
+              onImport={() => setImporting(true)}
+            />
           )}
-          {look.answer && <StyleProblems answer={look.answer} flights={current?.flights ?? null} />}
-          {notices.map(({ id, kind, text, detail }) => (
-            <NoticeBox
-              key={id}
-              kind={kind}
-              onClose={() => setNotices((list) => list.filter((entry) => entry.id !== id))}
-            >
-              {text}
-              {detail && <span className="hint"> {detail}</span>}
-            </NoticeBox>
-          ))}
-        </div>
-        <Foot current={current} bare={bare} drawing={drawing} look={look} />
-        {current && hasSelection && !bare && <Details current={current} onNotice={inform} />}
-        {!current && <Start datasets={datasets} onRetry={() => void load()} />}
-      </main>
-      {current && !bare && <Timeline />}
-      {isOpening && <Reserved />}
-      <Help open={help} onClose={() => setHelp(false)} />
+        </main>
+        {current && !bare && <Timeline />}
+        {isOpening && <Reserved />}
+        <Help open={help} onClose={() => setHelp(false)} />
+        <ImportDialog
+          open={importing}
+          onClose={() => setImporting(false)}
+          process={process}
+          datasets={datasets.state === 'ready' ? datasets.list.map(({ id }) => id) : []}
+        />
+      </LargeViewContext>
     </LookContext>
   );
 }
@@ -279,9 +355,17 @@ function Reserved() {
   );
 }
 
-function Start({ datasets, onRetry }: { datasets: Datasets; onRetry: () => void }) {
+interface StartProps {
+  datasets: Datasets;
+  onRetry: () => void;
+  settings: ImportSettings;
+  onImport: () => void;
+}
+
+function Start({ datasets, onRetry, settings, onImport }: StartProps) {
   if (datasets.state === 'failed') return <Failure error={datasets.error} onRetry={onRetry} />;
-  if (datasets.state === 'ready' && datasets.list.length === 0) return <NoDatasets />;
+  if (datasets.state === 'ready' && datasets.list.length === 0)
+    return <NoDatasets settings={settings} onImport={onImport} />;
   return (
     <p className="opening" role="status">
       Opening the recording…
@@ -322,7 +406,12 @@ function Foot(props: { current: OpenDataset | null; bare: boolean; drawing: bool
     <>
       {!bare && !drawing && <EmptyMap current={current} loading={loading} />}
       <div className="stage-foot">
-        {!bare && <LegendOnMap answer={look.answer} look={look.count} />}
+        {!bare && (
+          <div className="legends">
+            <ResultLegends />
+            <LegendOnMap answer={look.answer} look={look.count} />
+          </div>
+        )}
         <div>
           {!bare && <LoadStatus current={current} progress={progress} />}
           <Attribution detail={current.detail} />

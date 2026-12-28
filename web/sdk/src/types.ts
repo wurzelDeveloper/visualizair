@@ -6,6 +6,7 @@
  */
 import type { Table } from 'apache-arrow';
 import type { Level } from '@visualizair/tracks';
+import type { AnalysesApi, Job, JobsApi, PluginsApi, ResultHover, ShownAnalysis } from './plugin/types.ts';
 
 export type { Level, TrackChunk } from '@visualizair/tracks';
 
@@ -73,6 +74,12 @@ export interface FlightFilter {
   columns: Record<string, ColumnCondition>;
   /** Flights that cross this area. A closed ring is not repeated: the last corner connects to the first. */
   area: { polygon: [lon: number, lat: number][] } | null;
+  /**
+   * Only these, for example the arrivals of one airport from a result. `version` is that of the dataset, because another
+   * import numbers its flights anew. `from` is the analysis whose table they were chosen in ("airports.movements"): it
+   * goes on counting all flights, or its other rows would disappear.
+   */
+  flights: { ids: number[]; label: string; version: string; from?: string } | null;
 }
 
 export interface Camera {
@@ -126,6 +133,10 @@ export interface ViewerState {
   view: { mode: '2d' | '3d'; exaggeration: number };
   theme: 'auto' | 'dark' | 'light';
   style: StyleOverrides;
+  /** Analyses whose results are shown, the newest first. */
+  analyses: ShownAnalysis[];
+  /** False hides all tracks but the selected ones, for example to see a density map. The filters stay as they are. */
+  showTracks: boolean;
 }
 
 // ---------------------------------------------------------------- style
@@ -148,6 +159,8 @@ export interface ResolvedStyle {
     rules: TrackRule[];
   };
   basemap: Record<string, string | number>;
+  /** Settings of the plugins, by plugin id. */
+  plugins: Record<string, Record<string, string | number | boolean>>;
 }
 
 export interface ResolvedScale {
@@ -298,12 +311,20 @@ export interface ViewerEvents {
   onMap: number;
   /** Flight index under the pointer, in pixels of the map element. */
   hover: { index: number; x: number; y: number } | null;
+  /** Row of a result under the pointer. Never at the same time as a flight. */
+  resultHover: ResultHover | null;
   /** Colours or mode changed, or the bundled map took the place of another one. */
   style: StyleAnswer;
   /** Somebody wanted to close an area that has only so many corners. */
   tooFewCorners: number;
   /** The list of datasets on disk changed. */
   datasets: DatasetSummary[];
+  /** An analysis or import made progress or ended, whoever started it. */
+  job: Job;
+  /** A notebook has sent this result. It is shown as soon as it is loaded. */
+  notebook: string;
+  /** A plugin has a short message for the user. */
+  notice: string;
   /** Something failed that the user has to know. */
   error: { message: string; detail?: string };
 }
@@ -321,6 +342,9 @@ export interface ViewerApi {
   readonly opacity: number;
   /** The mode that is shown now, after resolving "auto". */
   readonly mode: 'dark' | 'light';
+  readonly analyses: AnalysesApi;
+  readonly plugins: PluginsApi;
+  readonly jobs: JobsApi;
   on<K extends keyof ViewerEvents>(event: K, listener: (value: ViewerEvents[K]) => void): () => void;
   /** Sets the state of the dataset to its defaults, unless `state` brings some. */
   openDataset(id: string, state?: Partial<ViewerState>): Promise<void>;

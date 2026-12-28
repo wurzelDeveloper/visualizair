@@ -129,7 +129,7 @@ class ImportOptions(BaseModel):
 
 
 @dataclass(frozen=True)
-class Column:
+class InputColumn:
     """How one role is filled, and why we believe its unit."""
 
     role: str  # a column of POINT_SCHEMA without its unit suffix: "altitude", "groundspeed", ...
@@ -163,8 +163,12 @@ class Inspection:
     reader: str
     variant: str  # e.g. "opensky-traffic", "trace-full tar"
     files: list[Path]
-    columns: list[Column] = field(default_factory=list)
+    columns: list[InputColumn] = field(default_factory=list)
     extras: list[str] = field(default_factory=list)  # further columns that will be kept
+    # Columns without a role, and roles that no column has, with their units: what the user can still put together with
+    # ``columns`` and ``units`` in the options.
+    free_columns: list[str] = field(default_factory=list)
+    free_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
     questions: list[Question] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # for the user to know
     source_name: str | None = None
@@ -249,12 +253,12 @@ _registered: dict[str, TrajectoryReader] = {}
 
 def register(reader):
     """Add a reader; also usable as a class decorator."""
-    instance = _instance(reader)
+    instance = as_reader(reader)
     _registered[instance.id] = instance
     return reader
 
 
-def _instance(reader) -> TrajectoryReader:
+def as_reader(reader) -> TrajectoryReader:
     instance = reader() if isinstance(reader, type) else reader
     if not isinstance(instance, TrajectoryReader):
         raise TypeError(f"{reader!r} needs id, title, inspect() and read()")
@@ -270,7 +274,7 @@ def _installed() -> tuple[dict[str, TrajectoryReader], dict[str, str]]:
     found, broken = {}, {}
     for entry in entry_points(group="visualizair.trajectory_readers"):
         try:
-            instance = _instance(entry.load())
+            instance = as_reader(entry.load())
         except Exception as error:
             broken[entry.name] = f"{type(error).__name__}: {error}"
             package = entry.dist.name if entry.dist else entry.value
@@ -284,11 +288,21 @@ def _installed() -> tuple[dict[str, TrajectoryReader], dict[str, str]]:
 
 
 def readers() -> dict[str, TrajectoryReader]:
-    return {**_installed()[0], **_registered}
+    """All readers by id. A reader of a plugin never replaces an installed one, a registered one replaces both."""
+    return {**_of_plugins(), **_installed()[0], **_registered}
+
+
+def _of_plugins() -> dict[str, TrajectoryReader]:
+    from ..plugins import readers  # not above: plugins need this module
+
+    return readers()
 
 
 def find_reader(con, inputs: Sequence[Path], options: ImportOptions) -> tuple[TrajectoryReader, Inspection]:
-    """The first reader that recognises the files. Registered ones come first, the general table reader last."""
+    """The first reader that recognises the files.
+
+    Registered ones come first, then those of plugins, and last the general table reader.
+    """
     available = readers()
     if options.reader:
         if options.reader not in available:
@@ -300,15 +314,32 @@ def find_reader(con, inputs: Sequence[Path], options: ImportOptions) -> tuple[Tr
                 f"There is no reader {options.reader!r}. Available: {', '.join(sorted(available))}"
             )
         available = {options.reader: available[options.reader]}
-    for reader in sorted(available.values(), key=lambda r: (r.id == "tables", r.id not in _registered, r.id)):
-        inspection = reader.inspect(con, inputs, options)
+    installed = _installed()[0]
+
+    def order(reader: TrajectoryReader) -> tuple[bool, bool, bool, str]:
+        return reader.id == "tables", reader.id not in _registered, reader.id in installed, reader.id
+
+    for reader in sorted(available.values(), key=order):
+        try:
+            inspection = reader.inspect(con, inputs, options)
+        except ReaderError:
+            raise
+        except Exception as error:
+            if options.reader or reader.id in installed:
+                raise
+            # A mistake in one plugin must not make the files of all other readers unreadable.
+            warnings.warn(
+                f"The reader {reader.id!r} failed and is passed over ({type(error).__name__}: {error})",
+                stacklevel=2,
+            )
+            continue
         if inspection is not None:
-            _check_inspection(reader, inspection)
+            check_inspection(reader, inspection)
             return reader, inspection
     raise ReaderError(f"No reader recognises {inputs[0]}. Tried: {', '.join(sorted(available))}")
 
 
-def _check_inspection(reader: TrajectoryReader, inspection: Any) -> None:
+def check_inspection(reader: TrajectoryReader, inspection: Any) -> None:
     """Explain mistakes in readers written by others here, where the cause is still known."""
     if not isinstance(inspection, Inspection):
         problem = (

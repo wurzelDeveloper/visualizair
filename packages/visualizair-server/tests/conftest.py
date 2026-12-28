@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -12,13 +13,25 @@ import visualizair as vz
 from starlette.testclient import TestClient
 
 from visualizair_server.app import Settings, create_app
+from visualizair_server.imports import Imports
 from visualizair_server.library import Library
+from visualizair_server.results import Results
 from visualizair_server.sessions import Sessions
 
 T0 = dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)
 TOKEN = "a-token-for-the-tests"
 HOST = "127.0.0.1:8765"
 BEARER = {"authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def home(tmp_path_factory) -> Iterator[Path]:
+    """The tests see no plugins, style or results of the user, and leave none."""
+    with pytest.MonkeyPatch.context() as patch:
+        folder = tmp_path_factory.mktemp("home")
+        for name in ("CONFIG", "DATA", "CACHE"):
+            patch.setenv(f"XDG_{name}_HOME", str(folder / name.lower()))
+        yield folder
 
 
 def write_csv(file: Path, flights: int = 4) -> Path:
@@ -56,13 +69,18 @@ def data(imported, tmp_path) -> Path:
 
 
 @pytest.fixture
-def settings(data, tmp_path) -> Settings:
-    return Settings(
+def settings(data, tmp_path) -> Iterator[Settings]:
+    settings = Settings(
         library=Library([data]),
         token=TOKEN,
         style=tmp_path / "style.toml",
         sessions=Sessions(tmp_path / "views"),
+        results=Results(tmp_path / "results"),
+        imports=Imports.allowed(data, [data], True, [tmp_path]),
     )
+    yield settings
+    for entry in settings.library.entries():  # else its threads wait for the garbage collection
+        entry.__dict__.pop("dataset", None)
 
 
 @pytest.fixture

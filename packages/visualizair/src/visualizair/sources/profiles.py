@@ -8,6 +8,7 @@ all of them, so only a measurement can tell. No unit means that nothing is known
 from __future__ import annotations
 
 import tomllib
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -156,20 +157,38 @@ def bundled_profiles() -> dict[str, Profile]:
     return {path.stem: load_profile(path) for path in sorted(paths)}
 
 
+def available_profiles() -> dict[str, Profile]:
+    """The bundled profiles and those of plugins. The first one with a name keeps it."""
+    from visualizair.plugins import profile_folders  # not above: plugins need this module
+
+    found = dict(bundled_profiles())
+    for path in (path for folder in profile_folders() for path in sorted(folder.glob("*.toml"))):
+        try:
+            profile = load_profile(path)
+        except ReaderError:
+            continue  # reported as a problem of the plugin
+        if path.stem in found:
+            warnings.warn(f"{path} is not used: there is already a table profile {path.stem!r}", stacklevel=2)
+        else:
+            found[path.stem] = profile
+    return found
+
+
 def named_profile(name: str) -> Profile:
-    """A bundled profile by name, or any other by path."""
-    if name in bundled_profiles():
-        return bundled_profiles()[name]
+    """A bundled profile or one of a plugin by name, or any other by path."""
+    available = available_profiles()
+    if name in available:
+        return available[name]
     if Path(name).suffix.lower() == ".toml":
         return load_profile(Path(name).expanduser())
     raise ReaderError(
-        f"There is no table profile {name!r}. Bundled: {', '.join(bundled_profiles())}. "
+        f"There is no table profile {name!r}. Available: {', '.join(available)}. "
         "To use your own, give the path of a .toml file."
     )
 
 
 def fitting_profiles(columns: Iterable[str]) -> list[Profile]:
-    """All bundled profiles that fit, the most specific first. The generic one fits every table and comes last."""
+    """All available profiles that fit, the most specific first. The generic one fits every table and comes last."""
     names = list(columns)
-    fitting = [profile for profile in bundled_profiles().values() if not profile.missing(names)]
+    fitting = [profile for profile in available_profiles().values() if not profile.missing(names)]
     return sorted(fitting, key=lambda profile: (-profile.specificity, profile.name))

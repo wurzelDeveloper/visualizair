@@ -9,7 +9,7 @@ from visualizair.style.colors import from_lab, to_lab, to_linear
 from visualizair.style.flights import CATEGORIES
 
 MODES = ("dark", "light")
-SCALES = ("altitude", "speed", "vertical_rate", "time", "number")
+SCALES = ("altitude", "speed", "vertical_rate", "time", "number", "density")
 
 #: Machado, Oliveira, Fernandes: "A physiologically-based model for simulation of color vision deficiency", 2009,
 #: complete loss of one receptor, for linear RGB.

@@ -19,12 +19,22 @@ const full: ViewerState = {
         [5, 6],
       ],
     },
+    flights: { ids: [1, 9_757_006_339], label: 'Arrivals EDDF', version: 'v1', from: 'airports.movements' },
   },
   selection: [1, 9_757_006_339],
   camera: { longitude: 10, latitude: 50, zoom: 5.5, pitch: 40, bearing: -20 },
   view: { mode: '3d', exaggeration: 15 },
   theme: 'dark',
   style: { width: 2, opacity: 0.5, color: { by: 'typecode', values: { A320: '#ff0000' }, other: 'grey' } },
+  analyses: [
+    {
+      analysis: 'density.map',
+      params: { width: 5, log: true, bands: ['low', null] },
+      follow: true,
+      layers: { cells: { visible: false, opacity: 0.4 } },
+    },
+  ],
+  showTracks: false,
 };
 
 describe('saved views', () => {
@@ -44,6 +54,8 @@ describe('saved views', () => {
       view: { mode: '4d', exaggeration: 1 },
       theme: 'pink',
       selection: [1, 'x'],
+      analyses: 'all',
+      showTracks: 1,
       surprise: true,
     };
     expect(Object.keys(readSession(broken)).sort()).toEqual(['dataset', 'filter', 'style']);
@@ -65,7 +77,7 @@ describe('saved views', () => {
       style: { width: -1, opacity: 5, color: { by: 'altitude', scale: 7, values: { x: 1, y: '#fff' } } },
     });
     expect(read).toEqual({
-      filter: { text: '', columns: { c: { max: 3 }, e: { in: [] } }, area: null },
+      filter: { text: '', columns: { c: { max: 3 }, e: { in: [] } }, area: null, flights: null },
       style: { color: { by: 'altitude', values: { y: '#fff' } } },
     });
   });
@@ -82,7 +94,40 @@ describe('saved views', () => {
         area: { polygon: many(201).map((i) => [i / 10, i % 7]) },
       },
     });
-    expect(long.filter).toEqual({ text: '', columns: {}, area: null });
+    expect(long.filter).toEqual({ text: '', columns: {}, area: null, flights: null });
+  });
+
+  it('lose analyses that make no sense, and keep the others', () => {
+    const good = { analysis: 'density.map', params: {}, follow: false, layers: {} };
+    const read = readSession({
+      analyses: [
+        good,
+        good,
+        { ...good, analysis: '../../etc' },
+        {
+          ...good,
+          analysis: 'a.b',
+          params: { n: 5 },
+          follow: 'yes',
+          layers: { x: { opacity: 7, visible: 1 }, y: 3 },
+        },
+        null,
+        { ...good, analysis: 'c.d', params: 5 },
+        { analysis: 'big.one', params: { text: 'x'.repeat(30_000) } },
+      ],
+      showTracks: 'no',
+    });
+    expect(read.analyses!.map(({ analysis }) => analysis)).toEqual(['density.map', 'a.b']);
+    expect(read.analyses![1]).toMatchObject({ params: { n: 5 }, follow: false });
+    expect(JSON.stringify(read.analyses![1]!.layers)).not.toContain('7');
+    expect(read).not.toHaveProperty('showTracks');
+  });
+
+  it('lose chosen flights that are no numbers', () => {
+    const read = (flights: unknown) => readSession({ filter: { flights } }).filter!.flights;
+    expect(read({ ids: [1, 'x'], label: 'a', version: 'v' })).toBeNull();
+    expect(read({ ids: [1], label: 'a' })).toBeNull();
+    expect(read({ ids: [1], label: 'a', version: 'v' })).toEqual({ ids: [1], label: 'a', version: 'v' });
   });
 
   it('keep an automatic opacity', () => {
@@ -104,7 +149,7 @@ describe('saved views', () => {
 });
 
 describe('fitState', () => {
-  const recording = { start: 1000, end: 2000 };
+  const recording = { start: 1000, end: 2000, version: 'v1' };
   const flights = { indexOf: (id: number) => (id < 10 ? id : -1) };
   const fit = (state: Partial<ViewerState>) => fitState(state, recording, flights);
 
@@ -137,6 +182,15 @@ describe('fitState', () => {
       trail: 200,
       window: [1000, 2000],
     });
+  });
+
+  it('drops flights that were chosen in another version of the dataset, but not the other filters', () => {
+    const filter = (version: string) => ({
+      ...{ text: 'dlh', columns: {}, area: null },
+      flights: { ids: [1], label: 'Arrivals', version },
+    });
+    expect(fit({ filter: filter('v1') }).state.filter).toEqual(filter('v1'));
+    expect(fit({ filter: filter('v0') }).state.filter).toEqual({ ...filter('v0'), flights: null });
   });
 
   it('adds nothing that the view does not have', () => {

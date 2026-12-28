@@ -1,10 +1,12 @@
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from conftest import T0, table, track
 
 import visualizair as vz
+from visualizair import airports
 
 HOUR = 3600
 MIDNIGHT = 14 * HOUR  # seconds after T0
@@ -35,6 +37,20 @@ def test_views_and_aviation_units(ds):
             ds.sql(f"FROM {view}").columns
         )
     assert count(ds.sql("FROM coverage")) == 25
+
+
+def test_flight_levels_are_whole_feet(load):
+    """The files hold metres as numbers of 4 bytes. A flight level must not end up a little below itself, because
+    ``floor(altitude_ft / 1000)`` would then put it into the band below."""
+    rows = track(seconds=1100, step=20)
+    for i, row in enumerate(rows):
+        row["altitude_m"] = i * 1000 * 0.3048
+    found = (
+        load(rows)
+        .sql("SELECT altitude_ft, floor(altitude_ft / 1000) FROM points ORDER BY timestamp")
+        .fetchall()
+    )
+    assert found == [(1000 * i, i) for i in range(56)]
 
 
 def test_sql_takes_parameters_and_joins(ds):
@@ -85,6 +101,28 @@ def test_own_files_can_be_joined(ds, tmp_path):
         f"SELECT rules FROM flights JOIN '{tmp_path / 'mine.csv'}' USING (track_key) ORDER BY rules"
     )
     assert found.fetchall() == [("IFR",), ("VFR",)]
+
+
+def test_every_thread_has_the_views_and_functions(ds):
+    query = """
+        SELECT count(DISTINCT hex_cell(longitude, latitude, 14)),
+            (SELECT count(*) FROM airports WHERE distance_m(latitude, longitude, 53.63, 9.99) < 3000)
+        FROM points_5s"""
+    here = ds.sql(query).fetchall()
+    assert here[0][0] > 50 and here[0][1] >= 1
+    with ThreadPoolExecutor(3) as pool:
+        assert list(pool.map(lambda _: ds.sql(query).fetchall(), range(6))) == [here] * 6
+
+
+def test_the_airports_are_read_only_when_they_are_used(ds, tmp_path, monkeypatch):
+    """Opening is what a list of many datasets does, so it must not wait for a file that few queries need."""
+    broken = tmp_path / "airports.parquet"
+    broken.write_text("not a Parquet file")
+    monkeypatch.setattr(airports, "FILE", broken)
+    again = vz.open(ds.path)
+    assert count(again.sql("FROM points_5s")) == count(ds.sql("FROM points_5s"))
+    with pytest.raises(Exception, match="airports.parquet"):
+        again.sql("FROM airports").fetchall()
 
 
 def test_large_queries_leave_nothing_where_the_user_works(ds):

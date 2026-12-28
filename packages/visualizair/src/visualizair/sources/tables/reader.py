@@ -12,8 +12,8 @@ import pyarrow as pa
 
 from visualizair.model import UNITS
 from visualizair.sources.base import (
-    Column,
     ImportOptions,
+    InputColumn,
     Inspection,
     ReadContext,
     ReaderError,
@@ -25,8 +25,10 @@ from visualizair.sql import ident, literal
 
 from .describe import (
     Choices,
+    altitude_notes,
     describe_columns,
     extra_names,
+    free_roles,
     key_question,
     layout_notes,
     left_out_note,
@@ -74,7 +76,7 @@ class TableReader:
         _check_options(options)
         tables, left_out = _open_all(list_files(inputs))
         if not tables:
-            _explain_csv(left_out)
+            _explain(left_out)
             return None
         parts, unfit = _map_all(tables, options)
         left_out += unfit
@@ -105,6 +107,9 @@ class TableReader:
                 _name_damaged_file(con, parts)
                 raise error
         inspection.extras = extra_names(parts)
+        inspection.free_columns = list(dict.fromkeys(name for part in parts for name in part.extras))
+        inspection.free_roles = free_roles(parts, inspection.questions)
+        notes += altitude_notes(inspection.free_roles, inspection.free_columns)
         inspection.details["parts"] = parts
         return inspection
 
@@ -138,7 +143,7 @@ class TableReader:
         notes += unit_notes(choices)
         inspection.columns = describe_columns(parts, choices)
         if options.key:
-            inspection.columns.append(Column("track_key", options.key, evidence="set by you"))
+            inspection.columns.append(InputColumn("track_key", options.key, evidence="set by you"))
         return parts
 
     def read(self, inspection: Inspection, options: ImportOptions, ctx: ReadContext) -> TrackData:
@@ -218,10 +223,16 @@ def _open_all(files: list[Path]) -> tuple[list[TableFile], list[tuple[Path, str]
     return tables, left_out
 
 
-def _explain_csv(left_out: list[tuple[Path, str]]) -> None:
-    """Files that are CSV by their name get a better answer than "no reader recognises them"."""
+def _explain(left_out: list[tuple[Path, str]]) -> None:
+    """Files that are tables by their name get a better answer than "no reader recognises them"."""
     for file, _ in left_out:
-        if {".csv", ".tsv"} & {suffix.lower() for suffix in file.suffixes}:
+        suffixes = {suffix.lower() for suffix in file.suffixes}
+        for suffix, format in ((".parquet", "Parquet"), (".feather", "Feather"), (".arrow", "Arrow")):
+            if suffix in suffixes:
+                raise ReaderError(
+                    f"{file}: this is not a readable {format} file. It is damaged or something else"
+                )
+        if {".csv", ".tsv"} & suffixes:
             raise ReaderError(
                 f"{file}: no table was found in it. Needed is text in UTF-8 with the names of the columns in the first "
                 "line, without lines above them, separated by comma, semicolon, tab or |"

@@ -1,5 +1,10 @@
 import type { LegendEntry, LegendModel } from '@visualizair/sdk';
 
+export type CaptionLegend = Omit<LegendModel, 'by'> & {
+  /** From what it was calculated. */
+  note?: string;
+};
+
 /** What stands below the map in the picture. All texts are ready to be drawn. */
 export interface Caption {
   title: string;
@@ -8,7 +13,8 @@ export interface Caption {
   /** "733 of 19,895 flights", and the filters in words. */
   flights: string;
   filters: string;
-  legend: Omit<LegendModel, 'by'> | null;
+  /** Of the results and of the tracks, from top to bottom as on the map. */
+  legends: CaptionLegend[];
   /** Source and licence of the data and of the map. */
   source: string;
 }
@@ -71,13 +77,13 @@ class CaptionDrawing {
   ) {}
 
   /** Returns the height. */
-  draw({ title, period, flights, filters, legend, source }: Caption, top: number): number {
+  draw({ title, period, flights, filters, legends, source }: Caption, top: number): number {
     const { context, colors, width } = this;
     context.textBaseline = 'alphabetic';
     let y = top + PADDING + FONT;
     y = this.text([title, period, flights].join('   ·   '), y, colors.text, 600);
     if (filters) y = this.text(filters, y, colors.muted);
-    if (legend) y = this.legend(legend, y + 8);
+    for (const legend of legends) y = this.legend(legend, y + 8);
     context.fillStyle = colors.line;
     context.fillRect(PADDING, y - 4, width - 2 * PADDING, 1);
     y = this.text(source, y + LINE - 2, colors.muted);
@@ -97,8 +103,9 @@ class CaptionDrawing {
     return y;
   }
 
-  private legend({ title, unit, ramp, entries, missing, rules }: Omit<LegendModel, 'by'>, y: number): number {
+  private legend({ title, unit, ramp, entries, missing, rules, note }: CaptionLegend, y: number): number {
     y = this.text(unit ? `${title} ${unit}` : title, y, this.colors.text, 600);
+    if (note) y = this.text(note, y, this.colors.muted);
     if (ramp) y = this.ramp(ramp, y - FONT + 3);
     y = this.entries([...entries, ...(missing ? [missing] : [])], y);
     if (rules.length > 0) {

@@ -41,8 +41,8 @@ borders of each area separately, and does not mistake a track that is cut there 
 Files without an aircraft address need another column that tells the tracks apart: `--key callsign_id`. `inspect` warns
 if the column mixes several aircraft.
 
-CSV files must be UTF-8, with the column names in the first line and decimal points. Lines that cannot be read are counted
-and left out; if they are more than 1 %, or if a quote is never closed, the import stops and names the line.
+CSV files must be UTF-8, with the column names in the first line and decimal points. Lines that cannot be read are
+counted and left out; if they are more than 1 %, or if a quote is never closed, the import stops and names the line.
 
 ## Import adsb.lol archives
 
@@ -84,6 +84,11 @@ ds.sql("SELECT callsign, rules FROM flights JOIN 'my-classification.csv' USING (
 | `points_5s` | about 5 seconds; good for maps |
 | `points_30s` | about 30 seconds, plus the points where the track turns by more than 10 degrees |
 | `coverage` | hour and input folder, with 0 for hours without data |
+| `airports` | airport of the world, from OurAirports: code, name, kind, position, elevation |
+
+Queries can also use `distance_m(lat1, lon1, lat2, lon2)`, and `hex_cell(longitude, latitude, level)` to count in
+hexagons. [The guide for plugins](../../docs/plugins.md#the-data-views-and-columns) lists all views, columns and
+functions.
 
 Six things to know before counting:
 
@@ -102,8 +107,30 @@ Six things to know before counting:
 Ground vehicles are left out unless you set `include_vehicles`. The manifest says how many there were. Only sources that
 state the category or type, such as adsb.lol, allow this.
 
-SI units are stored; queries also offer `altitude_ft`, `geoaltitude_ft`, `groundspeed_kt` and `vertical_rate_fpm`.
-A column with one value per flight, such as your own classification, is in `flights`. Other extra columns are in `points`.
+SI units are stored; queries also offer `altitude_ft`, `geoaltitude_ft`, `groundspeed_kt` and `vertical_rate_fpm`. A
+column with one value per flight, such as your own classification, is in `flights`. Other extra columns are in
+`points`.
+
+## Run an analysis
+
+```python
+result = vz.run("density.map", ds, width_km=5)  # time flown per km², in hexagons
+result  # in a notebook: facts, tables, pictures
+result.show()  # on the map of an open page, see below
+
+vz.run("airports.movements", ds, scope=vz.Scope(start="2025-07-10", end="2025-07-11"))
+```
+
+In a shell, `visualizair plugin list` names all analyses with their parameters, and `visualizair run` starts one:
+
+```sh
+visualizair run airports.movements eddh --set per=day --out movements
+```
+
+An analysis of your own is a Python function that asks for data in SQL and returns tables, layers and charts. It works
+in a notebook, in the shell and in the page. `visualizair plugin new my-analysis` creates an example that works, and
+[the guide](../../docs/plugins.md) explains it. The two analyses above are written the same way; they are in
+[`src/visualizair/bundled`](src/visualizair/bundled).
 
 ## See it
 
@@ -135,8 +162,8 @@ In Python they are arguments (`gap_s=300`), on the command line flags (`--gap-s 
 | `memory_limit`, `threads` | 4GB, automatic | reading archives needs up to about 0.3 GB per thread on top |
 
 The folder of a dataset appears only when the import is complete. `manifest.json` in it holds every option, unit and
-licence, and how many rows each step removed. During the import, the disk needs free space of about three to six times the
-size of the finished dataset, and more with a small `memory_limit`.
+licence, and how many rows each step removed. During the import, the disk needs free space of about three to six times
+the size of the finished dataset, and more with a small `memory_limit`.
 
 ## Write a profile for your own tables
 

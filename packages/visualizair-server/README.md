@@ -12,7 +12,8 @@ uv venv && uv pip install -e ../visualizair -e .
 ```
 
 This prints an address with a token and opens it. Without a path, the current folder is searched. A path can be one
-dataset or a folder with several. New imports appear in the page by themselves.
+dataset or a folder with several. New imports appear in the page by themselves. The page can also import files: into the
+first of these folders that is not a dataset itself.
 
 | Option | Meaning |
 |---|---|
@@ -20,14 +21,29 @@ dataset or a folder with several. New imports appear in the page by themselves.
 | `--no-open` | do not open the browser |
 | `--style FILE` | style file; default: `visualizair/style.toml` in your configuration folder (`~/.config` on Linux) |
 | `--basemap URL-or-FILE` | a MapLibre style instead of the bundled map |
+| `--plugins FOLDER` | a plugin or a folder with several, in addition to your own plugin folder; can be given more than once |
+| `--import-from FOLDER` | only files in this folder can be imported from the page; can be given more than once. Default: your home folder and the served folders, without hidden files |
 | `--allow-host HOST` | a further host that this map may load tiles and fonts from, such as `*.example.org` |
 | `--host 127.0.0.1` | with `0.0.0.0` other computers can connect as well, without encryption |
 
-Nothing is loaded from the internet unless you use `--basemap`. If that map cannot be reached, the page says so and shows the
-bundled one.
+Nothing is loaded from the internet unless you use `--basemap`. If that map cannot be reached, the page says so and
+shows the bundled one.
 
 **Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share` on Linux), one folder per
 dataset and place. They survive a new import, but not a move of the dataset to another folder.
+
+## Plugins and analyses
+
+The server finds plugins in `visualizair/plugins` in your configuration folder and in the folders of `--plugins`. It
+looks for changes once a second, so a saved file is in use at once. [The guide](../../docs/plugins.md) shows how to
+write one.
+
+Analyses and imports run in processes of their own: up to two analyses and one import at a time, the others wait. They
+have a lower priority, get at most 6 threads and 4 GB for DuckDB, and end with the server. A plugin that crashes,
+hangs or prints without end stops only its own process.
+
+Results are kept in `visualizair/results` in your cache folder (`~/.cache` on Linux), up to 2 GB, the longest unused
+go first. The same analysis with the same filters is then there at once. The folder can be deleted at any time.
 
 ## The bundled map
 
@@ -50,6 +66,8 @@ Any website open in the same browser can send requests to this server. Therefore
 - Searching, saving and the event channel need the server's own page as origin, or the token itself.
 - Addresses contain names from a fixed list, never paths. Bodies are limited to 1 MB.
 - The page may load programs, styles and data only from this server.
+- Files for an import can only be chosen in the folders named above, and never through a link that leads out of them.
+- Plugins have your rights and run without a sandbox. Install only those you trust.
 
 On a computer with several users, others can see the address with the token in the list of processes for the moment in
 which the browser starts. Use `--no-open` there.
@@ -76,6 +94,7 @@ uv pip install pytest ruff httpx
 .venv/bin/python scripts/api_types.py --check    # is it current, and does it agree with the types of the page?
 ```
 
-The page is built with `npm run build` in the root of the repository. This also writes `THIRD-PARTY-NOTICES.txt`, the licences
-of all programs, fonts and map data in the page; it is part of the wheel and linked in the help. For work on
-the page, start the server with a fixed token and run `npm run dev`; [`vite.config.ts`](../../web/app/vite.config.ts) says how.
+The page is built with `npm run build` in the root of the repository. This also writes `THIRD-PARTY-NOTICES.txt`, the
+licences of all programs, fonts and map data in the page; it is part of the wheel and linked in the help. For work on
+the page, start the server with a fixed token and run `npm run dev`; [`vite.config.ts`](../../web/app/vite.config.ts)
+says how.

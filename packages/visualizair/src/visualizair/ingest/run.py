@@ -7,8 +7,8 @@ import glob
 import json
 import os
 import re
+import secrets
 import shutil
-import tempfile
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -124,8 +124,9 @@ def _working_folder(target: Path) -> Iterator[Path]:
             f"{old} belongs to an import that is still running or was killed. In the second case, delete it.",
             stacklevel=3,
         )
-    work = Path(tempfile.mkdtemp(prefix=f".{target.name}.import-", dir=target.parent))
-    try:
+    work = target.parent / f".{target.name}.import-{secrets.token_hex(4)}"
+    try:  # already around mkdir, because Ctrl+C can come right after it
+        work.mkdir(mode=0o700)
         yield work
     finally:
         shutil.rmtree(work, ignore_errors=True)

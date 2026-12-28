@@ -5,8 +5,16 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@deck.gl/core": "10.0.0",
+    "@deck.gl/layers": "10.0.0",
+    "@luma.gl/core": "10.0.7",
+    "@luma.gl/engine": "10.0.7",
     "@visualizair/sdk": "0.1.0-dev.0",
+    "apache-arrow": "21.2.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "vega": "^6.4.5",
+    "vega-embed": "^8.0.1",
+    "vega-lite": "^6.5.0"
   }
 }

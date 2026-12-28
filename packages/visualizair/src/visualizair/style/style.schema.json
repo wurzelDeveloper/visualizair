@@ -408,6 +408,33 @@
         "basemap": {
           "$ref": "#/$defs/Basemap",
           "description": "Background map"
+        },
+        "plugins": {
+          "maxProperties": 200,
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]*$": {
+              "maxProperties": 200,
+              "patternProperties": {
+                "^[A-Za-z][A-Za-z0-9_-]*$": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 50
+              },
+              "type": "object"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 50
+          },
+          "type": "object",
+          "description": "Settings of plugins, by the id of the plugin. Each plugin has names of its own",
+          "title": "Plugins"
         }
       },
       "title": "Sections",
@@ -1107,6 +1134,33 @@
     "basemap": {
       "$ref": "#/$defs/Basemap",
       "description": "Background map"
+    },
+    "plugins": {
+      "maxProperties": 200,
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_-]*$": {
+          "maxProperties": 200,
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]*$": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "propertyNames": {
+            "maxLength": 50
+          },
+          "type": "object"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 50
+      },
+      "type": "object",
+      "description": "Settings of plugins, by the id of the plugin. Each plugin has names of its own",
+      "title": "Plugins"
     },
     "version": {
       "const": 1,

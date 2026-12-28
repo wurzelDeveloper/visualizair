@@ -10,6 +10,20 @@
     [19895, 0.15],
     [157684, 0.15]
   ],
+  "scale_index": [
+    { "value": 1, "domain": [1, 100], "log": true, "index": 0 },
+    { "value": 10, "domain": [1, 100], "log": true, "index": 128 },
+    { "value": 100, "domain": [1, 100], "log": true, "index": 255 },
+    { "value": 0.5, "domain": [1, 100], "log": true, "index": 0 },
+    { "value": 0, "domain": [1, 100], "log": true, "index": 0 },
+    { "value": -3, "domain": [1, 100], "log": true, "index": 0 },
+    { "value": 1000, "domain": [1, 100], "log": true, "index": 255 },
+    { "value": 0.02, "domain": [0.001, 5], "log": true, "index": 90 },
+    { "value": 10, "domain": [0, 100], "log": false, "index": 26 },
+    { "value": 50, "domain": [0, 100], "log": false, "index": 128 },
+    { "value": -50, "domain": [0, 100], "log": false, "index": 0 },
+    { "value": 0, "domain": [-30, 10], "log": false, "index": 191 }
+  ],
   "cases": [
     {
       "name": "no rules: colour from the ramp, opacity of all tracks",

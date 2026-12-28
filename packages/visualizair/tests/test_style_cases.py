@@ -8,6 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from visualizair.style.domain import scale_index
 from visualizair.style.flights import auto_opacity, flight_looks
 from visualizair.style.match import matches, matches_text, plain
 
@@ -42,6 +43,11 @@ def test_case(case):
 @pytest.mark.parametrize(("flights", "opacity"), SHARED["auto_opacity"])
 def test_automatic_opacity(flights, opacity):
     assert auto_opacity(flights) == pytest.approx(opacity, abs=1e-4)
+
+
+@pytest.mark.parametrize("case", SHARED["scale_index"])
+def test_colour_of_a_number(case):
+    assert scale_index(case["value"], tuple(case["domain"]), case["log"]) == case["index"]
 
 
 def test_dates_and_times_get_the_scale_for_moments():

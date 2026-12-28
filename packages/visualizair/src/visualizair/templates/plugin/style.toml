@@ -1,0 +1,5 @@
+# Settings of this plugin with their defaults: texts, numbers, true or false, and colours.
+# The user can change them in the section [plugins.my-plugin] of the own style file.
+# Python reads them with ctx.settings, JavaScript with host.style.settings.
+ring_color = "orange"
+ring_width = 2

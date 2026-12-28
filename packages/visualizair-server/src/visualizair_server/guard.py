@@ -10,6 +10,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+from collections.abc import Callable
 from urllib.parse import parse_qsl, urlencode
 
 from starlette.datastructures import Headers, MutableHeaders
@@ -18,15 +19,30 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .pages import LOCKED_PAGE
 
+_PAGE = ("/", "/index.html")
+
 
 class Guard:
-    def __init__(self, app: ASGIApp, token: str, host: str, port: int, hosts: tuple[str, ...] = ()):
-        """``host`` is the address the server listens on; ``hosts`` are those the page may load map data from."""
+    def __init__(
+        self,
+        app: ASGIApp,
+        token: str,
+        host: str,
+        port: int,
+        hosts: tuple[str, ...] = (),
+        inline_scripts: Callable[[], tuple[str, ...]] = tuple,
+    ):
+        """``host`` is the address the server listens on; ``hosts`` are those the page may load map data from.
+
+        ``inline_scripts`` gives the hashes of the scripts inside the page that may run.
+        """
         self._app = app
         self._token = token.encode()
         self._cookie = f"visualizair-{port}"
         self._names = {"localhost", host.lower()} - {"0.0.0.0", "::"}
         self._only_here = host in ("localhost", "127.0.0.1", "::1")
+        self._hosts = hosts
+        self._inline_scripts = inline_scripts
         self._headers = {
             "content-security-policy": _content_rules(hosts),
             "x-content-type-options": "nosniff",
@@ -55,6 +71,8 @@ class Guard:
                 headers = MutableHeaders(scope=message)
                 for name, value in self._headers.items():
                     headers[name] = value
+                if scope["path"] in _PAGE:
+                    headers["content-security-policy"] = _content_rules(self._hosts, self._inline_scripts())
             await send(message)
 
         if refusal:
@@ -76,7 +94,7 @@ class Guard:
             return _problem(403, "This request comes from another website and was refused.")
         known = bearer or self._is_token(self._cookie_value(headers))
         path = scope["path"]
-        if path == "/" or path == "/index.html":
+        if path in _PAGE:
             query = parse_qsl(scope["query_string"].decode("latin-1"), keep_blank_values=True)
             given = [value for name, value in query if name == "token"]
             if given and self._is_token(given[0]):
@@ -119,13 +137,13 @@ class Guard:
         return ""
 
 
-def _content_rules(hosts: tuple[str, ...]) -> str:
+def _content_rules(hosts: tuple[str, ...], inline_scripts: tuple[str, ...] = ()) -> str:
     """What the page may load. Only map data can come from elsewhere, and only from hosts the user has named."""
     others = "".join(f" {host if '://' in host else f'https://{host}'}" for host in hosts)
     return "; ".join(
         [
             "default-src 'none'",
-            "script-src 'self'",
+            " ".join(["script-src 'self'", *(f"'{hash}'" for hash in inline_scripts)]),
             "worker-src 'self' blob:",  # MapLibre
             "style-src 'self'",
             "font-src 'self'",

@@ -1,4 +1,4 @@
-"""Command line: ``visualizair inspect | import | info``, and commands that other packages add.
+"""Command line: ``visualizair inspect | import | info | run | plugin``, and commands that other packages add.
 
 A package adds a command with an entry point in the group ``visualizair.commands``: the name of the command, and a
 function that gets its parser, adds the arguments and sets ``run``. It is loaded only when the command is used.
@@ -19,6 +19,8 @@ from typing import Any, get_args
 
 import visualizair as vz
 
+from . import plugins
+from .plugins import commands as plugin_commands
 from .sources.base import ImportOptions, Question, ReaderError
 
 #: Options that need another form on the command line than one value.
@@ -39,7 +41,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return args.run(args)
     except vz.OpenQuestions as error:
         _print_questions(error.questions, sys.stderr)
-    except (ReaderError, OSError) as error:
+    except (ReaderError, plugins.PluginError, plugins.ParameterError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
     except (KeyboardInterrupt, RuntimeError) as error:
         # DuckDB turns Ctrl+C during a query into a RuntimeError.
@@ -72,9 +74,12 @@ def _parser(wanted: str = "") -> argparse.ArgumentParser:
     load.set_defaults(run=_import)
     for command in (inspect, load):
         command.add_argument("paths", nargs="+", metavar="PATH", help="file, folder or wildcard")
+        plugin_commands.add_folder_option(command)
     info = commands.add_parser("info", help="show what is in a dataset")
     info.add_argument("dataset", metavar="DATASET")
     info.set_defaults(run=_info)
+    plugin_commands.add_run(commands.add_parser("run", help="run an analysis on a dataset"), _ProgressLine)
+    plugin_commands.add_plugin(commands.add_parser("plugin", help="list, create and check plugins"))
     _add_commands(commands, wanted)
     return parser
 
@@ -179,8 +184,13 @@ def _options(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _inspect(args: argparse.Namespace) -> int:
+    _use_plugins(args)
     found = vz.inspect(args.paths, **_options(args))
     print(replace(found, questions=[]))  # they follow with the flags that answer them
+    if found.free_columns and "altitude" in found.free_roles:
+        print(
+            "\nTo name the column with the altitude and its unit: --column altitude=NAME --unit altitude=ft"
+        )
     if not found.ready:
         print()
         _print_questions(found.questions, sys.stdout)
@@ -188,6 +198,7 @@ def _inspect(args: argparse.Namespace) -> int:
 
 
 def _import(args: argparse.Namespace) -> int:
+    _use_plugins(args)
     progress = _ProgressLine()
     try:
         dataset = vz.import_tracks(
@@ -197,6 +208,13 @@ def _import(args: argparse.Namespace) -> int:
         progress.close()
     _print_dataset(dataset)
     return 0
+
+
+def _use_plugins(args: argparse.Namespace) -> None:
+    """The import finds the readers of the usual plugins by itself."""
+    if args.plugins:
+        for problem in plugins.load(args.plugins).problems:
+            warnings.warn(f"A plugin cannot be used. {problem}", stacklevel=2)
 
 
 def _info(args: argparse.Namespace) -> int:

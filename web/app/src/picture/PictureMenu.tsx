@@ -1,4 +1,6 @@
 import { legend, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
+import { useAnalyses, usePlugins } from '../analyses/hooks';
+import { trackColours } from '../analyses/legends';
 import { categoryLabel, columnLabel, count } from '../format';
 import { chips } from '../filters/filterState';
 import { useSetting, useViewer } from '../hooks';
@@ -7,6 +9,8 @@ import { clock, dateTime, dayName, duration, startOfDay } from '../time';
 import { Icon } from '../ui/Icon';
 import { Popover } from '../ui/Popover';
 import { type Caption, withCaption } from './picture';
+import { outdated, resultCaptions } from './resultCaptions';
+import { save } from './save';
 
 /** Saves the map as PNG, with or without what one needs to understand it later. */
 export function PictureMenu({
@@ -18,10 +22,10 @@ export function PictureMenu({
 }) {
   const viewer = useViewer();
   const [explained, setExplained] = useSetting('pictureWithLegend', true);
-  const save = async () => {
+  const make = async () => {
     try {
       const map = await viewer.screenshot();
-      download(explained ? await explain(map, current, viewer) : map, fileName(current, viewer));
+      save(explained ? await explain(map, current, viewer) : map, fileName(current, viewer));
     } catch (error) {
       onNotice(`The picture could not be made. ${error instanceof Error ? error.message : ''}`);
     }
@@ -45,12 +49,13 @@ export function PictureMenu({
             />
             With legend, period and source
           </label>
+          <Outdated />
           <p className="hint">PNG with twice the pixels of the screen.</p>
           <button
             type="button"
             onClick={() => {
               close();
-              void save();
+              void make();
             }}
           >
             Save
@@ -59,6 +64,28 @@ export function PictureMenu({
       )}
     </Popover>
   );
+}
+
+/** The picture would show a result beside filters that it was not calculated with. */
+function Outdated() {
+  const { analyses } = useViewer();
+  const plugins = usePlugins();
+  const results = outdated(useAnalyses());
+  const canRun = ({ analysis }: { analysis: string }) =>
+    plugins.list.some(({ id, analyses }) => analyses.some((info) => `${id}.${info.id}` === analysis));
+  return results.map((shown) => (
+    <div key={shown.analysis} className="stale" role="status">
+      <Icon name="warning" />
+      <span>
+        {shown.title}: filters or plugin have changed. The picture will say what it was calculated from.
+      </span>
+      {canRun(shown) && (
+        <button type="button" disabled={shown.job !== null} onClick={() => analyses.again(shown.analysis)}>
+          {shown.job ? 'Calculating…' : 'Run again'}
+        </button>
+      )}
+    </div>
+  ));
 }
 
 function explain(map: Blob, current: OpenDataset, viewer: ViewerApi): Promise<Blob> {
@@ -75,8 +102,14 @@ function explain(map: Blob, current: OpenDataset, viewer: ViewerApi): Promise<Bl
 
 function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
   const { detail, flights } = current;
-  const { timeWindow, cursor, filter, altitude, style: overrides } = viewer.store.get();
-  const model = viewer.style && legend(viewer.style[viewer.mode], overrides, flights, viewer.shown);
+  const { timeWindow, cursor, filter, altitude, style: overrides, showTracks } = viewer.store.get();
+  // Colours of a result are explained with that result.
+  const isOwn = trackColours(viewer.analyses.list) === null;
+  const model =
+    showTracks &&
+    isOwn &&
+    viewer.style &&
+    legend(viewer.style[viewer.mode], overrides, flights, viewer.shown);
   return {
     title: detail.title,
     period:
@@ -87,14 +120,21 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
     filters: chips(filter, altitude, flights)
       .map((chip) => chip.text)
       .join('   ·   '),
-    legend: model && {
-      ...model,
-      title: model.by !== null && flights.column(model.by) ? columnLabel(model.by) : model.title,
-      entries: model.entries.map((entry) => ({
-        ...entry,
-        label: model.by === null ? entry.label : categoryLabel(model.by, entry.label),
-      })),
-    },
+    legends: [
+      ...resultCaptions(viewer.analyses.list, viewer.plugins.list, detail),
+      ...(model
+        ? [
+            {
+              ...model,
+              title: model.by !== null && flights.column(model.by) ? columnLabel(model.by) : model.title,
+              entries: model.entries.map((entry) => ({
+                ...entry,
+                label: model.by === null ? entry.label : categoryLabel(model.by, entry.label),
+              })),
+            },
+          ]
+        : []),
+    ],
     source: `${sourceText(detail, viewer.foreignMap)}. Made with visualizAIR.`,
   };
 }
@@ -111,13 +151,4 @@ function fileName({ detail }: OpenDataset, viewer: ViewerApi): string {
   return `${detail.id} ${dateTime(cursor ?? timeWindow[0])
     .slice(0, 16)
     .replace(':', '')}.png`;
-}
-
-function download(picture: Blob, name: string): void {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(picture);
-  link.download = name;
-  link.click();
-  // The download reads the address only after this function has ended.
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }

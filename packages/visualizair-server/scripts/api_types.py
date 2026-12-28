@@ -34,9 +34,14 @@ def first_line(text: str) -> str:
 
 
 def checksum(text: str) -> str:
-    # The version of the server says nothing about the interface.
+    # The version of the server says nothing about the interface, and the names of the states of HTTP ("Unprocessable
+    # Content") are those of the Python that runs.
     content = json.loads(text)
     content["info"].pop("version")
+    for path in content["paths"].values():
+        for method in path.values():
+            for answer in method["responses"].values():
+                answer.pop("description", None)
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:16]
 
 

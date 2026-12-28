@@ -8,6 +8,7 @@ const KEYS: [string, string][] = [
   ['F', 'Show the whole area'],
   ['G', 'Go to the selected flight'],
   ['2 and 3', 'Flat map or 3D'],
+  ['T', 'Hide or show the tracks'],
   ['H', 'Hide or show all panels'],
   ['Esc', 'Clear the selection, or cancel drawing'],
   ['?', 'This help'],
@@ -20,6 +21,7 @@ const POINTER: [string, string][] = [
   ['Double-click the timeline', 'Whole recording'],
   ['Right-drag the map in 3D', 'Tilt and turn'],
   ['Click a flight in the list', 'Select. A double click also goes there'],
+  ['Click an airport of a result', 'Show only its flights. Once more, all again'],
 ];
 
 export function Help({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -31,7 +33,7 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
   return (
     <dialog
       ref={dialog}
-      className="help"
+      className="dialog help"
       aria-labelledby="help-title"
       onClose={onClose}
       onClick={(event) => {

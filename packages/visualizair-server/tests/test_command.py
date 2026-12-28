@@ -118,12 +118,14 @@ def test_without_a_wish_the_next_free_port_is_taken(monkeypatch):
         (["{data}", "--basemap", "{data}/small day/manifest.json"], "not a MapLibre style"),
         (["{data}", "--allow-host", "a.org"], "together with --basemap"),
         (["{data}", "--host", "256.0.0.1"], "Cannot listen"),
+        (["{data}", "--plugins", "{data}/none"], "--plugins: {data}/none is not a folder"),
+        (["{data}", "--import-from", "{data}/none"], "--import-from: {data}/none is not a folder"),
     ],
 )
 def test_mistakes_are_explained(data, capsys, arguments, message):
     assert cli.main(["serve", "--no-open", *(argument.format(data=data) for argument in arguments)]) == 2
     error = capsys.readouterr().err
-    assert message in error and "Traceback" not in error
+    assert message.format(data=data) in error and "Traceback" not in error
 
 
 @pytest.mark.parametrize(

@@ -8,16 +8,17 @@ import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cache
-from itertools import islice
+from itertools import chain, islice
 from typing import Any, Literal
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
 
 from .colors import UnknownName, suggest
 from .match import matches_text
+from .plugins import Settings, check_settings
 from .positions import Path, Positions
-from .schema import ALTERNATIVE, NO_DATES, NOT_YET, StyleFile, json_schema
+from .schema import ALTERNATIVE, NO_DATES, NOT_YET, PluginSettings, StyleFile, json_schema
 from .vocabulary import COLUMNS, VARIABLES, Column
 
 MODES = ("dark", "light")
@@ -105,25 +106,42 @@ def _syntax_message(message: str, text: str) -> tuple[str, int]:
     return f"not valid TOML: {reason}" + (f". Perhaps: {hint}" if hint else ""), number
 
 
-def check(document: dict[str, Any], positions: Positions, default: dict[str, Any]) -> list[StyleProblem]:
-    """Everything that can be judged without merging the file with the ``default`` style."""
+def names_in(section: str, *documents: dict[str, Any]) -> dict[str, None]:
+    """The names in a section such as "palette", for any mode, in the order of the files."""
+    parts = (part for document in documents for _, part in _parts(document))
+    return dict.fromkeys(name for part in parts for name in _table(part, section))
+
+
+def check(
+    document: dict[str, Any], positions: Positions, default: dict[str, Any], plugins: Settings | None
+) -> list[StyleProblem]:
+    """Everything that can be judged without merging the file with the ``default`` style.
+
+    ``plugins`` are the defaults of the plugins; with None, their settings are not looked at.
+    """
     parts = list(_parts(document))
-    everything = [part for _, part in (*_parts(default), *parts)]
-    names = {name: None for part in everything for name in _table(part, "palette")}
-    scales = {name: None for part in everything for name in _table(part, "scales")}
+    names, scales = names_in("palette", default, document), names_in("scales", default, document)
 
     problems = []
     try:
         StyleFile.model_validate(document, context={"palette": names})
     except ValidationError as error:
-        found = error.errors(include_url=False)[:MAX_PROBLEMS]
-        problems += [_shape_problem(details, positions) for details in found]
+        shapes = error.errors(include_url=False)[:MAX_PROBLEMS]
+        problems += [_shape_problem(details, positions) for details in shapes]
     references = (
         ((*prefix, "tracks", *path), *rest)
         for prefix, part in parts
         for path, *rest in _references(_table(part, "tracks"), scales)
     )
-    for path, message, severity, column in islice(references, MAX_PROBLEMS - len(problems)):
+    settings = (
+        ((*prefix, "plugins", *path), *rest, None)
+        for prefix, part in (parts if plugins is not None else ())
+        for path, *rest in check_settings(
+            _table(part, "plugins"), plugins, names_in("palette", default), names
+        )
+    )
+    found = chain(references, settings)
+    for path, message, severity, column in islice(found, MAX_PROBLEMS - len(problems)):
         problems.append(StyleProblem(positions.line(path), path_text(path), message, severity, column))
     problems.sort(key=lambda problem: problem.line or 0)
     if len(problems) == MAX_PROBLEMS:
@@ -131,6 +149,16 @@ def check(document: dict[str, Any], positions: Positions, default: dict[str, Any
             StyleProblem(None, "", "there may be more problems; no further ones are listed", "note")
         )
     return problems
+
+
+def check_declaration(document: dict[str, Any], positions: Positions) -> list[StyleProblem]:
+    """Mistakes in the style.toml of a plugin, which declares its settings."""
+    try:
+        TypeAdapter(PluginSettings).validate_python(document)
+    except ValidationError as error:
+        shapes = error.errors(include_url=False)[:MAX_PROBLEMS]
+        return [_shape_problem(details, positions) for details in shapes]
+    return []
 
 
 def _parts(document: dict[str, Any]) -> Iterator[tuple[Path, dict[str, Any]]]:

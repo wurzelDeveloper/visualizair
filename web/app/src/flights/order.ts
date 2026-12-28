@@ -1,10 +1,6 @@
 import type { FlightTable } from '@visualizair/sdk';
-import { columnIndex } from '../filters/columnIndex';
-
-export interface SortOrder {
-  column: string;
-  descending: boolean;
-}
+import { columnIndex, type ColumnIndex } from '../filters/columnIndex';
+import type { SortOrder } from '../ui/VirtualTable';
 
 const known = new WeakMap<FlightTable, Map<string, Int32Array>>();
 
@@ -21,9 +17,13 @@ export function sortedIndices(flights: FlightTable, { column, descending }: Sort
 function sort(flights: FlightTable, column: string, descending: boolean): Int32Array {
   const data = flights.column(column);
   if (data && !ArrayBuffer.isView(data)) return sortText(flights, column, descending);
-  const order = Int32Array.from({ length: flights.length }, (_, i) => i);
-  if (!data) return order;
-  const numbers = data as Float64Array;
+  if (!data) return Int32Array.from({ length: flights.length }, (_, i) => i);
+  return orderOfNumbers(data as Float64Array, descending);
+}
+
+/** Row numbers in the order of the values, rows without a number last. Equal ones keep their order. */
+export function orderOfNumbers(numbers: ArrayLike<number>, descending: boolean): Int32Array {
+  const order = Int32Array.from({ length: numbers.length }, (_, i) => i);
   const sign = descending ? -1 : 1;
   return order.sort((a, b) => {
     const x = numbers[a]!;
@@ -33,9 +33,12 @@ function sort(flights: FlightTable, column: string, descending: boolean): Int32A
   });
 }
 
-/** Sorts the different values once and then places the flights by counting. */
 function sortText(flights: FlightTable, column: string, descending: boolean): Int32Array {
-  const { values, codes } = columnIndex(flights, column)!;
+  return orderOfTexts(columnIndex(flights, column)!, descending);
+}
+
+/** Sorts the different values once and then places the rows by counting. */
+export function orderOfTexts({ values, codes }: ColumnIndex, descending: boolean): Int32Array {
   const texts = values.map((value) => (value === null ? null : String(value)));
   const ranked = texts.map((_, code) => code);
   const sign = descending ? -1 : 1;

@@ -1,0 +1,440 @@
+/* ---------------------------------------------------------------- list */
+.analyses {
+  flex: 1;
+  min-height: 0;
+}
+.analysis-group {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.analysis-group > h3 {
+  padding: 4px 12px;
+}
+.analysis-group li button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 8px;
+  width: 100%;
+  height: auto;
+  padding: 6px 10px 7px 12px;
+  text-align: left;
+  white-space: normal;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.analysis-group li button:hover {
+  background: var(--hover);
+}
+.analysis-group li button:focus-visible {
+  outline-offset: -2px;
+}
+.analysis-group .title {
+  font-weight: 600;
+}
+.analysis-group .title .hint {
+  margin-left: 8px;
+  font-weight: 400;
+}
+.analysis-group li button > .hint {
+  grid-column: 1;
+}
+.analysis-group li button > .icon {
+  grid-area: 1 / 2 / span 2;
+  color: var(--text-muted);
+}
+.own-analysis {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.more-analyses {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---------------------------------------------------------------- form */
+.form-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.section > .form-head {
+  justify-content: flex-start;
+  margin-left: -6px;
+}
+.form-head.back {
+  padding: 8px 12px 2px 6px;
+}
+.description {
+  margin-bottom: 10px;
+}
+.param-form {
+  display: grid;
+  gap: 10px;
+}
+.param {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px;
+  align-items: center;
+  gap: 2px 10px;
+}
+.param.wide,
+.param > .check,
+.param > .hint,
+.param > .mistake {
+  grid-column: 1 / -1;
+}
+.param.wide > * {
+  grid-column: 1 / -1;
+}
+.param > .check {
+  align-items: flex-start;
+}
+.param > .check input {
+  margin-top: 3px;
+}
+.param > .check ~ .hint {
+  margin-left: 21px;
+}
+.param .name,
+.param > .hint {
+  overflow-wrap: anywhere;
+}
+.param select {
+  width: 100%;
+  min-width: 0;
+}
+.param .value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.param .value input {
+  flex: 1;
+  min-width: 0;
+}
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.form-actions .primary {
+  min-width: 90px;
+}
+
+/* ---------------------------------------------------------------- result */
+.result-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.result-card > header,
+.panel-card > header {
+  margin: 0 -6px 0 0;
+}
+.result-card h3,
+.panel-card h3 {
+  font-size: 1.077em;
+}
+.settings {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: -8px;
+}
+.settings p {
+  text-wrap: pretty;
+}
+.settings button {
+  flex: none;
+  height: 20px;
+  margin: 0 -5px 0 auto;
+}
+.job,
+.stale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.job {
+  flex-wrap: wrap;
+}
+.job progress {
+  flex-basis: 100%;
+  width: 100%;
+  height: 6px;
+}
+.job .hint {
+  flex: 1;
+  min-width: 0;
+}
+.stale > .icon,
+.failure > .icon,
+.plugin-problems .icon {
+  color: var(--warning);
+}
+.failure > .icon,
+.plugin-problems li > .icon {
+  margin-top: 2px;
+  color: var(--error);
+}
+.stale span {
+  flex: 1;
+}
+.failure {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.failure button {
+  margin-top: 8px;
+}
+.analyses summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.analyses pre {
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 8px;
+  overflow: auto;
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: var(--small);
+  background: var(--field);
+  border-radius: var(--radius);
+}
+.findings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.findings[aria-busy='true'] {
+  opacity: 0.55;
+}
+.basis {
+  margin-top: -4px;
+}
+/* Fields between thin lines, as in the details of a flight. */
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--line);
+}
+.tiles > div {
+  padding: 4px 8px 5px 0;
+  border-top: 1px solid var(--line);
+}
+.tiles > div.wide,
+.tiles > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.tiles dt {
+  color: var(--text-muted);
+  font-size: var(--small);
+}
+.tiles dd {
+  font-size: 1.15em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tiles .wide dd {
+  font-size: 1em;
+}
+.layers li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -5px;
+}
+.layers .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layers input {
+  flex: none;
+  width: 96px;
+}
+.findings figcaption,
+.caption {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+}
+.findings .name {
+  font-weight: 600;
+}
+.layers .name {
+  font-weight: 400;
+}
+.findings figcaption .name {
+  flex: 1;
+}
+.caption .fold {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  margin-left: -5px;
+  padding: 0;
+  border: 0;
+}
+.caption .fold:not(:hover) {
+  background: none;
+}
+.caption .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preview {
+  display: flex;
+  margin: 0 -12px;
+  border-block: 1px solid var(--line);
+}
+.preview .grid {
+  overscroll-behavior: auto;
+}
+.table-block > .hint {
+  margin-top: 4px;
+}
+.result-notes {
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted);
+}
+.follow {
+  padding-top: 2px;
+}
+
+/* ---------------------------------------------------------------- charts */
+.chart {
+  position: relative;
+}
+.chart-place {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.chart svg,
+.chart canvas {
+  display: block;
+}
+.chart > .icon-button {
+  position: absolute;
+  top: -26px;
+  right: 26px;
+}
+.chart-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border-radius: var(--radius);
+}
+.chart-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  max-width: 320px;
+  padding: 4px 9px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.chart-tooltip div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+.chart-tooltip span {
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- below the map */
+.drawer {
+  position: absolute;
+  inset: auto var(--details-width) 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-top: 1px solid var(--line-strong);
+}
+.drawer > header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px 3px 12px;
+}
+.drawer > header .icon-button {
+  align-self: center;
+}
+.drawer > .hint {
+  padding: 4px 12px;
+  border-top: 1px solid var(--line);
+}
+.drawer .chart {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 12px 10px;
+}
+.drawer .chart-place {
+  height: 100%;
+}
+.drawer .chart > .icon-button {
+  top: -30px;
+  right: 34px;
+}
+.drawer .chart-image {
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.grip {
+  position: absolute;
+  inset: -4px 0 auto;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.grip:hover,
+.grip:focus-visible {
+  outline: none;
+  background: linear-gradient(var(--accent), var(--accent)) center / 100% 2px no-repeat;
+}
+
+/* ---------------------------------------------------------------- problems, panels, label on the map */
+.plugin-problems li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.plugin-panel {
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
+.hover-label > .result-label {
+  display: block;
+  max-width: 300px;
+  padding: 5px 9px 6px;
+  white-space: normal;
+}
+.result-label dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  white-space: nowrap;
+}
+.result-label dt {
+  color: var(--text-muted);
+}

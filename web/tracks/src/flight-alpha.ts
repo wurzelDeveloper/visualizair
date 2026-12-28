@@ -15,3 +15,14 @@ export function flightAlpha(opacity: number, ownColor: boolean, absolute = false
   const share = Math.max(1, Math.round(SHARES * Math.sqrt(Math.min(opacity, 1))));
   return share + (absolute ? ABSOLUTE : 0) + (ownColor ? OWN_COLOR : 0);
 }
+
+/** The byte of the same flight with a colour of its own instead of the ramp. */
+export function ownColorAlpha(alpha: number): number {
+  return alpha === 0 ? 0 : alpha | OWN_COLOR;
+}
+
+/** The byte of the same flight with a part of its opacity. */
+export function fainterAlpha(alpha: number, opacity: number): number {
+  if (alpha === 0) return 0;
+  return (alpha & ~SHARES) | Math.max(1, Math.round((alpha & SHARES) * Math.sqrt(opacity)));
+}

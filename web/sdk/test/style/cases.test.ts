@@ -1,6 +1,7 @@
 /** The same cases as in packages/visualizair/tests/test_style_cases.py. */
 import { expect, test } from 'vitest';
 import { flightAlpha } from '@visualizair/tracks';
+import { scaleIndex } from '../../src/style/columnPaint.ts';
 import { autoOpacity, flightColors, packedColor } from '../../src/style/index.ts';
 import type { ResolvedScale, ResolvedStyle } from '../../src/types.ts';
 import { builtIn, readShared, styleWith, tableOf } from './table.ts';
@@ -12,9 +13,12 @@ interface Case {
   flights: Record<string, string | number | boolean | null>[];
   expected: [color: string | null, opacity: number][];
 }
-const { cases, auto_opacity: autoCases } = readShared<{ cases: Case[]; auto_opacity: [number, number][] }>(
-  'style_cases.json',
-);
+interface Shared {
+  cases: Case[];
+  auto_opacity: [number, number][];
+  scale_index: { value: number; domain: [number, number]; log: boolean; index: number }[];
+}
+const { cases, auto_opacity: autoCases, scale_index: indexCases } = readShared<Shared>('style_cases.json');
 /** Of all tracks, unless a case has another one. */
 const OPACITY = 0.15;
 
@@ -48,4 +52,17 @@ test.each(cases)('$name', ({ tracks, scales = {}, flights, expected }) => {
 
 test.each(autoCases)('the automatic opacity of %i flights is %f', (flights, opacity) => {
   expect(autoOpacity(flights)).toBeCloseTo(opacity, 3);
+});
+
+test.each(indexCases)('$value on $domain, log: $log', ({ value, domain, log, index }) => {
+  expect(scaleIndex(value, domain, log)).toBe(index);
+});
+
+test('the built-in style brings what results of analyses need', () => {
+  for (const { scales, plugins } of [builtIn.dark, builtIn.light]) {
+    expect(scales.density!.type).toBe('log');
+    for (const name of ['viridis', 'magma', 'inferno', 'plasma'])
+      expect(scales[name]!.colors).toHaveLength(256);
+    expect(plugins).toEqual({});
+  }
 });

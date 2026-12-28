@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import type { LegendEntry, LegendModel, OpenDataset } from '@visualizair/sdk';
+import { useAnalyses } from '../analyses/hooks';
+import { trackColours } from '../analyses/legends';
 import { categoryLabel, columnLabel, count } from '../format';
-import { useStateKey } from '../hooks';
+import { useStateKey, useViewer } from '../hooks';
+import { IconButton } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Popover } from '../ui/Popover';
 import { LookPanel } from './LookPanel';
@@ -11,20 +14,45 @@ const SHORT = 8;
 
 /** What the colours on the map mean. Its button opens the controls for them. */
 export function Legend({ model, current }: { model: LegendModel; current: OpenDataset }) {
+  const viewer = useViewer();
   const overrides = useStateKey('style');
+  const showTracks = useStateKey('showTracks');
+  const colouredBy = trackColours(useAnalyses());
   const changed = Object.keys(overrides).length > 0;
   // Columns of the engine get the same words as in the filters.
   const column = model.by !== null && !model.unit && !model.ramp ? model.by : null;
+  const eye = (
+    <IconButton
+      icon={showTracks ? 'eye' : 'eyeOff'}
+      label={showTracks ? 'Hide all tracks' : 'Show the tracks'}
+      shortcut="T"
+      className="eye"
+      aria-pressed={showTracks}
+      onClick={() => viewer.store.set({ showTracks: !showTracks })}
+    />
+  );
+  if (!showTracks)
+    return (
+      <section className="legend" aria-label="Legend">
+        <header>
+          {eye}
+          <h2 className="hint">Tracks are hidden</h2>
+        </header>
+      </section>
+    );
   return (
     <section className="legend" aria-label="Legend">
       <header>
+        {eye}
         <h2>
-          {column
-            ? columnLabel(column)
-            : model.by && current.flights.column(model.by)
-              ? columnLabel(model.by)
-              : model.title}
-          {model.unit && <span className="unit"> {model.unit}</span>}
+          {colouredBy !== null
+            ? `Coloured by ${colouredBy}`
+            : column
+              ? columnLabel(column)
+              : model.by && current.flights.column(model.by)
+                ? columnLabel(model.by)
+                : model.title}
+          {colouredBy === null && model.unit && <span className="unit"> {model.unit}</span>}
         </h2>
         <Popover
           label="Change colours and lines"
@@ -43,14 +71,18 @@ export function Legend({ model, current }: { model: LegendModel; current: OpenDa
           {() => <LookPanel current={current} />}
         </Popover>
       </header>
-      {model.ramp && <Ramp ramp={model.ramp} />}
-      <Entries entries={model.entries} label={(text) => (column ? categoryLabel(column, text) : text)} />
-      {model.missing && (
-        <ul className="entries">
-          <Entry entry={model.missing} />
-        </ul>
+      {colouredBy === null && (
+        <>
+          {model.ramp && <Ramp ramp={model.ramp} />}
+          <Entries entries={model.entries} label={(text) => (column ? categoryLabel(column, text) : text)} />
+          {model.missing && (
+            <ul className="entries">
+              <Entry entry={model.missing} />
+            </ul>
+          )}
+        </>
       )}
-      {model.rules.length > 0 && (
+      {colouredBy === null && model.rules.length > 0 && (
         <>
           <h3>Rules of the style file</h3>
           <Entries entries={model.rules} label={(text) => text} />
@@ -60,7 +92,7 @@ export function Legend({ model, current }: { model: LegendModel; current: OpenDa
   );
 }
 
-function Ramp({ ramp }: { ramp: NonNullable<LegendModel['ramp']> }) {
+export function Ramp({ ramp }: { ramp: NonNullable<LegendModel['ramp']> }) {
   const image = useMemo(() => {
     const stops = Array.from(
       { length: 33 },
@@ -88,7 +120,7 @@ function Ramp({ ramp }: { ramp: NonNullable<LegendModel['ramp']> }) {
   );
 }
 
-function Entries({ entries, label }: { entries: LegendEntry[]; label: (text: string) => string }) {
+export function Entries({ entries, label }: { entries: LegendEntry[]; label: (text: string) => string }) {
   const [open, setOpen] = useState(false);
   if (entries.length === 0) return null;
   const many = entries.length > SHORT + 1;
@@ -108,7 +140,7 @@ function Entries({ entries, label }: { entries: LegendEntry[]; label: (text: str
   );
 }
 
-function Entry({ entry }: { entry: LegendEntry }) {
+export function Entry({ entry }: { entry: LegendEntry }) {
   return (
     <li>
       {entry.color ? (

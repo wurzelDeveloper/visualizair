@@ -10,6 +10,7 @@ export interface Notice {
   kind: 'error' | 'info';
   text: string;
   detail?: string;
+  action?: { label: string; run: () => void };
 }
 
 interface NoticeBoxProps {

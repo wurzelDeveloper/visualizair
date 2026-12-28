@@ -106,6 +106,22 @@ class Library:
     def get(self, id: str) -> Entry | None:
         return self._entries.get(id)
 
+    def at(self, path: str | Path) -> Entry | None:
+        """The dataset in this folder, whichever way leads there."""
+        try:
+            wanted = Path(path).resolve()
+            return next((entry for entry in self.entries() if entry.path.resolve() == wanted), None)
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    @property
+    def folders(self) -> list[Path]:
+        return list(self._roots)
+
+    def folder_for_new(self) -> Path | None:
+        """The first served folder that contains datasets and is not one itself."""
+        return next((root for root in self._roots if not (root / MANIFEST).exists()), None)
+
     def refresh(self) -> bool:
         """Look at the folders again. Returns whether a dataset came, went or changed.
 
@@ -117,7 +133,7 @@ class Library:
             problems: list[str] = []
             for path in self._folders(problems):
                 try:
-                    version = _version(path)
+                    version = version_of(path)
                     entry = known.get(path)
                     if version and not (entry and entry.version == version):
                         entry = Entry(self._id_of(path), path, version) if is_dataset(path) else None
@@ -178,7 +194,7 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:6]
 
 
-def _version(folder: Path) -> str | None:
+def version_of(folder: Path) -> str | None:
     """Changes with every import, and with the program, because another one may pack the same data differently."""
     try:
         manifest, flights = ((folder / name).stat() for name in (MANIFEST, "flights.parquet"))

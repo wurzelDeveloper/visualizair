@@ -2,6 +2,7 @@
  * Fails to compile if an answer of the server differs from what the page expects. Run by `scripts/api_types.py`.
  */
 import type { components } from '../../../web/sdk/src/api.gen.ts';
+import type * as plugins from '../../../web/sdk/src/plugin/types.ts';
 import type * as page from '../../../web/sdk/src/types.ts';
 
 type Server = components['schemas'];
@@ -22,3 +23,18 @@ same<Same<Server['TrackStyle'], page.ResolvedStyle['tracks']>>();
 same<Same<Server['ResolvedStyle'], page.ResolvedStyle>>();
 same<Same<Server['StyleProblem'], page.StyleProblem>>();
 same<Same<Server['StyleAnswer'], page.StyleAnswer>>();
+
+same<Same<Server['AnalysisInfo'], plugins.AnalysisInfo>>();
+same<Same<Server['PluginInfo'], plugins.PluginInfo>>();
+same<Same<Server['PluginProblem'], plugins.PluginProblem>>();
+same<Same<Server['PluginsAnswer'], plugins.PluginsAnswer>>();
+same<Same<Server['AnalysisScope'], plugins.AnalysisScope>>();
+same<Same<Server['AnalysisRequest'], plugins.AnalysisRequest>>();
+same<Same<Server['Job'], plugins.Job>>();
+same<Same<Server['ColumnInfo'], plugins.ColumnInfo>>();
+same<Same<Server['TableInfo'], plugins.TableInfo>>();
+same<Same<Server['ResultInfo'], plugins.ResultInfo>>();
+same<Same<Server['FolderAnswer'], plugins.FolderAnswer>>();
+same<Same<Server['ImportRequest'], plugins.ImportRequest>>();
+same<Same<Server['InspectionAnswer'], plugins.InspectionAnswer>>();
+same<Same<Server['ImportSettings'], plugins.ImportSettings>>();

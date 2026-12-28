@@ -5,7 +5,7 @@ import { columnIndex, countValues, endsLow, filterColumns, toggleValue } from '.
 import { chips, passingWithout, passingWithoutBand } from '../src/filters/filterState';
 import { flightTable } from './table';
 
-const none: FlightFilter = { text: '', columns: {}, area: null };
+const none: FlightFilter = { text: '', columns: {}, area: null, flights: null };
 
 describe('columnIndex', () => {
   it('counts values, and treats empty text and NaN as missing', () => {
@@ -101,6 +101,7 @@ it('puts every active filter into words', () => {
         [1, 1],
       ],
     },
+    flights: { ids: [4, 7], label: 'Arrivals EDDF', version: '1' },
   };
   const flights = flightTable({ first_seen: Float64Array.of(0) }, { first_seen: 'date' });
   expect(chips(filter, [null, 3048], flights).map((chip) => chip.text)).toEqual([
@@ -112,6 +113,7 @@ it('puts every active filter into words', () => {
     'Highest 1,000 to 10,000 ft',
     'first_seen from 2026-09-18',
     'Area with 3 corners',
+    'Arrivals EDDF · 2 flights',
   ]);
   expect(chips(none, [null, null], flights)).toEqual([]);
 });

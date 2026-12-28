@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, type Page } from '@playwright/test';
@@ -11,6 +11,8 @@ export interface Server {
   address: string;
   origin: string;
   style: string;
+  /** Its folder for plugins. */
+  plugins: string;
 }
 
 /** The real server on a free port, with its own style file and an empty folder for saved views. */
@@ -21,9 +23,18 @@ export async function startServer(
   const settings = mkdtempSync(join(tmpdir(), 'visualizair-e2e-'));
   const style = join(settings, 'style.toml');
   writeFileSync(style, 'version = 1\n');
+  // The folder that the server uses by itself.
+  const plugins = join(settings, 'visualizair', 'plugins');
+  mkdirSync(plugins, { recursive: true });
   // Without --port the server looks for a free one itself, starting at its usual port.
   const child = spawn(VISUALIZAIR, ['serve', ...folders, '--no-open', '--style', style, ...options], {
-    env: { ...process.env, XDG_DATA_HOME: settings, XDG_CONFIG_HOME: settings, LOCALAPPDATA: settings },
+    env: {
+      ...process.env,
+      XDG_DATA_HOME: settings,
+      XDG_CONFIG_HOME: settings,
+      XDG_CACHE_HOME: settings,
+      LOCALAPPDATA: settings,
+    },
   });
   const address = await printedAddress(child);
   const stop = async () => {
@@ -32,7 +43,7 @@ export async function startServer(
     await ended;
     rmSync(settings, { recursive: true, force: true });
   };
-  return { address, origin: new URL(address).origin, style, stop };
+  return { address, origin: new URL(address).origin, style, plugins, stop };
 }
 
 function printedAddress(child: ChildProcess): Promise<string> {
@@ -101,7 +112,21 @@ export class ViewerPage {
     return { x: plot.x + share * plot.width, y: plot.y + 20 };
   }
 
-  tab = (name: 'Filters' | 'Flights') => this.page.getByRole('tab', { name }).click();
+  tab = (name: 'Filters' | 'Flights' | 'Analyses') => this.page.getByRole('tab', { name }).click();
+  /** Opens the form of an analysis from the list. */
+  async form(title: string): Promise<void> {
+    await this.tab('Analyses');
+    // From the form of another one.
+    const back = this.page.getByRole('button', { name: 'Back', exact: true });
+    if (await back.isVisible()) await back.click();
+    const another = this.page.getByRole('button', { name: 'Another analysis' });
+    if (await another.isVisible()) await another.click();
+    await this.page.getByRole('button', { name: new RegExp(`^${title}`) }).click();
+  }
+  run = () => this.page.getByRole('button', { name: 'Run', exact: true }).click();
+  /** What the page shows of an analysis. */
+  result = (title: string) => this.page.locator('.result-card').filter({ hasText: title });
+
   details = () => this.page.getByRole('complementary', { name: 'Selected flight' });
   row = (callsign: string) => this.page.getByRole('row').filter({ hasText: callsign });
 }
@@ -140,5 +165,12 @@ export const test = base.extend<Fixtures, { server: Server }>({
     await use(viewer);
   },
 });
+
+/** Puts the plugin of the tests into the folder of a server, and gives its place. */
+export function addPlugin(server: Server): string {
+  const folder = join(server.plugins, 'lab');
+  cpSync(join(import.meta.dirname, 'plugins/lab'), folder, { recursive: true });
+  return folder;
+}
 
 export { expect };

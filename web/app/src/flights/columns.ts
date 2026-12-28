@@ -1,5 +1,7 @@
 import type { FlightTable } from '@visualizair/sdk';
+import { columnLabel } from '../format';
 import { DAY } from '../time';
+import type { VirtualColumn } from '../ui/VirtualTable';
 
 const WIDTHS: Record<string, number> = {
   callsign: 72,
@@ -39,24 +41,19 @@ const SHORT_LABELS: Record<string, string> = {
   destination: 'Dest.',
 };
 
-export interface TableColumn {
-  key: string;
-  width: number;
-  numeric: boolean;
-  shortLabel: string | null;
-}
-
-export function tableColumn(flights: FlightTable, key: string, days: boolean): TableColumn {
+export function tableColumn(flights: FlightTable, key: string, days: boolean): VirtualColumn {
   const numeric = ArrayBuffer.isView(flights.column(key));
   const isTime = key === 'start' || key === 'end';
   const kind = isTime ? null : flights.kind(key);
   return {
     key,
     numeric,
+    largestFirst: numeric && !isTime && kind === null,
     width:
       (WIDTHS[key] ?? (kind === 'time' ? 138 : kind === 'date' ? 84 : numeric ? 84 : 110)) +
       (isTime && days ? 22 : 0),
-    shortLabel: SHORT_LABELS[key] ?? null,
+    label: columnLabel(key),
+    head: SHORT_LABELS[key],
   };
 }
 

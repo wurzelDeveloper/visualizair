@@ -141,3 +141,19 @@ export function useMediaQuery(query: string): boolean {
   );
   return useSyncExternalStore(subscribe, () => matchMedia(query).matches);
 }
+
+/** Tells the viewer how much of the map a panel covers. What the camera goes to is centred in the rest. */
+export function useInset(
+  side: 'right' | 'bottom',
+  panel: RefObject<HTMLElement | null>,
+  size?: number,
+): void {
+  const viewer = useViewer();
+  useEffect(() => {
+    const set = (pixels: number) =>
+      (viewer.insets = { top: 0, right: 0, bottom: 0, left: 0, ...viewer.insets, [side]: pixels });
+    const { offsetWidth = 0, offsetHeight = 0 } = panel.current ?? {};
+    set(side === 'right' ? offsetWidth : offsetHeight);
+    return () => void set(0);
+  }, [viewer, side, panel, size]);
+}

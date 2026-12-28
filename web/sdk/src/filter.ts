@@ -15,15 +15,9 @@ export function visibleFlights(
   areaIds: ArrayLike<number> | null,
   [lowest, highest]: Range = [null, null],
 ): Uint8Array {
-  const visible = new Uint8Array(flights.length);
-  if (filter.area && areaIds) {
-    for (let i = 0; i < areaIds.length; i++) {
-      const index = flights.indexOf(areaIds[i]!);
-      if (index >= 0) visible[index] = 1;
-    }
-  } else {
-    visible.fill(1);
-  }
+  const visible = new Uint8Array(flights.length).fill(1);
+  if (filter.area && areaIds) keepOnly(visible, areaIds, flights);
+  if (filter.flights) keepOnly(visible, filter.flights.ids, flights);
   for (const [column, condition] of Object.entries(filter.columns)) {
     applyCondition(visible, flights.column(column), condition);
   }
@@ -40,6 +34,15 @@ export function visibleFlights(
     }
   }
   return visible;
+}
+
+function keepOnly(visible: Uint8Array, ids: ArrayLike<number>, flights: FlightTable): void {
+  const wanted = new Uint8Array(visible.length);
+  for (let i = 0; i < ids.length; i++) {
+    const index = flights.indexOf(ids[i]!);
+    if (index >= 0) wanted[index] = 1;
+  }
+  for (let i = 0; i < visible.length; i++) if (wanted[i] === 0) visible[i] = 0;
 }
 
 export interface FacetValue {

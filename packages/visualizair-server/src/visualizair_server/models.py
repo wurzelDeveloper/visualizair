@@ -160,6 +160,7 @@ class ResolvedStyle(SnakeModel):
     scales: dict[str, ResolvedScale]
     tracks: TrackStyle
     basemap: dict[str, str | float]
+    plugins: dict[str, dict[str, Scalar]]
 
 
 class StyleProblem(SnakeModel):
@@ -178,6 +179,293 @@ class StyleAnswer(SnakeModel):
     problems: list[StyleProblem]
 
 
+# --- Plugins, analyses and results ------------------------------------------------------------------------------
+
+
+class AnalysisInfo(Model):
+    id: str
+    title: str
+    description: str
+    parameters: dict[str, Any] = Field(description="JSON schema of an object whose properties have defaults")
+
+
+class PluginInfo(Model):
+    id: str
+    title: str
+    description: str
+    version: str
+    bundled: bool
+    analyses: list[AnalysisInfo]
+    web: str | None
+
+
+class PluginProblem(Model):
+    plugin: str
+    message: str
+    file: str | None
+    line: int | None
+    detail: str | None
+    hint: bool
+
+
+class PluginsAnswer(Model):
+    plugins: list[PluginInfo]
+    problems: list[PluginProblem]
+
+
+class ScopeLimits(Model):
+    start: Moment | None
+    end: Moment | None
+    altitude_min: float | None = Field(description="metres")
+    altitude_max: float | None = Field(description="metres")
+
+
+class AnalysisScope(ScopeLimits):
+    flight_bits: str | None = Field(
+        description="one bit per flight index, lowest bit first, base64; null for all flights"
+    )
+
+
+class AnalysisRequest(Model):
+    dataset: str
+    params: dict[str, Any]
+    scope: AnalysisScope
+
+
+class JobError(Model):
+    message: str
+    detail: str | None
+
+
+class Job(Model):
+    id: str
+    kind: Literal["analysis", "import"]
+    title: str
+    state: Literal["waiting", "running", "done", "failed", "cancelled"]
+    progress: float
+    text: str
+    result: str | None
+    error: JobError | None
+
+
+class ResultScope(ScopeLimits):
+    flights: int
+    where: str | None = Field(description="condition in SQL that a notebook has added")
+
+
+class Fact(Model):
+    label: str
+    value: int | float | str
+
+
+class ColumnInfo(Model):
+    name: str
+    title: str
+    unit: str
+    decimals: int | None
+    hidden: bool
+    kind: Literal["number", "text", "boolean", "time", "list"]
+
+
+class FlightsLink(Model):
+    table: str
+    on: str
+    flight: str
+
+
+class TableInfo(Model):
+    name: str
+    title: str
+    rows: int
+    truncated: bool
+    columns: list[ColumnInfo]
+    flights: FlightsLink | None
+
+
+class VegaChart(Model):
+    kind: Literal["vega-lite"]
+    title: str
+    spec: dict[str, Any]
+
+
+class ImageChart(Model):
+    kind: Literal["image"]
+    title: str
+
+
+class FixedColor(Model):
+    color: str
+
+
+class ColumnColor(Model):
+    by: str
+    scale: str | None
+    type: Literal["linear", "log"] | None
+    domain: tuple[float, float] | None
+    values: list[str] | None
+    colors: list[str] | None = Field(None, description="of a colour map that is not in the style")
+
+
+Color = FixedColor | ColumnColor
+
+
+class LayerBase(Model):
+    id: str
+    title: str
+    table: str
+    tooltip: list[str]
+    opacity: float | None
+    visible: bool
+
+
+class HexagonsLayer(LayerBase):
+    kind: Literal["hexagons"]
+    cell: str
+    level: int
+    fill: Color
+
+
+class ColumnRadius(Model):
+    by: str
+    max: float
+    range: tuple[float, float]
+
+
+class PointsLayer(LayerBase):
+    kind: Literal["points"]
+    longitude: str
+    latitude: str
+    radius: float | ColumnRadius
+    fill: Color
+    label: str | None
+
+
+class LinesLayer(LayerBase):
+    kind: Literal["lines"]
+    start: tuple[str, str]
+    end: tuple[str, str]
+    color: Color
+    width: float
+
+
+class PolygonsLayer(LayerBase):
+    kind: Literal["polygons"]
+    ring: str
+    fill: Color
+    line: str | None
+
+
+class FlightsLayer(LayerBase):
+    kind: Literal["flights"]
+    flight: str
+    color: Color
+
+
+class CustomLayer(LayerBase):
+    kind: Literal["custom"]
+    layer: str
+    options: dict[str, Any]
+
+
+Layer = Annotated[
+    HexagonsLayer | PointsLayer | LinesLayer | PolygonsLayer | FlightsLayer | CustomLayer,
+    Field(discriminator="kind"),
+]
+Chart = Annotated[VegaChart | ImageChart, Field(discriminator="kind")]
+
+
+class ResultInfo(Model):
+    model_config = ConfigDict(extra="ignore")  # the engine notes more for itself
+
+    id: str
+    analysis: str = Field(description='"density.map"')
+    title: str
+    dataset: str
+    dataset_version: str
+    params: dict[str, Any]
+    scope: ResultScope
+    flights: int = Field(description="those with a position inside time window and altitude band")
+    created: float
+    seconds: float
+    facts: list[Fact]
+    notes: list[str]
+    hide_tracks: bool
+    tables: list[TableInfo]
+    layers: list[Layer]
+    charts: list[Chart]
+
+
+class ShowRequest(Model):
+    dataset: str = Field(description="path of its folder")
+
+
+# --- Import -----------------------------------------------------------------------------------------------------
+
+
+class FolderEntry(Model):
+    name: str
+    path: str
+
+
+class FileEntry(FolderEntry):
+    bytes: int
+
+
+class FolderAnswer(Model):
+    path: str
+    parent: str | None = Field(description="null if it must not be left upwards")
+    folders: list[FolderEntry]
+    files: list[FileEntry]
+    truncated: bool
+
+
+class ImportRequest(Model):
+    paths: list[str] = Field(min_length=1, max_length=1000)
+    options: dict[str, Any] = Field(description="fields of ImportOptions")
+    name: str | Absent = None
+    overwrite: bool | Absent = None
+
+
+class ImportColumn(Model):
+    role: str
+    name: str
+    unit: str | None
+    evidence: str
+
+
+class ImportQuestion(Model):
+    option: str
+    key: str | None
+    text: str
+    choices: list[str]
+
+
+class FreeRole(Model):
+    role: str
+    units: list[str]
+
+
+class InspectionAnswer(Model):
+    reader: str
+    variant: str
+    files: int
+    rows: int | None
+    source_name: str | None
+    licence: str | None
+    columns: list[ImportColumn]
+    extras: list[str]
+    free_columns: list[str] = Field(description="columns without a role, by their names in the file")
+    free_roles: list[FreeRole] = Field(description="roles that no column has, with the units to choose from")
+    notes: list[str]
+    questions: list[ImportQuestion]
+
+
+class ImportSettings(Model):
+    enabled: bool
+    reason: str | None
+    folders: list[str]
+
+
 # --- Everything else --------------------------------------------------------------------------------------------
 
 
@@ -193,6 +481,7 @@ class BasemapConfig(Model):
 class ServerConfig(Model):
     version: str
     basemap: BasemapConfig
+    imports: ImportSettings
 
 
 class Problem(Model):

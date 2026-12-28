@@ -167,7 +167,7 @@ function scaleTicks(scale: ResolvedScale, domain: Domain, onlyDates: boolean): L
   }
   const low = domain[0] * scale.factor;
   const high = domain[1] * scale.factor;
-  if (log) return powersOfTen(low, high).map((value) => tick(value / scale.factor, numberLabel(value)));
+  if (log) return logTicks(low, high).map((value) => tick(value / scale.factor, shortLabel(value)));
   const { values, step } = multiples(low, high);
   // As many decimals as tell one tick from the next.
   const maximumFractionDigits = Math.min(20, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)));
@@ -188,14 +188,30 @@ function multiples(low: number, high: number): { values: number[]; step: number 
   return { values, step };
 }
 
-function powersOfTen(low: number, high: number): number[] {
+/** As many of 1, 2, 5, 10, 20 ... as have room; over many powers of ten only every second or third of these. */
+function logTicks(low: number, high: number): number[] {
+  const wanted = Math.log10(high / low) * TICK_DISTANCE;
+  const digits = [[1, 2, 5], [1, 3], [1]].find((_, i) => [0.3, 0.47, Infinity][i]! >= wanted)!;
+  const step = Math.max(1, Math.ceil(wanted));
   const values: number[] = [];
-  for (let k = Math.ceil(Math.log10(low) - 1e-6); 10 ** k <= high * (1 + 1e-6); k++) values.push(10 ** k);
-  return values.length > 1 ? values : [low, high];
+  for (let k = Math.ceil(Math.log10(low) / step - 1 / step) * step; 10 ** k <= high * (1 + 1e-6); k += step)
+    for (const digit of digits) {
+      const value = Number((digit * 10 ** k).toPrecision(1));
+      if (value >= low * (1 - 1e-6) && value <= high * (1 + 1e-6)) values.push(value);
+    }
+  return values.length > 1 ? values : [low, high].map((value) => Number(value.toPrecision(3)));
 }
 
 function numberLabel(value: number): string {
   return value.toLocaleString('en-US', { maximumSignificantDigits: 5 });
+}
+
+/** For a scale: the first digits of a number, and "1e-9" instead of a long row of zeros. */
+export function shortLabel(value: number): string {
+  const size = Math.abs(value);
+  if (size !== 0 && (size < 1e-4 || size >= 1e7))
+    return Number(value.toPrecision(3)).toExponential().replace('+', '');
+  return (value + 0).toLocaleString('en-US', { maximumSignificantDigits: 3 });
 }
 
 /** UTC; the date only where the time of day says little. */

@@ -1,0 +1,151 @@
+.dialog.import {
+  width: min(720px, 100vw - 24px);
+}
+.dialog.import[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 16px;
+}
+.dialog.import > * {
+  flex: none;
+}
+.dialog.import footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.path-line {
+  display: flex;
+  gap: 6px;
+}
+.path-line input {
+  flex: 1;
+  min-width: 0;
+}
+.dialog.import > .file-list {
+  flex: 0 1 380px;
+  min-height: 120px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.file-list button,
+.file-list label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+.file-list label input {
+  margin: 1px;
+}
+.file-list li > *:hover:not(.hint) {
+  background: var(--hover);
+}
+.file-list :focus-visible {
+  outline-offset: -2px;
+}
+.file-list .icon {
+  color: var(--text-muted);
+}
+.file-list .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nothing-here {
+  padding: 8px 10px;
+}
+
+.dialog.import > .import-form {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.import-form > .scroll {
+  display: grid;
+  gap: 16px;
+  margin-right: -10px;
+  padding-right: 10px;
+}
+.import-form section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.import-form .found {
+  font-weight: 600;
+}
+.import-form table {
+  border-collapse: collapse;
+}
+.import-form th {
+  font-weight: 400;
+  color: var(--text-muted);
+  text-align: left;
+}
+.import-form :is(th, td) {
+  padding: 3px 12px 3px 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.import-form td:last-child {
+  overflow-wrap: anywhere;
+}
+.import-form .line {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.import-form .line.area > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.import-form .line ~ .hint,
+.import-form .line ~ .mistake,
+.import-form .line ~ .check {
+  margin-left: 120px;
+}
+.import-form input:focus-visible {
+  outline-offset: -1px;
+}
+.import-form summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.import-form details table {
+  margin-top: 6px;
+}
+.question {
+  display: grid;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 3px solid var(--warning);
+}
+.question :is(select, input) {
+  justify-self: start;
+  min-width: 220px;
+  max-width: 100%;
+}
+.importing {
+  display: grid;
+  gap: 8px;
+}
+.importing progress {
+  width: 100%;
+  height: 6px;
+}

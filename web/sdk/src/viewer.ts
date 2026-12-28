@@ -1,5 +1,6 @@
+import type { Layer } from '@deck.gl/core';
 import type { TrackRamp } from '@visualizair/tracks';
-import { Api, ApiError, type AreaSearch, isAbort, type ServerConfig } from './api.ts';
+import { Api, ApiError, type AreaSearch, isAbort, type ServerConfig, type ServerEvent } from './api.ts';
 import { Emitter } from './emitter.ts';
 import { visibleFlights } from './filter.ts';
 import { FlightLayers } from './flightLayers.ts';
@@ -7,6 +8,12 @@ import { Hover } from './hover.ts';
 import { DEFAULT_BUDGET, Loader } from './loader.ts';
 import { flightsOnMap } from './onMap.ts';
 import { PlaybackClock } from './playback.ts';
+import { Analyses } from './plugin/analyses.ts';
+import { Jobs } from './plugin/jobs.ts';
+import { FlightTint } from './plugin/layers.ts';
+import { Plugins } from './plugin/plugins.ts';
+import { tintFlights } from './plugin/tint.ts';
+import { type Hit, Pointer } from './pointer.ts';
 import { type Insets, Stage } from './stage.ts';
 import {
   type Box,
@@ -66,6 +73,9 @@ export async function createViewer(container: HTMLElement, api = new Api()): Pro
 export class Viewer implements ViewerApi {
   readonly store: Store<ViewerState> = createStore(initialState());
   readonly playback: PlaybackClock;
+  readonly jobs: Jobs;
+  readonly analyses: Analyses;
+  readonly plugins: Plugins;
   insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
   private readonly container: HTMLElement;
@@ -73,6 +83,7 @@ export class Viewer implements ViewerApi {
   private readonly config: ServerConfig;
   private readonly emitter = new Emitter<ViewerEvents>();
   private readonly hover: Hover;
+  private readonly pointer: Pointer;
   private readonly prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
   /** Follows only the event. Whoever reads `matches` in between could make the browser leave out the event. */
   private systemIsDark = this.prefersDark.matches;
@@ -96,11 +107,14 @@ export class Viewer implements ViewerApi {
   private chunks: TrackChunk[] = [];
   private colors: Uint8Array = new Uint8Array();
   private ramp: TrackRamp | null = null;
+  /** The layers of results that give the tracks their colours now. */
+  private tints: FlightTint[] = [];
   /** What the map shows. During playback the state follows this a few times per second. */
   private live: { window: [number, number]; cursor: number | null };
   private altitudeScale = 0;
   private tilt: { from: number; to: number; begin: number } | null = null;
   private hovered: number | null = null;
+  private hoveredRow: Extract<Hit, { kind: 'row' }> | null = null;
   private highlighted: number | null = null;
   private moment: { flight: number; time: number } | null = null;
   private details = new Map<number, Promise<FlightDetail>>();
@@ -139,28 +153,80 @@ export class Viewer implements ViewerApi {
       onSettings: (playback) => this.store.set({ playback }),
       requestFrame: () => this.requestFrame(),
     });
-    this.hover = new Hover({
-      pick: (x, y) => this.pick(x, y),
-      isBusy: () => this.playback.playing || (this.stage?.isMoving ?? false),
-      onHover: (hover) => {
-        if (this.hovered !== (hover?.index ?? null)) {
-          this.hovered = hover?.index ?? null;
-          this.stage?.setCursor(hover ? 'pointer' : '');
-          this.redraw();
-        }
-        this.emitter.emit('hover', hover);
+    this.jobs = new Jobs(api);
+    const shared = {
+      ...{ api, jobs: this.jobs, store: this.store },
+      // While a dataset opens, the state is already the new one and the filters are not yet applied.
+      current: () => (this.switching ? null : this.open),
+    };
+    this.plugins = new Plugins({
+      ...shared,
+      analyses: { run: (analysis, params) => this.analyses.run(analysis, params) },
+      shown: () => this.shownNow,
+      detail: (flightId) => this.detail(flightId),
+      look: () => this.look,
+      mode: () => this.mode,
+      onData: (listener) => {
+        const stops = [this.emitter.on('dataset', listener), this.emitter.on('filtered', listener)];
+        return () => stops.forEach((stop) => stop());
       },
+      onStyle: (listener) => this.emitter.on('style', listener),
+      flyTo: (box) => this.stage?.flyTo(box, this.insets),
+      moveTo: (moved) => this.stage?.easeTo(moved),
+      screenshot: () => this.screenshot(),
+      notify: (message) => this.emitter.emit('notice', message),
+      onChange: (what) => this.onPlugins(what),
+    });
+    this.analyses = new Analyses({
+      ...shared,
+      style: () => this.look,
+      plugins: () => this.plugins.list,
+      custom: this.plugins,
+      layerError: (id) => this.plugins.layerError(id),
+      openDataset: (id) => this.openDataset(id),
+      redraw: () => this.showResults(),
+      reveal: (box) => this.stage?.reveal(box, this.insets),
+      onError: (error, summary) => this.tell(error, summary),
+    });
+    this.pointer = new Pointer({
+      stage: () => this.stage,
+      analyses: this.analyses,
+      plugins: this.plugins,
+    });
+    this.hover = new Hover({
+      pick: (x, y) => this.pointer.at(x, y),
+      isBusy: () => this.playback.playing || (this.stage?.isMoving ?? false),
+      onHover: (hover) => this.onHover(hover),
     });
     this.stage = this.createStage();
     this.store.subscribe(null, (state, changed) => this.onState(state, changed));
     this.prefersDark.addEventListener('change', this.onPrefersDark);
     this.stopEvents = api.events(
-      ({ type }) => void (type === 'style' ? this.reloadStyle() : this.reloadDatasets()),
+      (event) => this.onServer(event),
       () => {
         void this.reloadStyle();
         void this.reloadDatasets();
+        void this.reloadPlugins();
       },
     );
+    void this.reloadPlugins();
+  }
+
+  private onServer(event: ServerEvent): void {
+    switch (event.type) {
+      case 'style':
+        return void this.reloadStyle();
+      case 'datasets':
+        return void this.reloadDatasets();
+      case 'plugins':
+        return void this.reloadPlugins();
+      case 'job':
+        this.jobs.receive(event.job);
+        return this.emitter.emit('job', event.job);
+      case 'result':
+        this.emitter.emit('notebook', event.id);
+        return void this.analyses.showStored(event.id);
+    }
   }
 
   get current(): OpenDataset | null {
@@ -237,7 +303,7 @@ export class Viewer implements ViewerApi {
     if (!this.open) return false;
     const { state: fitting, outside } = fitState(state, this.open.detail, this.open.flights);
     this.playback.pause();
-    this.store.set(fitting);
+    this.analyses.restore(() => this.store.set(fitting));
     return !outside;
   }
 
@@ -292,6 +358,7 @@ export class Viewer implements ViewerApi {
     this.count();
     this.opacityNow = this.wantedOpacity();
     this.emitter.emit('dataset', this.open);
+    this.analyses.restore(() => undefined);
     void this.loadAirborne(detail);
   }
 
@@ -325,6 +392,7 @@ export class Viewer implements ViewerApi {
     this.moment = null;
     this.hover.leave();
     this.playback.reset();
+    this.analyses.clear();
   }
 
   private async reloadDatasets(): Promise<void> {
@@ -366,6 +434,9 @@ export class Viewer implements ViewerApi {
       this.loadDetails();
     }
     if (changed.has('style')) this.restyle();
+    if (changed.has('showTracks')) this.redraw();
+    if (changed.has('timeWindow') || changed.has('playback')) this.analyses.scopeChanged();
+    if (changed.has('analyses')) this.analyses.sync();
   }
 
   /** The clock writes the time into the state too. Then both agree already, and there is nothing to do. */
@@ -447,6 +518,7 @@ export class Viewer implements ViewerApi {
     if (this.hovered !== null && visible[this.hovered] === 0) this.hover.leave();
     this.paint();
     this.emitter.emit('filtered', this.open);
+    this.analyses.scopeChanged();
   }
 
   // ---------------------------------------------------------------- what is on the map
@@ -529,6 +601,7 @@ export class Viewer implements ViewerApi {
     this.stage?.applyStyle(this.look);
     this.restyle();
     this.emitter.emit('style', this.answer);
+    this.analyses.refresh();
   }
 
   private restyle(): void {
@@ -541,9 +614,82 @@ export class Viewer implements ViewerApi {
     if (this.open) {
       const { flights, visible } = this.open;
       this.colors = flightColors(this.look, this.store.get().style, flights, visible, this.selected());
+      this.tint(this.colors, flights);
       this.countSoon();
     }
     this.redraw();
+  }
+
+  /** Colours that a result or a plugin gives to flights. What it says nothing about steps back. */
+  private tint(colors: Uint8Array, flights: FlightTable): void {
+    const others = this.look.tracks.dimmed.opacity;
+    for (const tint of this.tints) tintFlights(colors, tint.flightColors(this.look, flights), { others });
+    const looks = this.plugins.trackLooks(this.look, flights.length);
+    if (looks) tintFlights(colors, looks.colors, looks);
+  }
+
+  // ---------------------------------------------------------------- results and plugins
+
+  private async reloadPlugins(): Promise<void> {
+    try {
+      await this.plugins.reload();
+      this.analyses.scopeChanged();
+    } catch (error) {
+      if (!this.destroyed) this.tell(error, 'The list of plugins is missing');
+    }
+  }
+
+  private onPlugins(what: 'list' | 'layers' | 'tracks'): void {
+    if (this.destroyed) return;
+    if (what === 'tracks') return this.paint();
+    this.analyses.refresh();
+    this.redraw();
+  }
+
+  /** Results came, went, or got another look. */
+  private showResults(): void {
+    const tints = [...this.analyses.views()].flatMap(({ layer, visible }) =>
+      visible && layer instanceof FlightTint ? [layer] : [],
+    );
+    const isNew = tints.length !== this.tints.length || tints.some((tint, i) => tint !== this.tints[i]);
+    this.tints = tints;
+    if (isNew) this.paint();
+    else this.redraw();
+  }
+
+  private resultLayers(stage: Stage): { below: Layer[]; above: Layer[] } {
+    const below: Layer[] = [];
+    const above: Layer[] = [];
+    const { labelLayer: beforeId } = stage;
+    const { zoom } = this.store.get().camera;
+    for (const { layer, visible, opacity, chosen } of this.analyses.views()) {
+      if (layer.place === 'tint' || this.plugins.layerError(layer.id) !== null) continue;
+      const highlighted = this.hoveredRow?.view === layer ? this.hoveredRow.row : chosen;
+      const view = { style: this.look, opacity, visible, beforeId, highlighted, zoom };
+      (layer.place === 'below' ? below : above).push(...layer.layers(view));
+    }
+    above.push(...this.plugins.layers(beforeId));
+    return { below, above };
+  }
+
+  private onHover(hover: { hit: Hit; x: number; y: number } | null): void {
+    const { hit = null, x = 0, y = 0 } = hover ?? {};
+    const index = hit?.kind === 'flight' ? hit.index : null;
+    const row = hit?.kind === 'row' ? hit : null;
+    const isNew =
+      index !== this.hovered || row?.view !== this.hoveredRow?.view || row?.row !== this.hoveredRow?.row;
+    this.hovered = index;
+    this.hoveredRow = row;
+    this.pointer.hover(hit);
+    const details = row && this.pointer.describe(row, x, y);
+    if (isNew) {
+      const canClick =
+        index !== null || details?.clickable || (hit !== null && this.pointer.isClickable(hit));
+      this.stage?.setCursor(canClick ? 'pointer' : '');
+      this.redraw();
+    }
+    this.emitter.emit('hover', index === null ? null : { index, x, y });
+    this.emitter.emit('resultHover', details);
   }
 
   /** Flight indices of the selection. */
@@ -606,19 +752,21 @@ export class Viewer implements ViewerApi {
     this.redraw();
   }
 
-  private pick(x: number, y: number): number | null {
-    return this.stage?.pick(x, y) ?? null;
-  }
-
   private onClick(x: number, y: number, add: boolean): void {
     if (!this.open) return;
-    const index = this.pick(x, y);
+    const hit = this.pointer.at(x, y);
     const { selection } = this.store.get();
-    if (index === null) {
-      if (!add) this.store.set({ selection: [] });
+    if (hit?.kind !== 'flight') {
+      const isUsed = this.pointer.click(hit);
+      if (hit?.kind === 'row' && hit.view.table.info.flights) {
+        const { analysis, table } = hit.view;
+        void this.analyses.chooseRow(analysis, table.info.name, hit.row).catch((error: unknown) => {
+          this.tell(error, 'The flights of this place could not be shown');
+        });
+      } else if (!isUsed && !add) this.store.set({ selection: [] });
       return;
     }
-    const flight = this.open.flights.idOf(index);
+    const flight = this.open.flights.idOf(hit.index);
     const others = selection.filter((id) => id !== flight);
     if (!add) this.store.set({ selection: [flight] });
     else this.store.set({ selection: others.length < selection.length ? others : [...others, flight] });
@@ -687,10 +835,11 @@ export class Viewer implements ViewerApi {
     this.redraw();
   }
 
-  private buildLayers(stage: Stage): ReturnType<FlightLayers['build']> {
+  private buildLayers(stage: Stage): Layer[] {
     if (!this.layers) return [];
-    const { style, altitude } = this.store.get();
-    return this.layers.build({
+    const { style, altitude, showTracks } = this.store.get();
+    const { below, above } = this.resultLayers(stage);
+    const tracks = this.layers.build({
       chunks: this.chunks,
       flightColors: this.colors,
       ramp: this.ramp,
@@ -705,7 +854,9 @@ export class Viewer implements ViewerApi {
       highlighted: this.highlighted ?? this.hovered,
       moment: this.moment,
       labelLayer: stage.labelLayer,
+      showTracks,
     });
+    return below.length + above.length === 0 ? tracks : [...below, ...tracks, ...above];
   }
 
   screenshot(): Promise<Blob> {
@@ -736,7 +887,10 @@ export class Viewer implements ViewerApi {
       foreignStyle: this.config.basemap.style,
       camera,
       onCamera: (moved) => {
-        if (!sameCamera(moved, this.store.get().camera)) this.store.set({ camera: moved });
+        const before = this.store.get().camera;
+        if (!sameCamera(moved, before)) this.store.set({ camera: moved });
+        // Another zoom has room for other labels.
+        if (moved.zoom !== before.zoom && this.analyses.list.length > 0) this.redraw();
       },
       onPointer: (x, y) => this.hover.move(x, y),
       onPointerLeave: () => this.hover.leave(),
@@ -746,10 +900,22 @@ export class Viewer implements ViewerApi {
       onTooFewCorners: (corners) => this.emitter.emit('tooFewCorners', corners),
       onContextLost: () => this.onContextLost(),
       onError: (message, detail) => this.tell(new Error(detail), message),
+      onLayerError: (error, layer) => this.onLayerError(error, layer),
     });
     stage.allowTilt(view.mode === '3d');
     stage.showArea(filter.area?.polygon ?? null);
     return stage;
+  }
+
+  /** Of results and plugins. The tracks are not theirs, and without them there is no map. */
+  private onLayerError(error: Error, { id }: Layer): boolean {
+    const owner = id.startsWith('plugin:') ? id.split('/')[0]! : this.pointer.ownerOf(id)?.id;
+    // deck.gl is in the middle of its work now, so the layer goes with the next picture.
+    if (owner) queueMicrotask(() => this.plugins.onLayerError(error, owner));
+    // The end of a layer can fail too. Then its result is not on the page any more.
+    else if (id.startsWith('result:')) queueMicrotask(() => this.plugins.reportCall(error, id));
+    else return false;
+    return true;
   }
 
   /** The driver of the graphics card was reset, for example after standby. All data is still in memory. */
@@ -759,6 +925,8 @@ export class Viewer implements ViewerApi {
     this.lostContextAt = performance.now();
     this.stage.destroy();
     this.stage = null;
+    this.analyses.forgetLayers();
+    this.plugins.forgetLayers();
     try {
       if (again) throw new Error('The graphics card stopped twice in a short time');
       this.stage = this.createStage();
@@ -790,6 +958,8 @@ export class Viewer implements ViewerApi {
     this.prefersDark.removeEventListener('change', this.onPrefersDark);
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.closeDataset();
+    this.analyses.destroy();
+    this.plugins.destroy();
     this.stage?.destroy();
     this.stage = null;
     this.emitter.clear();

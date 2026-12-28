@@ -17,12 +17,12 @@ METRES_PER_DEGREE = 111_195.0
 #: Great-circle distance in metres and initial course in degrees between two positions; null if one is missing.
 #: least(1, ...) must not be used against rounding above 1, because it ignores nulls and makes 20,000 km of them.
 MACROS = (
-    f"""CREATE OR REPLACE TEMP MACRO arc_m(haversine) AS
+    f"""CREATE OR REPLACE MACRO arc_m(haversine) AS
         2 * {EARTH_RADIUS_M} * atan2(sqrt(haversine), sqrt(abs(1 - haversine)))""",
-    """CREATE OR REPLACE TEMP MACRO distance_m(lat1, lon1, lat2, lon2) AS arc_m(
+    """CREATE OR REPLACE MACRO distance_m(lat1, lon1, lat2, lon2) AS arc_m(
             pow(sin(radians(lat2 - lat1) / 2), 2)
             + cos(radians(lat1)) * cos(radians(lat2)) * pow(sin(radians(lon2 - lon1) / 2), 2))""",
-    """CREATE OR REPLACE TEMP MACRO course_deg(lat1, lon1, lat2, lon2) AS
+    """CREATE OR REPLACE MACRO course_deg(lat1, lon1, lat2, lon2) AS
         (degrees(atan2(
             sin(radians(lon2 - lon1)) * cos(radians(lat2)),
             cos(radians(lat1)) * sin(radians(lat2))

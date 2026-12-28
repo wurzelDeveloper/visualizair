@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { visibleFlights, type OpenDataset } from '@visualizair/sdk';
+import { AnalysesPanel } from './analyses/AnalysesPanel';
 import { FilterPanel } from './filters/FilterPanel';
 import { chips, NO_FILTER, setFilter } from './filters/filterState';
 import { FlightCount } from './filters/FlightCount';
@@ -13,39 +14,51 @@ export const SIDEBAR_WIDTH = 360;
 const NARROWEST = 280;
 const WIDEST = 760;
 
-type Tab = 'filters' | 'flights';
+const TABS = ['filters', 'flights', 'analyses'] as const;
+export type Tab = (typeof TABS)[number];
 
 interface SidebarProps {
   current: OpenDataset;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
   search: RefObject<HTMLInputElement | null>;
   onDraw: () => void;
 }
 
 /** What is looked for (always visible) and below it either more filters or the flights found. */
-export function Sidebar({ current, search, onDraw }: SidebarProps) {
-  const [tab, setTab] = useSetting<Tab>('tab', 'filters');
+export function Sidebar({ current, tab, onTab, search, onDraw }: SidebarProps) {
   const [width, setWidth] = useSetting('sidebarWidth', SIDEBAR_WIDTH);
+  const [visited, setVisited] = useState(false);
+  useEffect(() => {
+    if (tab === 'analyses') setVisited(true);
+  }, [tab]);
   return (
-    <aside className="sidebar" aria-label="Flights and filters" style={{ width }}>
+    <aside className="sidebar" aria-label="Flights, filters and analyses" style={{ width }}>
       <div className="search-area">
         <Search input={search} />
         <Chips current={current} />
         <FlightCount current={current} />
       </div>
       <div className="tabs" role="tablist" aria-label="Side panel">
-        <TabButton tab="filters" active={tab} onChange={setTab}>
+        <TabButton tab="filters" active={tab} onChange={onTab}>
           Filters
         </TabButton>
-        <TabButton tab="flights" active={tab} onChange={setTab}>
+        <TabButton tab="flights" active={tab} onChange={onTab}>
           Flights
+        </TabButton>
+        <TabButton tab="analyses" active={tab} onChange={onTab}>
+          Analyses
         </TabButton>
       </div>
       <div className="tab-content" role="tabpanel" id="sidebar-content" aria-labelledby={`tab-${tab}`}>
-        {tab === 'filters' ? (
-          <FilterPanel current={current} onDraw={onDraw} />
-        ) : (
-          // A new table for a new dataset: scroll position and sorting belong to the old one.
-          <FlightTablePanel key={current.detail.id} current={current} />
+        {tab === 'filters' && <FilterPanel current={current} onDraw={onDraw} />}
+        {/* A new table for a new dataset: scroll position and sorting belong to the old one. */}
+        {tab === 'flights' && <FlightTablePanel key={current.detail.id} current={current} />}
+        {/* Stays once it was open: a panel of a plugin would lose what was done in it. */}
+        {(tab === 'analyses' || visited) && (
+          <div className="kept" hidden={tab !== 'analyses'}>
+            <AnalysesPanel />
+          </div>
         )}
       </div>
       <Resizer width={width} onChange={setWidth} />
@@ -66,7 +79,8 @@ function TabButton(props: { tab: Tab; active: Tab; onChange: (tab: Tab) => void;
       onClick={() => onChange(tab)}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        const other = tab === 'filters' ? 'flights' : 'filters';
+        const by = event.key === 'ArrowLeft' ? -1 : 1;
+        const other = TABS[(TABS.indexOf(tab) + by + TABS.length) % TABS.length]!;
         onChange(other);
         document.getElementById(`tab-${other}`)?.focus();
       }}

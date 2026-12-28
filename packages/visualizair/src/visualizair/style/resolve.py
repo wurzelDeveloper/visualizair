@@ -6,10 +6,12 @@ order, because they are stronger than all plain values. What the page changes co
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
-from .check import MODES, StyleProblem, path_text
+from .check import MODES, StyleProblem, names_in, path_text
 from .colors import ColorError, check_color, color_scale, suggest, to_hex
+from .plugins import Settings, kind_of
 from .positions import Path, Positions
 from .vocabulary import (
     COLUMNS,
@@ -25,13 +27,15 @@ _TEXT_KEYS = ("font", "opacity")
 
 
 def resolve(
-    default: dict[str, Any], document: dict[str, Any], positions: Positions
+    default: dict[str, Any], document: dict[str, Any], positions: Positions, plugins: Settings
 ) -> tuple[dict[str, dict[str, Any]], list[StyleProblem]]:
     """``ResolvedStyle`` of web/sdk/src/types.ts for each mode, and the mistakes that show only after merging."""
     styles, problems = {}, []
     for mode in MODES:
         resolver = _Resolver(mode, positions)
-        styles[mode] = resolver.resolve([default, default.get(mode, {}), document, document.get(mode, {})])
+        parts = [default, default.get(mode, {}), document, document.get(mode, {})]
+        styles[mode] = resolver.resolve(parts)
+        styles[mode]["plugins"] = resolver.settings(parts, plugins, names_in("palette", default))
         problems += [problem for problem in resolver.problems if problem not in problems]
     return styles, problems
 
@@ -61,6 +65,21 @@ class _Resolver:
             "tracks": self._colors(("tracks",), {**tracks, "color": color}) | {"rules": rules},
             "basemap": self._colors(("basemap",), merged["basemap"]),
         }
+
+    def settings(self, parts: list[dict[str, Any]], plugins: Settings, built_in: Collection[str]) -> dict:
+        """After ``resolve``, because colours can be names of the palette."""
+        found = {}
+        for plugin, defaults in plugins.items():
+            values = dict(defaults)
+            for part in parts:
+                values |= part.get("plugins", {}).get(plugin, {})
+            found[plugin] = {
+                name: self._color(("plugins", plugin, name), value)
+                if kind_of(defaults[name], built_in) == "a colour"
+                else value
+                for name, value in values.items()
+            }
+        return found
 
     # ------------------------------------------------------------ colours
 

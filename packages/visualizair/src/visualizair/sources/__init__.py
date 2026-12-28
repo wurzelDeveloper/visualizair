@@ -2,8 +2,8 @@
 
 from .base import (
     Area,
-    Column,
     ImportOptions,
+    InputColumn,
     Inspection,
     Licence,
     Question,
@@ -18,7 +18,7 @@ from .base import (
 
 __all__ = [
     "Area",
-    "Column",
+    "InputColumn",
     "ImportOptions",
     "Inspection",
     "Licence",

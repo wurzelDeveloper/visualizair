@@ -6,8 +6,9 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from visualizair.sources.base import Column, ImportOptions, Inspection, Licence, Question
+from visualizair.sources.base import ImportOptions, InputColumn, Inspection, Licence, Question
 from visualizair.sources.profiles import (
+    FLIGHT_ROLES,
     REQUIRED_ROLES,
     ROLES,
     UNIT_ROLES,
@@ -58,8 +59,8 @@ def layout_notes(parts: list[Part], options: ImportOptions) -> list[str]:
             notes += _missing_columns(profile, parts)
         if profile.source_name and not options.source_name:
             notes.append(
-                f"The column names suggest data from {profile.source_name}, but do not prove it. Set source_name and "
-                "licence if it comes from elsewhere."
+                f"The column names suggest data from {profile.source_name}, but do not prove it. State source and licence "
+                "if it comes from elsewhere."
             )
     return notes
 
@@ -109,6 +110,24 @@ def missing_role_questions(parts: list[Part]) -> list[Question]:
                 )
             )
     return questions
+
+
+def free_roles(parts: list[Part], questions: list[Question]) -> dict[str, tuple[str, ...]]:
+    """What a further column could be. Columns about flights mean something only all together, so they are not offered."""
+    taken = {role for part in parts for role in part.roles}
+    asked = {question.key for question in questions if question.option == "columns"}
+    return {role: CHOICES.get(role, ()) for role in ROLES if role not in {*taken, *asked, *FLIGHT_ROLES}}
+
+
+def altitude_notes(roles: dict[str, tuple[str, ...]], columns: list[str]) -> list[str]:
+    """An altitude that is overlooked is noticed only much later, when the 3D view stays flat."""
+    if "altitude" not in roles:
+        return []
+    advice = " If one of the further columns holds it, say which one and its unit." if columns else ""
+    return [
+        "No altitude (barometric) was found. Without it the tracks are flat in 3D, and nothing can be filtered or counted by altitude."
+        + advice
+    ]
 
 
 def key_question(settled: list[tuple[Part, list[str] | None]]) -> Question | None:
@@ -181,7 +200,7 @@ def unit_notes(choices: Choices) -> list[str]:
     return notes
 
 
-def describe_columns(parts: list[Part], choices: Choices) -> list[Column]:
+def describe_columns(parts: list[Part], choices: Choices) -> list[InputColumn]:
     """One entry per role, or several if files differ in the column or its unit."""
     evidence: dict[tuple[str, str, str | None], Counter] = defaultdict(Counter)
     for role in ROLES:
@@ -198,7 +217,7 @@ def describe_columns(parts: list[Part], choices: Choices) -> list[Column]:
         text = next(iter(reasons))
         if len(reasons) > 1:
             text = "; ".join(f"{files_text(n)}: {why}" for why, n in reasons.most_common())
-        columns.append(Column(role, name, unit, text))
+        columns.append(InputColumn(role, name, unit, text))
     return columns
 
 

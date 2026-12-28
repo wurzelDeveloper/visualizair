@@ -13,7 +13,7 @@ const flights = flightsOf({
   altitude_max_m: [11000, 3000, null, 500],
   classification: ['VFR', '', null, 'IFR'],
 });
-const all: FlightFilter = { text: '', columns: {}, area: null };
+const all: FlightFilter = { text: '', columns: {}, area: null, flights: null };
 const passing = (filter: Partial<FlightFilter>, ids: number[] | null = null): number[] =>
   [...visibleFlights(flights, { ...all, ...filter }, ids)].flatMap((flag, i) => (flag ? [i] : []));
 
@@ -94,6 +94,15 @@ describe('visibleFlights', () => {
     expect(passing({ area: null }, [7])).toEqual([0, 1, 2, 3]);
   });
 
+  it('keeps only the chosen flights that also pass the rest', () => {
+    const chosen = (ids: number[]) => ({ ids, label: 'Arrivals EDDF', version: 'v1' });
+    expect(passing({ flights: chosen([3, 20, 999]) })).toEqual([0, 3]);
+    expect(
+      passing({ flights: chosen([3, 20]), text: 'a320', columns: { altitude_max_m: { min: 600 } } }),
+    ).toEqual([0]);
+    expect(passing({ flights: chosen([]) })).toEqual([]);
+  });
+
   it('is fast enough for a keystroke in a year of an airport', () => {
     const length = 157_684;
     const make = (value: (i: number) => string | number | null) => Array.from({ length }, (_, i) => value(i));
@@ -108,6 +117,7 @@ describe('visibleFlights', () => {
       text: 'dlh 12*',
       columns: { typecode: { in: ['A1', 'A2', 'A20'] }, altitude_max_m: { min: 100 } },
       area: null,
+      flights: null,
     };
     visibleFlights(year, filter, null);
     const times = ['d', 'dl', 'dlh1', 'dlh* 3', '*9*1'].map((text) => {

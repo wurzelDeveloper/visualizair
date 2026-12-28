@@ -1,5 +1,15 @@
 import { readAirborne, readChunk, readFlight, readFlights } from './arrow.ts';
 import type {
+  AnalysisRequest,
+  FolderAnswer,
+  ImportRequest,
+  ImportSettings,
+  InspectionAnswer,
+  Job,
+  PluginsAnswer,
+  ResultInfo,
+} from './plugin/types.ts';
+import type {
   Airborne,
   DatasetDetail,
   DatasetSummary,
@@ -27,9 +37,16 @@ export interface SavedView {
 export interface ServerConfig {
   version: string;
   basemap: { style: string | null };
+  imports: ImportSettings;
 }
 
-export type ServerEvent = { type: 'style' } | { type: 'datasets' };
+export type ServerEvent =
+  | { type: 'style' }
+  | { type: 'datasets' }
+  | { type: 'plugins' }
+  | { type: 'job'; job: Job }
+  /** A notebook wants to show a stored result. */
+  | { type: 'result'; id: string };
 
 /** An answer that is not a success. `message` is a sentence for the user. */
 export class ApiError extends Error {
@@ -95,6 +112,61 @@ export class Api {
 
   config(signal?: AbortSignal): Promise<ServerConfig> {
     return this.json('/api/config', { signal });
+  }
+
+  plugins(signal?: AbortSignal): Promise<PluginsAnswer> {
+    return this.json('/api/plugins', { signal });
+  }
+
+  /** `analysis` is "density.map". The job is done at once if the server has stored the result. */
+  startAnalysis(analysis: string, request: AnalysisRequest, signal?: AbortSignal): Promise<Job> {
+    const [plugin, name] = analysis.split('.', 2).map(encodeURIComponent);
+    return this.json(`/api/analyses/${plugin}/${name}`, { ...send('POST', request), signal });
+  }
+
+  jobs(signal?: AbortSignal): Promise<Job[]> {
+    return this.json('/api/jobs', { signal });
+  }
+
+  job(id: string, signal?: AbortSignal): Promise<Job> {
+    return this.json(`/api/jobs/${encodeURIComponent(id)}`, { signal });
+  }
+
+  async cancelJob(id: string): Promise<void> {
+    await this.request(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  result(id: string, signal?: AbortSignal): Promise<ResultInfo> {
+    return this.json(`/api/results/${encodeURIComponent(id)}`, { signal });
+  }
+
+  table(result: string, table: string, signal?: AbortSignal): Promise<Uint8Array> {
+    return this.bytes(tablePath(result, table, 'arrow'), signal);
+  }
+
+  /** For a link that saves the whole table. */
+  tableAddress(result: string, table: string, format: 'arrow' | 'csv' | 'parquet'): string {
+    return this.address + tablePath(result, table, format);
+  }
+
+  /** The picture of a chart, `index` counted from 0 in `ResultInfo.charts`. */
+  chartAddress(result: string, index: number): string {
+    return `${this.address}/api/results/${encodeURIComponent(result)}/charts/${index}.png`;
+  }
+
+  /** Without a path: where choosing files starts. */
+  files(path?: string, signal?: AbortSignal): Promise<FolderAnswer> {
+    return this.json(`/api/files${path === undefined ? '' : `?path=${encodeURIComponent(path)}`}`, {
+      signal,
+    });
+  }
+
+  inspectImport(request: ImportRequest, signal?: AbortSignal): Promise<InspectionAnswer> {
+    return this.json('/api/imports/inspect', { ...send('POST', request), signal });
+  }
+
+  startImport(request: ImportRequest, signal?: AbortSignal): Promise<Job> {
+    return this.json('/api/imports', { ...send('POST', request), signal });
   }
 
   sessions(dataset: string): Promise<SavedView[]> {
@@ -174,6 +246,10 @@ function sessionPath(dataset: string, name: string): string {
   return `/api/sessions/${encodeURIComponent(dataset)}/${encodeURIComponent(name)}`;
 }
 
+function tablePath(result: string, table: string, format: string): string {
+  return `/api/results/${encodeURIComponent(result)}/tables/${encodeURIComponent(table)}.${format}`;
+}
+
 function send(method: string, body: object): RequestInit {
   return { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
 }
@@ -186,9 +262,18 @@ async function explain(response: Response): Promise<string> {
 
 function parse(data: unknown): ServerEvent | null {
   try {
-    const event = JSON.parse(String(data)) as { type?: unknown } | null;
-    return event?.type === 'style' || event?.type === 'datasets' ? { type: event.type } : null;
+    const event = JSON.parse(String(data)) as ServerEvent | null;
+    return event && KNOWN_EVENTS.includes(event.type) ? event : null;
   } catch {
     return null;
   }
 }
+
+/** A newer server may send others. */
+const KNOWN_EVENTS: readonly string[] = [
+  'style',
+  'datasets',
+  'plugins',
+  'job',
+  'result',
+] satisfies ServerEvent['type'][];

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { ImportSettings } from '@visualizair/sdk';
 
 /** What fills the page while there is nothing to show on the map. */
 export function Welcome({ title, children }: { title: string; children: ReactNode }) {
@@ -12,20 +13,32 @@ export function Welcome({ title, children }: { title: string; children: ReactNod
   );
 }
 
-export function NoDatasets() {
+export function NoDatasets({ settings, onImport }: { settings: ImportSettings; onImport: () => void }) {
   return (
     <Welcome title="No recording here yet">
-      <p>Import your files once. They are cleaned, split into flights and stored in a folder.</p>
-      <h3>1. Look at the files</h3>
+      <p>
+        Import your files once. They are cleaned, split into flights and stored in a folder. OpenSky tables
+        (CSV, Parquet) and adsb.lol archives work directly.
+      </p>
+      {settings.enabled ? (
+        <>
+          <button type="button" className="primary" onClick={onImport}>
+            Choose files…
+          </button>
+          <h3>Or in a terminal</h3>
+        </>
+      ) : (
+        <>
+          {settings.reason && <p>Importing from this page is off: {settings.reason}</p>}
+          <h3>In a terminal</h3>
+        </>
+      )}
       <Command text="visualizair inspect recordings/" />
       <p>This shows what was recognised, and asks if something is unclear, such as feet or metres.</p>
-      <h3>2. Import them</h3>
       <Command text="visualizair import recordings/ --out my-area" />
       <p>
-        OpenSky tables (CSV, Parquet) and adsb.lol archives work directly. For a worldwide archive, cut out
-        your area with <code>--area west,south,east,north</code>.
+        For a worldwide archive, cut out your area with <code>--area west,south,east,north</code>.
       </p>
-      <h3>3. Open it here</h3>
       <p>
         A dataset in the folder you started with appears on this page by itself. For another folder, use{' '}
         <code>visualizair serve FOLDER</code>.

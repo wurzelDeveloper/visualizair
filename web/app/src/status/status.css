@@ -66,8 +66,8 @@
   position: absolute;
   left: 10px;
   right: calc(var(--details-width) + 10px);
-  bottom: 8px;
-  max-height: calc(100% - 64px);
+  bottom: calc(var(--drawer-height, 0%) + 8px);
+  max-height: calc(100% - var(--drawer-height, 0%) - 64px);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -82,7 +82,7 @@
   align-items: center;
   gap: 4px 10px;
 }
-.stage-foot > .legend,
+.legends > *,
 .stage-foot > div > * {
   pointer-events: auto;
 }

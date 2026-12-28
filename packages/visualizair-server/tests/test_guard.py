@@ -1,6 +1,9 @@
 """Nobody without the token, no other website, and no trick with names or sizes gets anything."""
 
 import asyncio
+import base64
+import hashlib
+import re
 from dataclasses import replace
 from urllib.parse import unquote_to_bytes
 
@@ -9,6 +12,7 @@ from conftest import BEARER, HOST, TOKEN, write_csv
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from visualizair_server import pages
 from visualizair_server.app import MAX_BODY, create_app
 from visualizair_server.guard import Guard
 
@@ -34,6 +38,8 @@ def every_route(app) -> list[tuple[str, str]]:
         "hour": "10",
         "flight_id": "1",
         "name": "x",
+        **{"id": "0" * 64, "plugin": "p", "analysis": "a", "version": "0", "path": "index.js"},
+        **{"table": "t", "kind": "csv", "number": "0"},
     }
     return [
         (method.upper(), path.format(**values))
@@ -47,7 +53,7 @@ def every_route(app) -> list[tuple[str, str]]:
 
 def test_nothing_below_api_answers_without_the_token(stranger):
     routes = every_route(stranger.app)
-    assert len(routes) >= 15
+    assert len(routes) >= 30
     for method, path in routes:
         for headers in ({}, {"authorization": "Bearer wrong"}, {"cookie": "visualizair-8765=wrong"}):
             answer = stranger.request(method, path, headers=headers | OWN)
@@ -146,6 +152,22 @@ def test_other_websites_cannot_change_or_search(browser, origin):
     assert browser.delete("/api/sessions/small-day-342b42/x", headers=headers).status_code == 403
     if origin:  # also not with the token itself
         assert browser.post(f"{DS}/flights/search", json=AREA, headers=headers | BEARER).status_code == 403
+
+
+def test_other_websites_cannot_start_or_change_anything(browser):
+    """Every address that does more than answer, whatever is added to the program later."""
+    routes = [(method, path) for method, path in every_route(browser.app) if method != "GET"]
+    assert {path.split("/")[2] for _, path in routes} >= {
+        "analyses",
+        "imports",
+        "jobs",
+        "results",
+        "sessions",
+    }
+    for method, path in routes:
+        for origin in ("http://evil.example", "null", "http://127.0.0.1:5173"):
+            answer = browser.request(method, path, headers={"origin": origin}, json={})
+            assert answer.status_code == 403 and "another website" in answer.json()["detail"], path
 
 
 def test_the_page_itself_can(browser):
@@ -375,10 +397,38 @@ def test_the_page_can_only_load_from_here(client):
         answer = client.get(path)
         rules = dict(rule.split(" ", 1) for rule in answer.headers["content-security-policy"].split("; "))
         assert rules["default-src"] == "'none'"
-        assert (rules["script-src"], rules["connect-src"]) == ("'self'", "'self'")
+        assert rules["connect-src"] == "'self'"
+        # Only the page itself, once it is built, has an import map: see the next test.
+        assert re.fullmatch("'self'( 'sha256-[^' ]+')?" if path == "/" else "'self'", rules["script-src"])
         assert "unsafe" not in answer.headers["content-security-policy"]
         assert rules["frame-ancestors"] == "'none'"
         assert answer.headers["x-content-type-options"] == "nosniff"
+
+
+def test_only_the_import_map_may_stand_in_the_page(tmp_path):
+    index = tmp_path / "static" / "index.html"
+    index.parent.mkdir()
+    page = pages.Page(index.parent)
+    app = Guard(page, TOKEN, "127.0.0.1", 8765, (), page.inline_scripts)
+    reader = TestClient(app, base_url=f"http://{HOST}", headers=BEARER)
+
+    def scripts(path="/"):
+        rules = reader.get(path).headers["content-security-policy"].split("; ")
+        return next(rule for rule in rules if rule.startswith("script-src"))
+
+    assert scripts() == "script-src 'self'"
+    text = '{"imports": {"a": "/shared/a.js"}}'
+    index.write_text(f'<script type="importmap">{text}</script><script>alert(1)</script>')
+    digest = base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
+    assert scripts() == scripts("/index.html") == f"script-src 'self' 'sha256-{digest}'"
+    index.write_bytes(b"<script type=importmap crossorigin>\r\n{}\r\n</script>")  # built again
+    digest = base64.b64encode(hashlib.sha256(b"\n{}\n").digest()).decode()
+    assert scripts() == f"script-src 'self' 'sha256-{digest}'"
+    (index.parent / "shared").mkdir()
+    (index.parent / "shared" / "a.js").write_text("export {}")
+    shared = reader.get("/shared/a.js")
+    assert shared.headers["cache-control"] == "no-cache"
+    assert "sha256" not in shared.headers["content-security-policy"]
 
 
 def test_only_named_hosts_are_added(settings):
@@ -388,5 +438,5 @@ def test_only_named_hosts_are_added(settings):
     with TestClient(app, base_url=f"http://{HOST}", headers=BEARER) as client:
         rules = client.get("/").headers["content-security-policy"]
         assert "connect-src 'self' https://a.org https://*.tiles.org;" in rules
-        assert "script-src 'self';" in rules
+        assert re.search("; script-src 'self'( 'sha256-[^' ]+')?;", rules)
         assert client.get("/api/config").json()["basemap"]["style"] == "https://a.org/style.json"

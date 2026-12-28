@@ -307,8 +307,10 @@ def test_user_assigns_columns_and_source(tmp_path, read, inspect):
     file = write(
         tmp_path / "a.parquet", renamed(flights(), {"latitude": "y", "longitude": "x", "time": 'my "time"'})
     )
-    with pytest.raises(ReaderError, match="no columns with positions"):
+    with pytest.raises(ReaderError, match="no columns with positions") as error:
         inspect(file)
+    # The page shows it too, where nobody writes Python.
+    assert "columns for time, latitude and longitude" in str(error.value) and "{" not in str(error.value)
     question = inspect(file, columns={"latitude": "y", "longitude": "x"}).questions[0]
     assert (question.option, question.key) == ("columns", "time") and 'my "time"' in question.choices
     columns = {"latitude": "y", "longitude": "X", "time": 'my "time"'}
@@ -321,6 +323,20 @@ def test_user_assigns_columns_and_source(tmp_path, read, inspect):
         inspect(file, columns={"height": "y"})
     with pytest.raises(ReaderError, match="'on_ground' cannot be used as altitude, because it holds: bool"):
         inspect(file, columns={**columns, "altitude": "on_ground"})
+
+
+def test_an_altitude_with_an_unusual_name_is_not_lost_without_a_word(tmp_path, read, inspect):
+    file = write(tmp_path / "a.csv", renamed(flights(), {**TRAFFIC, "altitude": "FL"}))
+    inspection = inspect(file)
+    assert "FL" in inspection.free_columns and inspection.free_roles["altitude"] == ("ft", "m")
+    assert "No altitude (barometric) was found" in text(inspection)
+    # Used already, or useless alone.
+    assert not {"latitude", "callsign", "flight_start"} & inspection.free_roles.keys()
+    options = {"columns": {"altitude": "FL"}, "units": {"altitude": "ft"}}
+    inspection = inspect(file, **options)
+    assert "No altitude (barometric) was found" not in text(inspection)
+    assert "altitude" not in inspection.free_roles and "FL" not in inspection.free_columns
+    assert all(row["altitude_m"] is not None for row in read(file, **options)[0])
 
 
 # --- Units --------------------------------------------------------------------------------------------------------
@@ -614,6 +630,14 @@ def test_a_csv_file_that_cannot_be_recognised_is_explained(tmp_path, inspect):
             ReaderError, match=f"{i}.csv: (no table was found in it. Needed is text in UTF-8|the first line)"
         ):
             inspect(tmp_path / f"{i}.csv")
+
+
+def test_a_file_that_only_has_the_name_of_a_table_is_explained(tmp_path, inspect):
+    for suffix, name in (("parquet", "Parquet"), ("feather", "Feather")):
+        file = tmp_path / f"a.{suffix}"
+        file.write_bytes(b"\x00\x01\x02" * 500)
+        with pytest.raises(ReaderError, match=f"a.{suffix}: this is not a readable {name} file"):
+            inspect(file)
 
 
 def test_a_progress_log_beside_the_data_does_no_harm(tmp_path, inspect):

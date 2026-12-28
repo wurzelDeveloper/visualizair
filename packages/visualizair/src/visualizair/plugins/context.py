@@ -1,0 +1,173 @@
+"""What an analysis gets: the data within the current filters, SQL, progress and style."""
+
+from __future__ import annotations
+
+import math
+import threading
+from collections.abc import Callable
+from functools import cached_property
+from typing import TYPE_CHECKING, Any
+
+import duckdb
+
+from .. import style as styles
+from .errors import Cancelled, PluginError
+from .scope import Scope, create_views
+from .tables import Table, table_of
+
+if TYPE_CHECKING:
+    from ..dataset import Dataset
+    from .define import Plugin
+
+Progress = Callable[[float, str], None]
+
+#: A query ends soon after it is interrupted, but an interruption between two queries has no effect.
+_INTERRUPT_EVERY_S = 0.05
+
+
+class Cancel:
+    """Cancels a running analysis from another thread: pass it to ``execute`` and call ``cancel()``.
+
+    A query that runs is interrupted, and ``ctx.progress`` and ``ctx.sql`` raise ``Cancelled``. Python code that calls
+    none of them goes on; only the end of its process stops it.
+    """
+
+    def __init__(self) -> None:
+        self.requested = False
+        self._connections: tuple[duckdb.DuckDBPyConnection, ...] = ()
+        self._finished = threading.Event()
+        self._lock = threading.Lock()
+        self._interrupter = threading.Thread(target=self._interrupt, daemon=True)
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self.requested:
+                return
+            self.requested = True
+            self._interrupter.start()
+
+    def check(self) -> None:
+        if self.requested:
+            raise Cancelled("The analysis was cancelled")
+
+    def watch(self, *connections: duckdb.DuckDBPyConnection) -> None:
+        """From now on these are interrupted, until ``release``."""
+        self._connections = connections
+        self.check()
+
+    def release(self) -> None:
+        with self._lock:  # an interruption that is under way must not hit the next user of the connection
+            self._connections = ()
+            self._finished.set()
+        if self.requested:
+            # Python must not end while this thread is in DuckDB: before 3.12 that is a crash.
+            self._interrupter.join()
+
+    def _interrupt(self) -> None:
+        while not self._finished.wait(_INTERRUPT_EVERY_S):
+            with self._lock:
+                for connection in self._connections:
+                    connection.interrupt()
+
+
+class Context:
+    """The first argument of every analysis."""
+
+    def __init__(
+        self,
+        dataset: Dataset,
+        scope: Scope | None = None,
+        *,
+        plugin: Plugin | None = None,
+        style: styles.Style | None = None,
+        progress: Progress | None = None,
+        cancel: Cancel | None = None,
+    ):
+        #: The whole dataset, without filters.
+        self.dataset = dataset
+        #: The filters as numbers. The views ``scoped_*`` have applied them already.
+        self.scope = scope or Scope()
+        self._plugin = plugin
+        self._style = style
+        self._report = progress
+        self._cancel = cancel or Cancel()
+        # A connection of its own, so that the views of two analyses do not get into each other's way.
+        self._con = dataset._database.cursor()
+        self._con.execute("SET TimeZone = 'UTC'")
+        self._con.execute("SET python_scan_all_frames = true")  # "FROM frame" finds a variable of the plugin
+        self._cancel.watch(self._con, dataset._con)
+        #: How many flights pass the filters.
+        self.flights = create_views(self._con, self.scope)
+
+    def close(self) -> None:
+        self._cancel.release()
+        self._con.close()
+
+    def __enter__(self) -> Context:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    @cached_property
+    def style(self) -> styles.Style:
+        """Colours and scales for own charts: ``ctx.style.color("orange")``, ``ctx.style.cmap("density")``."""
+        plugin = self._plugin
+        return self._style or styles.load(plugins={plugin.id: plugin.settings} if plugin else None)
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """The values of ``style.toml`` of the plugin, with what the user has changed in ``[plugins.<id>]``.
+
+        A colour of the palette comes as its name: a layer that gets the name follows the dark and the light page. For
+        figures, ``ctx.style.color(name)`` gives "#rrggbb".
+        """
+        if self._plugin is None:
+            return {}
+        dark, light = self.style.dark, self.style.light
+        names = {(dark["palette"][name], light["palette"][name]): name for name in light["palette"]}
+        dark, light = (part["plugins"].get(self._plugin.id, {}) for part in (dark, light))
+        return {name: names.get((dark[name], value), value) for name, value in light.items()}
+
+    def sql(self, query: str, /, **params: Any) -> duckdb.DuckDBPyRelation:
+        """Run SQL. The result is calculated when it is used: pass it to ``ctx.table``, or fetch it.
+
+        Views: ``points``, ``points_5s``, ``points_30s``, ``flights``, ``coverage``, ``airports``, and with the current
+        filters ``scoped_points``, ``scoped_points_5s``, ``scoped_points_30s``, ``scoped_flights``. Values are named
+        parameters: ``ctx.sql("FROM scoped_flights WHERE typecode = $type", type="A320")``.
+        """
+        if not isinstance(query, str):
+            raise PluginError(f"ctx.sql needs SQL text, not {type(query).__name__}")
+        self._cancel.check()
+        relation = self._con.sql(query, params=params or None)
+        if relation is None:
+            raise PluginError("ctx.sql needs a query that has a result, such as SELECT ...")
+        return relation
+
+    def table(self, name: str, data: Any, /, **params: Any) -> Table:
+        """Calculate a table of the result.
+
+        ``data`` is SQL (with ``params``), a DuckDB relation, an Arrow table, a pandas or Polars frame, or a list of
+        dictionaries. Add titles and units with ``.describe(...)``.
+        """
+        if isinstance(data, str):
+            try:
+                data = self.sql(data, **params)
+            except duckdb.InterruptException:
+                raise
+            except (duckdb.Error, PluginError) as error:
+                raise PluginError(f'Table "{name}": {error}') from error
+        elif params:
+            raise PluginError(
+                f'Table "{name}": parameters such as {next(iter(params))} are only for SQL text'
+            )
+        table = table_of(name, data)
+        self._cancel.check()
+        return table
+
+    def progress(self, fraction: float, text: str = "") -> None:
+        """Say how far the calculation is, from 0 to 1. Call it now and then: here the user can cancel."""
+        self._cancel.check()
+        if self._report is not None:
+            fraction = float(fraction)
+            self._report(min(1.0, max(0.0, fraction)) if math.isfinite(fraction) else 0.0, str(text))

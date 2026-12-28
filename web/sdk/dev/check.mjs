@@ -390,6 +390,7 @@ const parts = {
         }
         return nearest;
       };
+      const flightAt = (x, y) => viewer.pointer.at(x, y)?.index ?? null;
       const fromServer = new Map();
       while (tried.length < 30) {
         const chunk = viewer.chunks[Math.floor(random() * viewer.chunks.length)];
@@ -397,7 +398,7 @@ const parts = {
         const point = map.project([chunk.position[2 * row], chunk.position[2 * row + 1]]);
         if (point.x < 10 || point.y < 10 || point.x > width - 10 || point.y > height - 10) continue;
         const begin = performance.now();
-        const index = viewer.pick(point.x, point.y);
+        const index = flightAt(point.x, point.y);
         const ms = performance.now() - begin;
         if (index === null) {
           tried.push({ distance: Infinity, ms });
@@ -421,7 +422,7 @@ const parts = {
       let empty = null;
       viewer.store.set({ camera: { longitude: 20, latitude: 35, zoom: 7, pitch: 0, bearing: 0 } });
       await window.page.frames(3);
-      empty = viewer.pick(900, 500);
+      empty = flightAt(900, 500);
       const ms = tried.map((entry) => entry.ms).sort((a, b) => a - b);
       return {
         farthest: Math.max(...tried.map((entry) => entry.distance)),
@@ -706,7 +707,7 @@ const parts = {
     });
     check(
       'the screenshot shows the map',
-      picture.type === 'image/png' && picture.width === 1920 && picture.colors > 100,
+      picture.type === 'image/png' && picture.width === 3840 && picture.colors > 100,
       picture,
     );
 
@@ -718,7 +719,7 @@ const parts = {
       viewer.store.set({
         timeWindow: [start + 3600, start + 7200],
         selection: [viewer.current.flights.idOf(5)],
-        filter: { text: 'a', columns: {}, area: null },
+        filter: { text: 'a', columns: {}, area: null, flights: null },
       });
       const before = structuredClone(viewer.store.get());
       await api.saveSession(id, name, saved.sessionOf(before));

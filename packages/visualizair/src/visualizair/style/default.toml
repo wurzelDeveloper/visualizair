@@ -86,6 +86,21 @@ domain  = "data"
 unit    = "UTC"
 missing = "unknown"
 
+[scales.density]                # counts and densities in results; a few places have most of the traffic, hence the log
+domain  = "data"
+type    = "log"
+missing = "unknown"
+
+# Well-known colour maps, to be named wherever a scale is.
+[scales.viridis]
+colors = "viridis"
+[scales.magma]
+colors = "magma"
+[scales.inferno]
+colors = "inferno"
+[scales.plasma]
+colors = "plasma"
+
 [scales.number]                 # any other column of numbers, taken as it is
 domain  = "data"
 missing = "unknown"
@@ -96,6 +111,7 @@ speed.colors         = ["#f8f3a0", "#b7d981", "#6db898", "#3a92a8", "#3870b4"]
 vertical_rate.colors = ["#ff9a4d", "#7d8389", "#5fb8ff"]
 time.colors          = ["#3a68b8", "#378fa7", "#72b69a", "#b5db8c", "#f8f3a0"]
 number.colors        = ["#3a68b8", "#378fa7", "#72b69a", "#b5db8c", "#f8f3a0"]
+density.colors       = ["#894cd0", "#d44fb7", "#f47f95", "#fbb055", "#fbf2b2"]
 
 [light.scales]
 altitude.colors      = ["#5a0620", "#8a1412", "#ac343f", "#965088", "#7066be", "#4680de"]
@@ -103,6 +119,7 @@ speed.colors         = ["#3a200c", "#4a4a08", "#3c6a52", "#2673a0", "#1a7ce0"]
 vertical_rate.colors = ["#a63c00", "#7d8389", "#1f5fc4"]
 time.colors          = ["#1a7ce0", "#2673a0", "#3c6a52", "#4a4a08", "#3a200c"]
 number.colors        = ["#1a7ce0", "#2673a0", "#3c6a52", "#4a4a08", "#3a200c"]
+density.colors       = ["#c4650a", "#c23a3f", "#97267a", "#5c1f7a", "#1f1147"]
 
 # ---------------------------------------------------------------- tracks
 [tracks]

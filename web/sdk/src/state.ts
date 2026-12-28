@@ -1,11 +1,19 @@
 import { DEFAULT_PLAYBACK } from './playback.ts';
-import type { Camera, DatasetSummary, FlightTable, ViewerState } from './types.ts';
+import type {
+  Camera,
+  DatasetDetail,
+  DatasetSummary,
+  FlightFilter,
+  FlightTable,
+  ViewerState,
+} from './types.ts';
 
 export type Box = [west: number, south: number, east: number, north: number];
 
 const DEFAULT_CAMERA: Camera = { longitude: 10, latitude: 50, zoom: 4, pitch: 0, bearing: 0 };
 /** Tilt after switching to 3D. */
 export const PITCH_3D = 50;
+const NO_FILTER: FlightFilter = { text: '', columns: {}, area: null, flights: null };
 /** A single airport should not fill the screen with one runway. */
 const CLOSEST_FIT = 12;
 
@@ -18,9 +26,12 @@ export function datasetDefaults(
     timeWindow: [dataset.start, dataset.end],
     cursor: null,
     altitude: [null, null],
-    filter: { text: '', columns: {}, area: null },
+    filter: NO_FILTER,
     selection: [],
     camera,
+    // A result belongs to its dataset, and tracks that somebody hid for it come back.
+    analyses: [],
+    showTracks: true,
   };
 }
 
@@ -31,29 +42,35 @@ export function initialState(): ViewerState {
     cursor: null,
     playback: DEFAULT_PLAYBACK,
     altitude: [null, null],
-    filter: { text: '', columns: {}, area: null },
+    filter: NO_FILTER,
     selection: [],
     camera: DEFAULT_CAMERA,
     view: { mode: '2d', exaggeration: 10 },
     theme: 'auto',
     style: {},
+    analyses: [],
+    showTracks: true,
   };
 }
 
 /**
  * The parts of a saved view that fit a dataset. It may have been imported again since then, or the view may come from
- * another recording: its period is cut to that of the dataset, and flights that are gone are not selected. `outside`:
- * nothing of its period is left, and the whole recording is shown instead.
+ * another recording: its period is cut to that of the dataset, and flights that are gone are not selected. A list of flights
+ * holds only for the files it was made from, because an import numbers the flights anew. `outside`: nothing of its period
+ * is left, and the whole recording is shown instead.
  */
 export function fitState(
   { dataset: _dataset, cursor = null, timeWindow, playback, selection, ...rest }: Partial<ViewerState>,
-  { start, end }: Pick<DatasetSummary, 'start' | 'end'>,
+  { start, end, version }: Pick<DatasetDetail, 'start' | 'end' | 'version'>,
   flights: Pick<FlightTable, 'indexOf'>,
 ): { state: Partial<ViewerState>; outside: boolean } {
   const cut = (window: [number, number]): [number, number] | null =>
     window[0] <= end && window[1] >= start ? [Math.max(window[0], start), Math.min(window[1], end)] : null;
   const state: Partial<ViewerState> = { ...rest };
   if (selection) state.selection = selection.filter((flight) => flights.indexOf(flight) >= 0);
+  if (rest.filter?.flights && rest.filter.flights.version !== version) {
+    state.filter = { ...rest.filter, flights: null };
+  }
   const inside = cursor === null ? timeWindow && cut(timeWindow) : cursor >= start && cursor <= end;
   const outside = inside === null || inside === false;
   if (timeWindow || cursor !== null) state.timeWindow = (timeWindow && cut(timeWindow)) ?? [start, end];

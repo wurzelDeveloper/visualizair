@@ -102,8 +102,9 @@ def map_file(table: TableFile, options: ImportOptions) -> Part:
             roles.pop(role, None)
     if "latitude" not in roles and "longitude" not in roles:
         raise UnusableTable(
-            f"no columns with positions were found. It has: {', '.join(kinds)}. If positions have other names, "
-            "set columns, for example columns={'latitude': 'y', 'longitude': 'x', 'time': 't'}"
+            f"no columns with positions were found. It has: {', '.join(kinds)}. Needed is one row "
+            "per position, with columns for time, latitude and longitude. If they have names that nobody can guess, name "
+            "them in a shell: visualizair import FILE --out FOLDER --column latitude=Y --column longitude=X"
         )
     key = next((name for name in kinds if options.key and name.lower() == options.key.lower()), None)
     if key and "source_flight" in roles and roles["source_flight"].column == key:

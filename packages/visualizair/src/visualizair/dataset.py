@@ -24,9 +24,11 @@ from uuid import uuid4
 import duckdb
 import pyarrow as pa
 
+from .airports import view as airports_view
+from .hexagons import MACROS as HEXAGON_MACROS
 from .model import FT, FT_MIN, KT
 from .sources.base import Area, ReaderError
-from .sql import in_area, literal, parquet
+from .sql import MACROS, in_area, literal, parquet
 
 FORMAT = "visualizair-dataset"
 FORMAT_VERSION = 1
@@ -55,12 +57,13 @@ FLIGHT_COLUMNS = (
     *("west", "south", "east", "north", "altitude_min_m", "altitude_max_m", "distance_km"),
     *("kind", "start_reason", "end_reason", "origin", "destination", "source_flight", "split_by"),
 )
-#: Columns that queries get in addition, and how they are computed. They are not stored.
+#: Columns that queries get in addition, and how they are computed. They are not stored. Altitudes are stored in 32 bit
+#: metres, so 27,000 ft would come back as 26,999.998 and belong to the thousand below. Rounding makes whole numbers whole.
 AVIATION_UNITS = {
-    "altitude_ft": f"(altitude_m / {FT!r})::FLOAT",
-    "geoaltitude_ft": f"(geoaltitude_m / {FT!r})::FLOAT",
-    "groundspeed_kt": f"(groundspeed_ms / {KT!r})::FLOAT",
-    "vertical_rate_fpm": f"(vertical_rate_ms / {FT_MIN!r})::FLOAT",
+    "altitude_ft": f"round(altitude_m / {FT!r}, 2)::FLOAT",
+    "geoaltitude_ft": f"round(geoaltitude_m / {FT!r}, 2)::FLOAT",
+    "groundspeed_kt": f"round(groundspeed_ms / {KT!r}, 3)::FLOAT",
+    "vertical_rate_fpm": f"round(vertical_rate_ms / {FT_MIN!r}, 2)::FLOAT",
 }
 #: What a style can colour along a track (``style.vocabulary.VARIABLES``).
 _VARIABLES = ("altitude", "speed", "vertical_rate", "time")
@@ -134,7 +137,7 @@ class Dataset:
         The result is lazy: add ``.filter(...)`` or ``.aggregate(...)``, or fetch it with ``.to_arrow_table()``.
         """
         _check_level(level)
-        start, end = _moment(start), _moment(end)
+        start, end = moment(start), moment(end)
         ids = None if flights is None else sorted({int(flight) for flight in flights})
         days = self._days(level, start, end, ids)
         source = (
@@ -158,7 +161,10 @@ class Dataset:
         return self._con.sql(f"SELECT {columns} FROM {source}{where}", params=parameters or None)
 
     def sql(self, query: str, **params: Any) -> duckdb.DuckDBPyRelation:
-        """Run SQL with the views ``points``, ``points_5s``, ``points_30s``, ``flights`` and ``coverage``.
+        """Run SQL with the views ``points``, ``points_5s``, ``points_30s``, ``flights``, ``coverage`` and ``airports``.
+
+        ``airports`` is a bundled list of the whole world (``visualizair.airports.COLUMNS``). ``distance_m(lat1, lon1, lat2,
+        lon2)`` and the functions of ``visualizair.hexagons`` can be used as well.
 
         Values are passed as named parameters: ``ds.sql("FROM flights WHERE callsign = $c", c="DLH123")``.
         """
@@ -175,7 +181,7 @@ class Dataset:
         if isinstance(day, str):
             day = dt.date.fromisoformat(day)
         elif isinstance(day, dt.datetime):
-            day = _moment(day).astimezone(dt.UTC).date()
+            day = moment(day).astimezone(dt.UTC).date()
         first = dt.datetime.combine(day, dt.time(hour or 0), dt.UTC)
         last = first + (dt.timedelta(days=1) if hour is None else dt.timedelta(hours=1))
         # Flights are numbered by start time, so those of one hour are a range of numbers.
@@ -222,6 +228,8 @@ class Dataset:
         return [day for (day,) in rows]
 
     def _create_views(self) -> None:
+        for statement in (*MACROS, *HEXAGON_MACROS, airports_view()):
+            self._con.execute(statement)
         for name in ("flights", "coverage"):
             self._con.execute(
                 f"CREATE VIEW {name} AS SELECT * FROM {parquet([self.path / f'{name}.parquet'])}"
@@ -254,7 +262,7 @@ def _check_level(level: str) -> None:
         raise ValueError(f"Unknown level {level!r}. Choose one of {', '.join(VIEWS)}")
 
 
-def _moment(value: Moment | None) -> dt.datetime | None:
+def moment(value: Moment | None) -> dt.datetime | None:
     if isinstance(value, str):
         value = dt.datetime.fromisoformat(value)
     elif isinstance(value, dt.date) and not isinstance(value, dt.datetime):

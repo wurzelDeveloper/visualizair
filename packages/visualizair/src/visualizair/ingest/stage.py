@@ -76,7 +76,7 @@ class Stage:
     def add(self, number: int, data: TrackData) -> None:
         """Consume the output of a reader for input group ``number``."""
         failures: list[BaseException] = []
-        _register_points(self.con, data, failures)
+        register_points(self.con, data, failures)
         target = self.folder / f"group={number}"
         try:
             self.con.execute(
@@ -98,7 +98,7 @@ class Stage:
 
     def _select(self, number: int, extras: list[str]) -> str:
         delivered = {name.lower(): name for name in columns_of(self.con, "reader_points")}
-        _check_names(delivered, extras)
+        check_names(delivered, extras)
         values = [f"{_canonical(f, delivered.get(f.name))} AS {f.name}" for f in POINT_SCHEMA]
         values += [f"{ident(name)} AS {self._extra_column(name)}" for name in extras]
         return f"""
@@ -199,7 +199,7 @@ def inspect_groups(
     return groups
 
 
-def _register_points(con: duckdb.DuckDBPyConnection, data: TrackData, failures: list[BaseException]) -> None:
+def register_points(con: duckdb.DuckDBPyConnection, data: TrackData, failures: list[BaseException]) -> None:
     """Make the rows of a reader available as ``reader_points``."""
     points = data.points if isinstance(data, TrackData) else None
     if isinstance(points, pa.Table):
@@ -222,7 +222,7 @@ def _register_points(con: duckdb.DuckDBPyConnection, data: TrackData, failures: 
         ) from error
 
 
-def _check_names(delivered: dict[str, str], extras: list[str]) -> None:
+def check_names(delivered: dict[str, str], extras: list[str]) -> None:
     """Without this, a misspelt optional column would be lost without a word. ``delivered`` has lower-case keys."""
     if missing := [name for name in (*REQUIRED, *extras) if name.lower() not in delivered]:
         raise ReaderError(f"The reader did not deliver the columns {', '.join(missing)}")

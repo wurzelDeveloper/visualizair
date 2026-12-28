@@ -4,14 +4,15 @@
  *   npm run build
  *   visualizair serve FOLDER... --no-open        (prints the address with the token)
  *   node web/bench/page.mjs ADDRESS DATASET [--gpu intel|nvidia] [--runs 3] [--scenes still,pan,...]
- *        [--plain] [--shot FOLDER]
+ *        [--density KM] [--plain] [--shot FOLDER]
  *
  * Frame rates count finished frames: after each one a pixel is read back, which waits for the graphics card. So they are
  * lower than what the browser reaches when it works on two frames at once, never higher. Each run is a new browser.
  * Before each scene the map draws for two seconds, because the graphics card of an idle laptop needs that long to reach
  * its speed; "wake" is the first second of a movement without it. In "pan" and "wake" the page may draw with fewer pixels
  * while it is slow, as for a user; the smallest share it used is printed. --plain leaves out the selected flight and with
- * it the details panel. --shot saves one picture per scene.
+ * it the details panel. --density opens a density map with cells of about that width first, which hides the tracks.
+ * --shot saves one picture per scene.
  */
 import { parseArgs } from 'node:util';
 import { launch, median, quiet } from './browser.mjs';
@@ -22,6 +23,7 @@ const { values, positionals } = parseArgs({
     gpu: { type: 'string', default: 'intel' },
     runs: { type: 'string', default: '3' },
     scenes: { type: 'string', default: 'still,wake,pan,play,window,filter,typing,3d-still,3d-pan,3d-play' },
+    density: { type: 'string' },
     plain: { type: 'boolean', default: false },
     shot: { type: 'string' },
   },
@@ -220,6 +222,15 @@ for (let run = 0; run < Number(values.runs); run++) {
       viewer.store.set({ selection: [flights.idOf(longest)] });
     });
     await page.getByRole('group', { name: /Altitude and ground speed/ }).waitFor();
+  }
+  if (values.density) {
+    const cells = await page.evaluate(async (width) => {
+      const { analyses } = window.bench.viewer;
+      analyses.run('density.map', { width_km: width });
+      while (!analyses.list[0]?.result) await new Promise((resolve) => setTimeout(resolve, 50));
+      return analyses.list[0].result.info.tables[0].rows;
+    }, Number(values.density));
+    if (run === 0) console.log(`Density map with ${cells} cells`);
   }
   for (const name of scenes) {
     const mode = name.startsWith('3d-') ? '3D' : '2D';

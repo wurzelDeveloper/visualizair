@@ -1,10 +1,11 @@
-/** Finds the flight under the pointer, seldom enough that nobody notices the cost. */
+import type { Hit } from './pointer.ts';
+
+/** Finds what is under the pointer, seldom enough that nobody notices the cost. */
 export interface HoverOptions {
-  /** Index of the flight at a point, or null. */
-  pick(x: number, y: number): number | null;
+  pick(x: number, y: number): Hit | null;
   /** True while the map draws anyway and has no time for this. */
   isBusy(): boolean;
-  onHover(hover: { index: number; x: number; y: number } | null): void;
+  onHover(hover: { hit: Hit; x: number; y: number } | null): void;
 }
 
 /** A pick takes about as long as one frame. This many times as long passes until the next one. */
@@ -54,11 +55,11 @@ export class Hover {
     if (!this.pointer) return;
     const { x, y } = this.pointer;
     const begin = performance.now();
-    const index = this.options.pick(x, y);
+    const hit = this.options.pick(x, y);
     const end = performance.now();
     this.nextPick = end + Math.max(SHORTEST_PAUSE_MS, PAUSE * (end - begin));
-    if (index === null && !this.shown) return;
-    this.shown = index !== null;
-    this.options.onHover(index === null ? null : { index, x, y });
+    if (hit === null && !this.shown) return;
+    this.shown = hit !== null;
+    this.options.onHover(hit && { hit, x, y });
   }
 }

@@ -21,23 +21,25 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from .check import MAX_BYTES, MODES, StyleError, StyleProblem, check, parse
+from .check import MAX_BYTES, MODES, StyleError, StyleProblem, check, check_declaration, names_in, parse
 from .colors import UnknownColor, check_color, suggest, to_hex
 from .domain import robust_domain
 from .flights import FlightLook, flight_looks
 from .match import plain
+from .plugins import Setting, Settings, usable
+from .positions import Positions
 from .resolve import resolve
 from .vocabulary import QUANTITY_OF_UNIT, UNITS
 
 if TYPE_CHECKING:
     from matplotlib.colors import ListedColormap, Normalize
 
-__all__ = ["FlightLook", "Style", "StyleProblem", "default_path", "load"]
+__all__ = ["FlightLook", "Style", "StyleProblem", "default_path", "load", "plugin_defaults"]
 
 Mode = Literal["dark", "light"]
 
-#: The last style of each file that had no mistakes.
-_last_working: dict[Path, Style] = {}
+#: The last content of each file that had no mistakes.
+_last_working: dict[Path, dict[str, Any]] = {}
 
 
 @dataclass(frozen=True)
@@ -132,35 +134,62 @@ def default_path() -> Path:
     return folder / "visualizair" / "style.toml"
 
 
-def load(path: str | os.PathLike[str] | None = None, mode: Mode = "light") -> Style:
+def load(
+    path: str | os.PathLike[str] | None = None, mode: Mode = "light", plugins: Settings | None = None
+) -> Style:
     """Reads a style file, by default the one at ``default_path()`` if it exists, on top of the built-in style.
 
     Mistakes in the file never raise. They are in ``problems``, and the style is the last one of this file that
     worked in this process, or the built-in one. ``mode`` chooses the colours for charts; light suits white paper.
+
+    ``plugins`` are the settings that plugins declare, as ``{id: plugin_defaults(...)[0]}``. ``values["plugins"]`` holds
+    them with the changes of the user. Without ``plugins``, the section [plugins] of the file is not looked at.
     """
     if mode not in MODES:
         raise ValueError(f'mode must be "dark" or "light", not {mode!r}')
     # Not Path.exists(): it raises before Python 3.12 if the folder cannot be read.
     if path is None and not os.path.exists(default_path()):
-        return replace(_built_in(), mode=mode)
+        return replace(_resolved({}, plugins)[0] if plugins else _built_in(), mode=mode)
     file = Path(path or default_path()).expanduser().absolute()
     try:
-        style = _read(file)
+        document, positions = parse(_content(file))
+        problems = check(document, positions, _default(), plugins)
+        _stop_at_errors(problems)
+        style, more = _resolved(document, plugins, positions)
+        _stop_at_errors(more + problems)
     except StyleError as error:
-        base = _last_working.get(file, _built_in())
+        # Since then a plugin may have changed its settings.
+        base, _ = _resolved(_with_usable_settings(_last_working.get(file, {}), plugins or {}), plugins)
         return replace(base, file=file, problems=tuple(error.problems), mode=mode)
-    _last_working[file] = style
-    return replace(style, mode=mode)
+    _last_working[file] = document
+    return replace(style, file=file, problems=tuple(problems), mode=mode)
 
 
-def _read(file: Path) -> Style:
-    document, positions = parse(_content(file))
-    default, _ = _default()
-    problems = check(document, positions, default)
-    _stop_at_errors(problems)
-    styles, more = resolve(default, document, positions)
-    _stop_at_errors(more + problems)
-    return Style(styles["dark"], styles["light"], file, tuple(problems))
+def plugin_defaults(path: str | os.PathLike[str]) -> tuple[dict[str, Setting], list[StyleProblem]]:
+    """The settings that a plugin declares in its ``style.toml``, and the mistakes in it. What is wrong is left out."""
+    try:
+        document, positions = parse(_content(Path(path)))
+    except StyleError as error:
+        return {}, error.problems
+    problems = check_declaration(document, positions)
+    wrong = {problem.path.split(".")[0] for problem in problems}
+    return {name: value for name, value in document.items() if name not in wrong}, problems
+
+
+def _resolved(
+    document: dict[str, Any], plugins: Settings | None, positions: Positions | None = None
+) -> tuple[Style, list[StyleProblem]]:
+    styles, problems = resolve(_default(), document, positions or Positions(""), plugins or {})
+    return Style(styles["dark"], styles["light"]), problems
+
+
+def _with_usable_settings(document: dict[str, Any], plugins: Settings) -> dict[str, Any]:
+    built_in, names = names_in("palette", _default()), names_in("palette", _default(), document)
+
+    def cleaned(part: dict[str, Any]) -> dict[str, Any]:
+        return {**part, "plugins": usable(part.get("plugins", {}), plugins, built_in, names)}
+
+    return cleaned(document) | {mode: cleaned(document[mode]) for mode in MODES if mode in document}
 
 
 def _stop_at_errors(problems: list[StyleProblem]) -> None:
@@ -180,13 +209,12 @@ def _content(file: Path) -> bytes:
 
 
 @cache
-def _default() -> tuple[dict[str, Any], Any]:
-    return parse((files(__package__) / "default.toml").read_bytes())
+def _default() -> dict[str, Any]:
+    return parse((files(__package__) / "default.toml").read_bytes())[0]
 
 
 @cache
 def _built_in() -> Style:
-    default, positions = _default()
-    styles, problems = resolve(default, {}, positions)
+    style, problems = _resolved({}, None)
     _stop_at_errors(problems)
-    return Style(styles["dark"], styles["light"])
+    return style

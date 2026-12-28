@@ -1,0 +1,204 @@
+"""``visualizair run`` and ``visualizair plugin list | new | check``."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shlex
+import sys
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future, wait
+from pathlib import Path
+from typing import Any
+
+from ..dataset import open_dataset
+from ..model import FT
+from .check import check_plugin
+from .context import Cancel, Progress
+from .create import create_plugin
+from .define import Plugin
+from .errors import ParameterError, problem_of
+from .export import export
+from .load import load
+from .result import Result
+from .run import execute
+from .scope import Scope
+
+
+def add_folder_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--plugins",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="also use this plugin, or the plugins in this folder",
+    )
+
+
+def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progress]) -> None:
+    parser.description = (
+        "Run an analysis and print its result. 'visualizair plugin list' shows what there is."
+    )
+    parser.add_argument("analysis", metavar="ANALYSIS", help="such as density.map")
+    parser.add_argument("dataset", metavar="DATASET", help="folder of the dataset")
+    parser.add_argument(
+        "--set", action="append", default=[], type=_setting, metavar="NAME=VALUE", help="a parameter"
+    )
+    parser.add_argument("--out", type=Path, metavar="DIR", help="write tables and charts into this folder")
+    parser.add_argument("--overwrite", action="store_true", help="replace files in the folder of --out")
+    add_folder_option(parser)
+    scope = parser.add_argument_group("only a part of the traffic")
+    scope.add_argument("--start", metavar="TIME", help="such as 2025-07-10T06:00, UTC")
+    scope.add_argument("--end", metavar="TIME")
+    scope.add_argument("--altitude-min-ft", type=float, metavar="NUMBER")
+    scope.add_argument("--altitude-max-ft", type=float, metavar="NUMBER")
+    scope.add_argument(
+        "--where", metavar="SQL", help="condition on the table flights, such as \"typecode = 'A320'\""
+    )
+    parser.set_defaults(run=_run, make_progress=make_progress)
+
+
+def add_plugin(parser: argparse.ArgumentParser) -> None:
+    parser.description = "See, create and check plugins: own analyses, layers, panels and readers."
+    commands = parser.add_subparsers(required=True, metavar="COMMAND")
+    known = commands.add_parser("list", help="show all plugins, their analyses and what is wrong")
+    add_folder_option(known)
+    known.set_defaults(run=_list)
+    new = commands.add_parser("new", help="create a plugin that works, to start from")
+    new.add_argument("name", metavar="NAME", help="small letters, digits and -, such as slow-traffic")
+    new.add_argument("--in", dest="folder", type=Path, metavar="DIR", help="default: your plugin folder")
+    new.add_argument(
+        "--typescript", action="store_true", help="web part in TypeScript; building it needs Node"
+    )
+    new.set_defaults(run=_new)
+    check = commands.add_parser("check", help="load a plugin and try its analyses on a small recording")
+    check.add_argument("folder", type=Path, metavar="DIR")
+    check.set_defaults(run=_check)
+
+
+def _setting(text: str) -> tuple[str, str]:
+    name, equals, value = text.partition("=")
+    if not (name and equals):
+        raise argparse.ArgumentTypeError("needs the form name=value, such as width_km=5")
+    return name, value
+
+
+def _run(args: argparse.Namespace) -> int:
+    # Without a screen or with one: figures are only written into files.
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    loaded = load(args.plugins)
+    analysis = loaded.analysis(args.analysis)
+    dataset = open_dataset(args.dataset)
+    scope = Scope(
+        start=args.start,
+        end=args.end,
+        altitude_min_m=None if args.altitude_min_ft is None else args.altitude_min_ft * FT,
+        altitude_max_m=None if args.altitude_max_ft is None else args.altitude_max_ft * FT,
+        where=args.where,
+    )
+    progress = args.make_progress()
+    try:
+        result = _execute(analysis, dataset, dict(args.set), scope, progress)
+    except ParameterError:
+        raise
+    except (Exception, SystemExit) as error:
+        problem = problem_of(error, analysis.plugin.folder, analysis.name)
+        print(f"{problem.detail}\nError in {problem}", file=sys.stderr)
+        return 1
+    finally:
+        progress.close()
+    print(result)
+    if args.out:
+        files = export(result, args.out, args.overwrite)
+        print(f"\nWritten to {args.out}: {', '.join(file.name for file in files)}")
+    return 0
+
+
+def _execute(*arguments: Any) -> Result:
+    """In a thread, because DuckDB does not notice Ctrl+C in every query. The main thread does, and cancels."""
+    cancel, outcome = Cancel(), Future()
+
+    def work() -> None:
+        try:
+            outcome.set_result(execute(*arguments, cancel=cancel))
+        except BaseException as error:
+            outcome.set_exception(error)
+
+    threading.Thread(target=work, daemon=True).start()
+    # The result says when the work is done. The thread does not: Python 3.11 takes it for ended after Ctrl+C in join().
+    try:
+        while not wait([outcome], 0.2).done:  # without a limit Windows would not deliver Ctrl+C
+            pass
+    except KeyboardInterrupt:
+        cancel.cancel()
+        if not wait([outcome], 2).done:
+            # Python code that asks for nothing goes on, and ending Python around it can crash.
+            print("\nCancelled. Nothing was written.", file=sys.stderr, flush=True)
+            sys.stdout.flush()
+            os._exit(130)
+        raise
+    return outcome.result()
+
+
+def _list(args: argparse.Namespace) -> int:
+    loaded = load(args.plugins)
+    for plugin in loaded.plugins:
+        print(f"{plugin.id}  {plugin.title}  ({'bundled' if plugin.bundled else plugin.folder})")
+        for analysis in plugin.analyses.values():
+            print(f"  {analysis.name}  {analysis.title}")
+            for name, field in analysis.answer()["parameters"]["properties"].items():
+                print(f"    {name} = {field['default']}  {_explained(field)}".rstrip())
+        for part in _other_parts(plugin):
+            print(f"  {part}")
+    if not loaded.plugins:
+        print("There is no plugin yet. Create one with: visualizair plugin new NAME")
+    for problem in loaded.problems:
+        print(f"\n{problem.message if problem.hint else f'Problem in {problem}'}", file=sys.stderr)
+    return 0 if all(problem.hint for problem in loaded.problems) else 1
+
+
+def _explained(field: dict[str, Any]) -> str:
+    choices = f"one of {', '.join(map(str, field['enum']))}" if "enum" in field else ""
+    return ", ".join(part for part in (field.get("title"), choices, field.get("description")) if part)
+
+
+def _other_parts(plugin: Plugin) -> list[str]:
+    parts = [f"reader {id}: {reader.title}" for id, reader in plugin.readers.items()]
+    if plugin.web_folder:
+        parts.append("layers and panels for the page")
+    if plugin.folder:
+        parts += [
+            f"table profile {file.stem}" for file in sorted((plugin.folder / "profiles").glob("*.toml"))
+        ]
+    return parts
+
+
+def _new(args: argparse.Namespace) -> int:
+    folder = create_plugin(args.name, args.folder, args.typescript)
+    path = shlex.quote(str(folder))
+    own = "" if args.folder is None else f" --plugins {path}"
+    print(f"Created {folder}")
+    print("\nTry it:")
+    print(f"  visualizair plugin check {path}")
+    print(f"  visualizair run {args.name}.slow DATASET{own}")
+    print(f"  visualizair serve DATASETS{own}")
+    print(
+        "\nplugin.py holds the analysis, web/index.js the layer and the panel. Save a file and the page reloads it."
+    )
+    if args.typescript:
+        print(f"The web part is built from src/index.ts: cd {path} && npm install && npm run watch")
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    began, wrong = time.monotonic(), 0
+    for finding in check_plugin(args.folder):
+        wrong += not finding.ok
+        print(f"{'ok     ' if finding.ok else 'PROBLEM'}  {finding.text}", flush=True)
+        if finding.detail:
+            print("".join(f"         {line}\n" for line in finding.detail.splitlines()), end="")
+    seconds = time.monotonic() - began
+    print(f"\n{'Everything works' if not wrong else f'{wrong} to repair'} ({seconds:.1f} s)")
+    return 1 if wrong else 0

@@ -15,7 +15,8 @@ tables = "visualizair.sources.tables:TableReader"
 readsb = "visualizair.sources.readsb:ReadsbReader"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+# The last four are what users bring to analyses; the engine itself never needs them.
+dev = ["pytest>=8", "ruff>=0.8", "altair>=5", "matplotlib>=3.9", "pandas>=2.2", "polars>=1"]
 
 [build-system]
 requires = ["hatchling"]

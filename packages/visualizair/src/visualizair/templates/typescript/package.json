@@ -1,0 +1,19 @@
+{
+  "name": "my-plugin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && npm run bundle",
+    "watch": "npm run bundle -- --watch",
+    "bundle": "esbuild src/index.ts --bundle --format=esm --target=es2023 --outfile=web/index.js --external:@visualizair/sdk --external:@deck.gl/* --external:@luma.gl/* --external:apache-arrow"
+  },
+  "devDependencies": {
+    "@deck.gl/core": "10.0.0",
+    "@deck.gl/layers": "10.0.0",
+    "@luma.gl/core": "10.0.7",
+    "@luma.gl/engine": "10.0.7",
+    "apache-arrow": "21.2.0",
+    "esbuild": "0.28.2",
+    "typescript": "~7.1.2"
+  }
+}

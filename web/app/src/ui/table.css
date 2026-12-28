@@ -1,0 +1,103 @@
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.grid:focus-visible {
+  outline-offset: -2px;
+}
+.grid .sheet {
+  position: relative;
+}
+.grid .head,
+.grid .row {
+  display: grid;
+  padding: 0 6px;
+}
+.grid .head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.grid .head button {
+  width: 100%;
+  height: 27px;
+  padding: 0 6px;
+  gap: 2px;
+  justify-content: flex-start;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+}
+.grid .head .numeric button {
+  justify-content: flex-end;
+}
+.grid .head button:hover {
+  color: var(--text);
+}
+.grid .head .icon {
+  width: 12px;
+}
+.grid [aria-sort]:not([aria-sort='none']) button {
+  color: var(--text);
+  font-weight: 600;
+}
+.grid .row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  line-height: 25px;
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 55%, transparent);
+}
+.grid.choosable .row {
+  cursor: pointer;
+  /* A double click means the row and must not mark its text. */
+  user-select: none;
+}
+.grid .row span {
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grid .row .numeric {
+  text-align: right;
+}
+/* The first column names the row, so it stays when a wide table is moved sideways. */
+.grid .head > :first-child,
+.grid .row > :first-child {
+  position: sticky;
+  left: 0;
+  background: inherit;
+}
+.grid .row {
+  background: var(--surface);
+}
+.grid .row:hover {
+  background: linear-gradient(var(--hover) 0 0) var(--surface);
+}
+.grid .row[aria-selected='true'] {
+  background: linear-gradient(var(--selected) 0 0) var(--surface);
+}
+.grid .row[aria-selected='true'] > :first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.grid:focus-visible .row.active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.grid .nothing {
+  position: absolute;
+  inset: 60px 20px auto;
+  text-align: center;
+  color: var(--text-muted);
+}

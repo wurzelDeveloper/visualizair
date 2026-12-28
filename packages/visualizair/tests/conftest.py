@@ -12,11 +12,19 @@ import pytest
 
 import visualizair as vz
 from visualizair.model import AIRCRAFT_SCHEMA, POINT_SCHEMA, SOURCE_FLIGHT_SCHEMA
-from visualizair.sources.base import Column, Inspection, Licence, Question, TrackData, register
+from visualizair.sources.base import InputColumn, Inspection, Licence, Question, TrackData, register
 
 T0 = dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)
 #: Degrees of latitude per metre.
 DEGREE = 1 / 111_195
+
+
+@pytest.fixture(autouse=True)
+def nothing_of_the_user(tmp_path_factory, monkeypatch):
+    """The style, plugins and stored results of whoever runs the tests must not change them."""
+    home = tmp_path_factory.getbasetemp() / "home"
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(home / name.lower()))
 
 
 @register
@@ -44,7 +52,7 @@ class SyntheticReader:
             reader=self.id,
             variant="test",
             files=files,
-            columns=[Column("altitude", "altitude_m", "m", "written by the test")],
+            columns=[InputColumn("altitude", "altitude_m", "m", "written by the test")],
             extras=sorted(names - set(POINT_SCHEMA.names)),
             questions=questions,
             source_name="Test",

@@ -29,6 +29,8 @@ export interface Scene {
   highlighted: number | null;
   moment: { flight: number; time: number } | null;
   labelLayer: string | undefined;
+  /** False leaves only the selected flights and the one under the pointer. */
+  showTracks: boolean;
 }
 
 /**
@@ -85,6 +87,8 @@ export class FlightLayers {
         ramp: scene.ramp,
         width: look.width,
         opacity: scene.opacity,
+        // The layer stays, because its buffers would take long to load again.
+        visible: scene.showTracks,
         pickable: true,
       }),
     ];

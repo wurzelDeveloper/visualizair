@@ -85,6 +85,9 @@
   display: flex;
   flex-direction: column;
 }
+.kept {
+  display: contents;
+}
 
 .resizer {
   position: absolute;

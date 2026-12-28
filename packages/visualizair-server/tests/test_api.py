@@ -360,3 +360,6 @@ def test_the_typescript_types_are_current():
     api_types = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(api_types)
     assert api_types.is_current(api_types.description()), "run scripts/api_types.py"
+    # Python 3.13 has renamed some states of HTTP.
+    other = api_types.description().replace("Unprocessable Entity", "X").replace("Unprocessable Content", "X")
+    assert api_types.checksum(other) == api_types.checksum(api_types.description())

@@ -17,19 +17,27 @@ interface TopBarProps {
   onOpen: (id: string) => void;
   onHelp: () => void;
   onNotice: (text: string) => void;
+  /** Null where importing is off. */
+  onImport: (() => void) | null;
+  /** 0 to 1 while an import runs. */
+  importing: number | null;
 }
 
-export function TopBar({ datasets, current, sidebar, onSidebar, onOpen, onHelp, onNotice }: TopBarProps) {
+export function TopBar(props: TopBarProps) {
+  const { datasets, current, sidebar, onSidebar, onOpen, onHelp, onNotice, onImport, importing } = props;
   const viewer = useViewer();
   return (
     <header className="topbar">
-      {current && (
-        <IconButton icon="panel" label="Flights and filters" aria-pressed={sidebar} onClick={onSidebar} />
-      )}
+      {current && <IconButton icon="panel" label="Side panel" aria-pressed={sidebar} onClick={onSidebar} />}
       <h1>
         visualiz<span>AIR</span>
       </h1>
-      {current && <DatasetMenu datasets={datasets} current={current} onOpen={onOpen} />}
+      {current && <DatasetMenu datasets={datasets} current={current} onOpen={onOpen} onImport={onImport} />}
+      {importing !== null && (
+        <button type="button" className="quiet" onClick={onImport ?? undefined}>
+          Importing {Math.floor(importing * 100)} %
+        </button>
+      )}
       <span className="spacer" />
       {current && (
         <>
@@ -54,11 +62,13 @@ export function TopBar({ datasets, current, sidebar, onSidebar, onOpen, onHelp, 
   );
 }
 
-function DatasetMenu(props: Pick<TopBarProps, 'datasets' | 'onOpen'> & { current: OpenDataset }) {
-  const { datasets, current, onOpen } = props;
+function DatasetMenu(
+  props: Pick<TopBarProps, 'datasets' | 'onOpen' | 'onImport'> & { current: OpenDataset },
+) {
+  const { datasets, current, onOpen, onImport } = props;
   const { title, start, end, id } = current.detail;
   const times = <span className="period">{period(start, end)}</span>;
-  if (datasets.length < 2)
+  if (datasets.length < 2 && !onImport)
     return (
       <p className="dataset">
         <span className="title">{title}</span>
@@ -68,7 +78,7 @@ function DatasetMenu(props: Pick<TopBarProps, 'datasets' | 'onOpen'> & { current
   return (
     <Popover
       label={`Dataset: ${title}. Open another one`}
-      title="Open another dataset"
+      title="Open or import a dataset"
       buttonClass="dataset quiet"
       button={
         <>
@@ -80,25 +90,40 @@ function DatasetMenu(props: Pick<TopBarProps, 'datasets' | 'onOpen'> & { current
       className="dataset-menu"
     >
       {(close) => (
-        <ul>
-          {datasets.map((entry) => (
-            <li key={entry.id}>
-              <button
-                type="button"
-                aria-current={entry.id === id}
-                onClick={() => {
-                  close();
-                  if (entry.id !== id) onOpen(entry.id);
-                }}
-              >
-                <span className="title">{entry.title}</span>
-                <span className="hint">
-                  {period(entry.start, entry.end)}, {count(entry.flights)} flights
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul>
+            {datasets.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  aria-current={entry.id === id}
+                  onClick={() => {
+                    close();
+                    if (entry.id !== id) onOpen(entry.id);
+                  }}
+                >
+                  <span className="title">{entry.title}</span>
+                  <span className="hint">
+                    {period(entry.start, entry.end)}, {count(entry.flights)} flights
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {onImport && (
+            <button
+              type="button"
+              className="quiet import-more"
+              onClick={() => {
+                close();
+                onImport();
+              }}
+            >
+              <Icon name="plus" />
+              Import files…
+            </button>
+          )}
+        </>
       )}
     </Popover>
   );

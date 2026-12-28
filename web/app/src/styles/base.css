@@ -175,6 +175,10 @@ button.icon-button[aria-pressed='true'],
 button[aria-expanded='true']:not(.more) {
   background: var(--selected);
 }
+/* The eye shows the state itself. */
+button.eye[aria-pressed='true']:not(:hover) {
+  background: none;
+}
 button.primary {
   background: var(--accent);
   color: var(--vz-accent-text);

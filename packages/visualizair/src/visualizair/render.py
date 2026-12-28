@@ -19,7 +19,7 @@ from math import degrees, floor, inf, isfinite, log, radians, tan
 
 import pyarrow as pa
 
-from .dataset import VIEWS, Dataset, Level, Moment, _check_level, _moment, day_folder
+from .dataset import VIEWS, Dataset, Level, Moment, _check_level, day_folder, moment
 from .sql import columns_of, ident, literal, parquet
 
 #: Stands for an unknown altitude in metres, and for an unknown speed or vertical rate.
@@ -233,7 +233,7 @@ def flights_in_area(
     with an unknown altitude do not count, nor do the lines from and to them.
     """
     corners = _corners(polygon)
-    start, end = _moment(start), _moment(end)
+    start, end = moment(start), moment(end)
     conditions = [_boxes_meet("west", "south", _EAST_END, "north", _copies(corners, 360))]
     if start is not None:
         conditions.append(f'"end" >= {literal(start)}')

@@ -33,7 +33,7 @@ ALTERNATIVE = "~"
 NO_DATES = "dates are not possible here; moments are numbers, in seconds since 1970"
 MAX_PATTERNS = 500
 #: Sections of later versions.
-NOT_YET = ("airspaces", "airports", "labels", "density", "plugins")
+NOT_YET = ("airspaces", "airports", "labels")
 
 
 def _color(value: Any, info: ValidationInfo) -> Any:
@@ -106,6 +106,14 @@ def _scalar(value: Any) -> Any:
     return value
 
 
+def _setting(value: Any) -> Any:
+    if isinstance(value, dt.date | dt.time):
+        raise ValueError("a date is not possible here; write it as a text in quotes")
+    if not isinstance(value, str | bool) and not is_number(value):
+        raise ValueError("expected a text in quotes, a number, true or false")
+    return value
+
+
 def _only_false(value: Any) -> Any:
     if value is not False:
         raise ValueError("only show = false exists; a flight is shown unless a rule hides it")
@@ -143,6 +151,14 @@ Opacity = Annotated[
 ]
 Pixels = Annotated[float, Field(ge=0, le=100)]
 Name = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]*$", max_length=50)]
+#: The settings of one plugin. Which names and types it knows is checked in ``plugins.py``.
+PluginSettings = Annotated[
+    dict[
+        Name,
+        Annotated[Any, BeforeValidator(_setting), WithJsonSchema({"type": ["string", "number", "boolean"]})],
+    ],
+    Field(max_length=200),
+]
 
 
 class Section(BaseModel):
@@ -348,6 +364,9 @@ class Sections(Section):
     )
     tracks: Tracks | None = None
     basemap: Basemap | None = Field(None, description="Background map")
+    plugins: Annotated[dict[Name, PluginSettings], Field(max_length=200)] | None = Field(
+        None, description="Settings of plugins, by the id of the plugin. Each plugin has names of its own"
+    )
 
 
 class StyleFile(Sections):
