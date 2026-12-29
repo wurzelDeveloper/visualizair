@@ -9,7 +9,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from . import heights
+from . import heights, turns
 from .model import AeroMissing, Limit
 from .store import AeroSet, newest_like, open_set
 
@@ -63,6 +63,7 @@ PROCEDURE_LEGS = pa.schema(
         *((name, pa.float64()) for name in ("course", "length_m")),
         ("turn", pa.string()),
         ("fly_over", pa.bool_()),
+        ("turn_speed_text", pa.string()),  # "210 kt": of the estimated turn at its end; null if there is none
         ("remarks", pa.string()),
         # Heights for drawing, metres. Also a leg without a path can have them: that is the height at its fix.
         *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),
@@ -71,6 +72,20 @@ PROCEDURE_LEGS = pa.schema(
         # Where the pieces of ``path`` begin: [0], or [0, 14] if it is cut at 180 degrees. Empty without a path.
         ("path_starts", pa.list_(pa.int32())),
         ("heights", pa.list_(pa.float64())),  # one for each corner of ``path``; null if no height is known
+    ]
+)
+#: Columns of ``page_table(set, "procedure_lines")``: what is drawn of the procedures, one row per piece of line. Ordered by
+#: leg: first the pieces of its path along the way, then the turns at its end.
+PROCEDURE_LINES = pa.schema(
+    [
+        ("procedure", pa.int32()),
+        # Numbers of rows in ``PROCEDURE_LEGS``. ``next_leg``: the one after the turn, null for the others.
+        *((name, pa.int32()) for name in ("leg", "next_leg")),
+        # "solid": published. "corner": published, but cut off by the turn. "turn": estimated.
+        ("kind", pa.string()),
+        ("speed_kt", pa.float64()),  # of a turn
+        ("path", pa.list_(_CORNER)),  # already cut at 180 degrees
+        ("heights", pa.list_(pa.float64())),  # one for each corner; null if no height is known
     ]
 )
 _NAVAIDS = ("uid", "name", "ident", "kind", "frequency_khz", "channel", "longitude", "latitude")
@@ -102,8 +117,11 @@ def page_table(found: AeroSet, name: str) -> pa.Table:
         return _procedures(found)
     if name == "procedure_legs":
         return _procedure_legs(found)
+    if name == "procedure_lines":
+        return _procedure_lines(found)
     raise AeroMissing(
-        f"There is no table {name!r}, only airspaces, navaids, points, procedures and procedure_legs."
+        f"There is no table {name!r}, only airspaces, navaids, points, procedures, procedure_legs and "
+        "procedure_lines."
     )
 
 
@@ -124,18 +142,95 @@ def _procedure_legs(found: AeroSet) -> pa.Table:
     texts = zip(lower, upper, legs["height_rule"].to_pylist(), strict=True)
     speeds = zip(legs["speed_kt"].to_pylist(), legs["speed_rule"].to_pylist(), strict=True)
     special: dict[str, Any] = {
-        "procedure": pc.index_in(legs["uid"], found.table("procedures", ("uid",))["uid"].combine_chunks()),
+        "procedure": _numbers_of_procedures(found, legs),
         "part_runways": _joined(legs["part_runways"]),
         "height_text": pa.array([heights.with_rule(*one) for one in texts], pa.string()),
         "lower_text": pa.array(lower, pa.string()),
         "upper_text": pa.array(upper, pa.string()),
         "speed_text": pa.array([_speed(*one) for one in speeds], pa.string()),
+        "turn_speed_text": _turn_speeds(found, legs),
         "path": path,
         "path_starts": starts,
         "heights": along,
     }
     columns = [special[name] if name in special else legs[name] for name in PROCEDURE_LEGS.names]
     return _one_batch(pa.table(columns, schema=PROCEDURE_LEGS))
+
+
+def _procedure_lines(found: AeroSet) -> pa.Table:
+    columns = ("uid", "part", "leg", "corner_start_m", "corner_end_m", "geometry")
+    legs = found.table("procedure_legs", columns)
+    procedures = _numbers_of_procedures(found, legs).to_pylist()
+    corners = zip(*(pc.fill_null(legs[name], 0.0).to_pylist() for name in columns[3:5]), strict=True)
+    paths = _pieces(legs["geometry"])
+    estimated = found.table("procedure_turns").to_pylist()
+    arcs = _pieces(pa.chunked_array([[turn["geometry"] for turn in estimated]], pa.binary()))
+    numbers = _numbers_of_legs(legs)
+    after: dict[int, list[tuple[int, float, list[np.ndarray]]]] = {}
+    for turn, arc in zip(estimated, arcs, strict=True):
+        leg, following = (
+            numbers[turn["uid"], turn[f"{which}part"], turn[f"{which}leg"]] for which in ("", "next_")
+        )
+        after.setdefault(leg, []).append((following, turn["speed_kt"], arc))
+    lines: list[tuple[int, int, int | None, str, float | None]] = []
+    drawn: list[np.ndarray] = []
+    for leg, (path, (start_m, end_m)) in enumerate(zip(paths, corners, strict=True)):
+        pieces = turns.cut(path, start_m, end_m) if start_m or end_m else ([], path, [])
+        for kind, some in zip(("corner", "solid", "corner"), pieces, strict=True):
+            lines += [(procedures[leg], leg, None, kind, None)] * len(some)
+            drawn += some
+        for following, speed, arc in after.get(leg, ()):
+            lines += [(procedures[leg], leg, following, "turn", speed)] * len(arc)
+            drawn += arc
+    counts = [len(one) for one in drawn]
+    starts = np.append(0, np.cumsum(counts)).astype(np.int32)
+    all_corners = np.concatenate([np.empty((0, 3)), *drawn])
+    facts = zip(*lines, strict=True) if lines else [()] * 5
+    columns_of_facts = zip(facts, PROCEDURE_LINES.types[:5], strict=True)
+    path = pa.ListArray.from_arrays(starts, _places(all_corners))
+    line_of_corner = np.repeat(np.arange(len(drawn)), counts)
+    return pa.table(
+        [
+            *(pa.array(one, kind) for one, kind in columns_of_facts),
+            *(path, _heights(all_corners, starts, line_of_corner)),
+        ],
+        schema=PROCEDURE_LINES,
+    )
+
+
+def _numbers_of_procedures(found: AeroSet, legs: pa.Table) -> pa.ChunkedArray:
+    return pc.index_in(legs["uid"], found.table("procedures", ("uid",))["uid"].combine_chunks())
+
+
+def _numbers_of_legs(legs: pa.Table) -> dict[tuple[str, int, int], int]:
+    keys = zip(*(legs[name].to_pylist() for name in ("uid", "part", "leg")), strict=True)
+    return {key: number for number, key in enumerate(keys)}
+
+
+def _turn_speeds(found: AeroSet, legs: pa.Table) -> pa.Array:
+    """Of the turns at the end of each leg. If it leads on into several parts, there can be several."""
+    speeds: dict[int, list[float]] = {}
+    numbers = _numbers_of_legs(legs)
+    for turn in found.table("procedure_turns", ("uid", "part", "leg", "speed_kt")).to_pylist():
+        speeds.setdefault(numbers[turn["uid"], turn["part"], turn["leg"]], []).append(turn["speed_kt"])
+    texts: list[str | None] = [None] * len(legs)
+    for leg, some in speeds.items():
+        texts[leg] = f"{' to '.join(f'{one:.10g}' for one in sorted({min(some), max(some)}))} kt"
+    return pa.array(texts, pa.string())
+
+
+def _pieces(geometry: pa.ChunkedArray) -> list[list[np.ndarray]]:
+    """Longitude, latitude and height of the corners of each piece of each path."""
+    import shapely
+
+    shapes = shapely.from_wkb(np.array(geometry.to_pylist(), object))
+    lines, shape_of_line = shapely.get_parts(shapes, return_index=True)
+    corners, line_of_corner = shapely.get_coordinates(lines, include_z=True, return_index=True)
+    pieces: list[list[np.ndarray]] = [[] for _ in shapes]
+    ends = np.searchsorted(line_of_corner, np.arange(1, len(lines)))
+    for shape, piece in zip(shape_of_line, np.split(corners, ends) if len(lines) else (), strict=True):
+        pieces[shape].append(piece)
+    return pieces
 
 
 def _joined(lists: pa.ChunkedArray) -> pa.Array:
@@ -167,16 +262,24 @@ def _paths(geometry: pa.ChunkedArray) -> tuple[pa.Array, pa.Array, pa.Array]:
     corner_starts = np.searchsorted(leg_of_corner, legs).astype(np.int32)
     line_starts = np.searchsorted(leg_of_line, legs).astype(np.int32)
     begins = np.searchsorted(line_of_corner, np.arange(len(lines))) - corner_starts[leg_of_line]
-    has_heights = np.zeros(len(shapes), bool)
-    has_heights[leg_of_corner[np.isfinite(corners[:, 2])]] = True
-    places = pa.FixedSizeListArray.from_arrays(pa.array(corners[:, :2].ravel()), 2)
-    kept = corners[has_heights[leg_of_corner], 2]
-    height_starts = np.append(0, np.cumsum(np.where(has_heights, np.diff(corner_starts), 0))).astype(np.int32)
     return (
-        pa.ListArray.from_arrays(corner_starts, places),
+        pa.ListArray.from_arrays(corner_starts, _places(corners)),
         pa.ListArray.from_arrays(line_starts, pa.array(begins.astype(np.int32))),
-        pa.ListArray.from_arrays(pa.array(height_starts), pa.array(kept), mask=pa.array(~has_heights)),
+        _heights(corners, corner_starts, leg_of_corner),
     )
+
+
+def _places(corners: np.ndarray) -> pa.Array:
+    return pa.FixedSizeListArray.from_arrays(pa.array(corners[:, :2].ravel()), 2)
+
+
+def _heights(corners: np.ndarray, starts: np.ndarray, line_of_corner: np.ndarray) -> pa.Array:
+    """Those of each line, null for a line without any. ``starts``: first corner of each line, and their number."""
+    has_heights = np.zeros(len(starts) - 1, bool)
+    has_heights[line_of_corner[np.isfinite(corners[:, 2])]] = True
+    kept = corners[has_heights[line_of_corner], 2]
+    kept_starts = np.append(0, np.cumsum(np.where(has_heights, np.diff(starts), 0))).astype(np.int32)
+    return pa.ListArray.from_arrays(pa.array(kept_starts), pa.array(kept), mask=pa.array(~has_heights))
 
 
 def _airspaces(found: AeroSet) -> pa.Table:

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { CaptionDrawing, shorten, wrap } from '../src/picture/picture';
+import { CaptionDrawing, type LineLook, shorten, wrap } from '../src/picture/picture';
 
 const measure = (text: string) => text.length;
 
@@ -13,7 +13,8 @@ it('shortens a name and never its number', () => {
   expect(shorten('a very long name', ' (1,234)', 14, measure)).toBe('a ver… (1,234)');
 });
 
-it('draws the entry of a dashed line dashed', () => {
+it('draws the entries of lines as they look on the map', () => {
+  let arcs = 0;
   const boxes: { color: string; left: number; width: number }[] = [];
   const context = {
     fillStyle: '',
@@ -21,14 +22,16 @@ it('draws the entry of a dashed line dashed', () => {
     fillText: () => undefined,
     fillRect: (left: number, _top: number, width: number) =>
       boxes.push({ color: context.fillStyle, left, width }),
+    ...{ beginPath: () => undefined, moveTo: () => undefined, lineTo: () => undefined },
+    ...{ arcTo: () => arcs++, stroke: () => undefined },
   };
   const colors = { background: '#000', text: '#fff', muted: '#999', line: '#333' };
-  const entry = (label: string, color: string, dashed: boolean) => ({
-    ...{ label, color, count: null, hidden: false, dashed },
+  const entry = (label: string, color: string | null, look?: LineLook) => ({
+    ...{ label, color, count: null, hidden: false, look },
   });
   const legend = {
     ...{ title: 'Procedures', unit: '', ramp: null, missing: null, rules: [] },
-    entries: [entry('SID', 'red', false), entry('VFR routes', 'green', true)],
+    entries: [entry('SID', 'red'), entry('VFR routes', 'green', 'dashed'), entry('Turn', null, 'turn')],
   };
   new CaptionDrawing(context as unknown as CanvasRenderingContext2D, 1000, colors, 'sans-serif').draw(
     { title: '', period: '', flights: '', filters: '', legends: [legend], source: '' },
@@ -37,4 +40,6 @@ it('draws the entry of a dashed line dashed', () => {
   const widths = (color: string) => boxes.filter((box) => box.color === color).map(({ width }) => width);
   expect(widths('red')).toEqual([16]);
   expect(widths('green')).toEqual([6, 6]);
+  expect(arcs).toBe(1);
+  expect(widths(colors.muted)).toEqual([2, 2, 2, 2, 2]);
 });

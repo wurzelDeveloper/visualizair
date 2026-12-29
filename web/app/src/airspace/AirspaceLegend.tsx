@@ -9,8 +9,8 @@ import {
 import { useStateKey, useViewer } from '../hooks';
 import { IconButton } from '../ui/controls';
 import { PointSwatch } from './Points';
-import { PROCEDURES, REPORTS } from './procedures';
-import { ProcedureSwatch } from './ProcedureSwatch';
+import { PROCEDURES, REPORTS, TURN_LEGEND } from './procedures';
+import { ProcedureSwatch, TurnSwatch } from './ProcedureSwatch';
 import { hasAirspaces, shownSets, withProcedures } from './sets';
 import { Swatch } from './Swatch';
 import { setAero, useAero } from './useAero';
@@ -63,7 +63,7 @@ export function AirspaceLegend() {
 /** The same for the lines of procedures. */
 export function ProcedureLegend() {
   const viewer = useViewer();
-  const { answer } = useAero();
+  const { answer, estimatesTurns } = useAero();
   const view = useStateKey('aero');
   if (!shownSets(answer, view).some(withProcedures)) return null;
   return (
@@ -71,9 +71,12 @@ export function ProcedureLegend() {
       title="Procedures"
       isOn={view.procedures}
       onSwitch={(procedures) => setAero(viewer, { procedures })}
-      entries={shownProcedureKinds(answer, view).map(({ kind, name }) => ({
-        ...{ key: kind, name, swatch: <ProcedureSwatch kind={kind} /> },
-      }))}
+      entries={[
+        ...shownProcedureKinds(answer, view).map(({ kind, name }) => ({
+          ...{ key: kind, name, swatch: <ProcedureSwatch kind={kind} /> },
+        })),
+        ...(estimatesTurns ? [{ key: 'turn', name: TURN_LEGEND, swatch: <TurnSwatch /> }] : []),
+      ]}
     />
   );
 }

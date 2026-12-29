@@ -134,6 +134,16 @@ export function heightNotes({ kind, parts }: Pick<Procedure, 'kind' | 'parts'>):
   ].filter((note) => note !== false);
 }
 
+/** What the map shows where a turn is estimated, for the legends. */
+export const TURN_LEGEND = 'Estimated turn (dotted: published)';
+
+/** How turns are estimated, and what is published there. null: none of them is. */
+export const turnNote = ({ parts }: Pick<Procedure, 'parts'>): string | null =>
+  parts.some(({ legs }) => legs.some(({ estimatedTurn }) => estimatedTurn !== null))
+    ? 'Estimated turns use 3° per second at 250 kt, or at the published limit if that is lower, without wind. ' +
+      'The published corner is dotted on the map.'
+    : null;
+
 /** Of which kinds points are on the map, of those that there are. */
 export const shownPoints = ({ points, pointKinds }: AeroView, there: readonly PointKind[]): PointKind[] =>
   points ? there.filter((kind) => pointKinds?.includes(kind) ?? true) : [];

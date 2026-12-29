@@ -248,7 +248,7 @@ export class Api {
   /** With the version of the set, the browser may keep the table. */
   aeroTable(
     set: string,
-    table: 'airspaces' | 'navaids' | 'points' | 'procedures' | 'procedure_legs',
+    table: 'airspaces' | 'navaids' | 'points' | 'procedures' | 'procedure_legs' | 'procedure_lines',
     version: string,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {

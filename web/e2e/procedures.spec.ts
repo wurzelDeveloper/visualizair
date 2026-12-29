@@ -34,6 +34,9 @@ const dialog = (page: Page) => page.getByRole('dialog');
 
 /** On the departure NORTH 1A, on its way to the north. */
 const DEPARTURE: [number, number] = [10.95, 50.5];
+/** On the corner of the departure ENDE 1A, where the estimated turn does not lead along. */
+const CORNER: [number, number] = [10.7, 50.202];
+
 /** On the route of the drawn file, outside of its zone. */
 const ROUTE: [number, number] = [8.9, 51.7];
 /** On the same route, and in the zone. */
@@ -121,6 +124,32 @@ test('finds a procedure by its airport, runway, name and fix', async ({ page, ma
     .click();
   await expect(card(page)).toContainText('Published in words only, so it is not on the map');
   await expect(card(page)).toContainText('Climb straight ahead to 1500 ft, then right to NORTH.');
+});
+
+test('estimates the turn at a fly-by point, and none at a fly-over point', async ({ page, map }) => {
+  await add(page, 'procedures.xml', 'procedures');
+  await expect(legend(page, 'Procedures')).not.toContainText('Estimated turn');
+  await add(page, 'turns.xml', 'turns');
+  await expect(status(page)).toHaveText('3 procedures on the map');
+  await expect(legend(page, 'Procedures')).toContainText('Estimated turn (dotted: published)');
+
+  await page.getByRole('searchbox', { name: 'Search procedures by airport, name or fix' }).fill('ende');
+  await list(page)
+    .getByRole('button', { name: /ENDE 1A/ })
+    .click();
+  await expect(steps(page)).toContainText([
+    /START.*fly-by$/,
+    /ECKE.*max 210 kt.*fly-byturn estimated at 210 kt$/,
+    /KREIS.*fly-over$/,
+    /ENDE.*fly-by$/,
+  ]);
+  await expect(card(page)).toContainText('Estimated turns use 3° per second at 250 kt');
+  await map.moved();
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  // What is published stays on the map, and can be asked.
+  await map.click(...CORNER);
+  await expect(names(page)).toHaveText(['ENDE 1A']);
 });
 
 test('names the procedure under the pointer', async ({ page, map }) => {
@@ -248,7 +277,8 @@ test('names the kinds of procedures and their source in a saved picture', async 
   await viewer.loaded();
   await viewer.tab('Airspace');
   await add(page, 'procedures.xml', 'procedures');
-  await expect(status(page)).toHaveText('2 procedures on the map');
+  await add(page, 'turns.xml', 'turns');
+  await expect(status(page)).toHaveText('3 procedures on the map');
   await expect(page.locator('.attribution')).toContainText('Procedures: Own file (licence not stated)');
   await page.getByRole('button', { name: 'Save the map as a picture' }).click();
   const saved = page.waitForEvent('download');
@@ -257,5 +287,6 @@ test('names the kinds of procedures and their source in a saved picture', async 
   const written = await page.evaluate(() => (window as unknown as { written: string[] }).written.join(' '));
   expect(written).toContain('Departures (SID)');
   expect(written).toContain('Arrivals (STAR)');
+  expect(written).toContain('Estimated turn (dotted: published)');
   expect(written).toContain('Procedures: Own file');
 });

@@ -1,6 +1,6 @@
 import { legend, type AeroSetInfo, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
 import { shownGroups, shownProcedureKinds } from '../airspace/AirspaceLegend';
-import { choiceText } from '../airspace/procedures';
+import { choiceText, TURN_LEGEND } from '../airspace/procedures';
 import {
   aeroSourceText,
   dateWarning,
@@ -19,7 +19,7 @@ import { sourceText } from '../status/Attribution';
 import { clock, dateTime, dayName, duration, startOfDay } from '../time';
 import { Icon } from '../ui/Icon';
 import { Popover } from '../ui/Popover';
-import { type Caption, type CaptionLegend, withCaption } from './picture';
+import { type Caption, type CaptionLegend, type LineLook, withCaption } from './picture';
 import { outdated, resultCaptions } from './resultCaptions';
 import { save } from './save';
 
@@ -178,7 +178,7 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
   const caption = (
     title: string,
     sets: AeroSetInfo[],
-    entries: { name: string; color: string | undefined; dashed?: boolean }[],
+    entries: { name: string; color?: string; look?: LineLook }[],
     choice = '',
   ): CaptionLegend => ({
     ...{ title, unit: '', ramp: null, missing: null, rules: [] },
@@ -191,13 +191,14 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
     ]
       .filter(Boolean)
       .join(' '),
-    entries: entries.map(({ name, color, dashed }) => ({
-      ...{ label: name, color: color ?? null, count: null, hidden: false, dashed },
+    entries: entries.map(({ name, color, look }) => ({
+      ...{ label: name, color: color ?? null, count: null, hidden: false, look },
     })),
   });
   const kinds = shownProcedureKinds(aero.answer, view).map(({ kind, name }) => ({
-    ...{ name, color: procedures?.kinds[kind], dashed: kind === 'vfr_route' },
+    ...{ name, color: procedures?.kinds[kind], look: kind === 'vfr_route' ? ('dashed' as const) : undefined },
   }));
+  const turns = aero.estimatesTurns ? [{ name: TURN_LEGEND, look: 'turn' as const }] : [];
   const groups = shownGroups(aero.answer, view).map(({ group, name }) => ({
     ...{ name, color: airspaces?.groups[group] },
   }));
@@ -208,7 +209,9 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
   );
   const others = shown.filter((set) => !ofProcedures.includes(set));
   return [
-    ...(kinds.length > 0 ? [caption('Procedures', ofProcedures, kinds, choiceText(view))] : []),
+    ...(kinds.length > 0
+      ? [caption('Procedures', ofProcedures, [...kinds, ...turns], choiceText(view))]
+      : []),
     ...(groups.length > 0 ? [caption('Airspaces', others, groups)] : []),
   ];
 }

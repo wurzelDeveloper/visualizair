@@ -57,6 +57,17 @@ export class Columns {
     return data ? (data.valueOffsets as Int32Array).subarray(0, this.rows + 1) : new Int32Array(1);
   }
 
+  /** The numbers in all lists of a column, one after the other. */
+  items(column: string): Float64Array {
+    return (this.data(column)?.children[0]?.values ?? new Float64Array()) as Float64Array;
+  }
+
+  /** The places in all lists of a column: longitude, latitude, longitude, ... */
+  corners(column: string): Float64Array {
+    const places = this.data(column)?.children[0]?.children[0];
+    return (places?.values ?? new Float64Array()) as Float64Array;
+  }
+
   /** Longitude, latitude, longitude, ... */
   places(longitude: string, latitude: string): Float64Array {
     const [x, y] = [this.numbers(longitude), this.numbers(latitude)];

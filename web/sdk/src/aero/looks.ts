@@ -44,6 +44,7 @@ layout(std140) uniform airspaceUniforms {
   highp float casing;
   highp float arrow;
   highp float pale;
+  highp float dotStep;
 } airspace;
 `;
 
@@ -167,6 +168,7 @@ export const rasterModule = {
     casing: 'f32',
     arrow: 'f32',
     pale: 'f32',
+    dotStep: 'f32',
   },
 } as const;
 

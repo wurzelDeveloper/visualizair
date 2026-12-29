@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the end-to-end tests. -->
+<message:AIXMBasicMessage xmlns:message="http://www.aixm.aero/schema/5.1/message" xmlns:aixm="http://www.aixm.aero/schema/5.1" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gmd="http://www.isotc211.org/2005/gmd" xmlns:gco="http://www.isotc211.org/2005/gco" gml:id="message">
+  <message:hasMember>
+    <aixm:AirportHeliport gml:id="uuid.00000000-0000-4000-8000-000000000201">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000201</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirportHeliportTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:designator>XXCC</aixm:designator>
+          <aixm:name>KURVENAU</aixm:name>
+          <aixm:type>AD</aixm:type>
+          <aixm:locationIndicatorICAO>XXCC</aixm:locationIndicatorICAO>
+        </aixm:AirportHeliportTimeSlice>
+      </aixm:timeSlice>
+    </aixm:AirportHeliport>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DesignatedPoint gml:id="uuid.00000000-0000-4000-8000-000000000202">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000202</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DesignatedPointTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:designator>START</aixm:designator>
+          <aixm:type>ICAO</aixm:type>
+          <aixm:location>
+            <aixm:ElevatedPoint>
+              <gml:pos>50.2 10.4</gml:pos>
+            </aixm:ElevatedPoint>
+          </aixm:location>
+        </aixm:DesignatedPointTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DesignatedPoint>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DesignatedPoint gml:id="uuid.00000000-0000-4000-8000-000000000203">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000203</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DesignatedPointTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:designator>ECKE</aixm:designator>
+          <aixm:type>ICAO</aixm:type>
+          <aixm:location>
+            <aixm:ElevatedPoint>
+              <gml:pos>50.2 10.7</gml:pos>
+            </aixm:ElevatedPoint>
+          </aixm:location>
+        </aixm:DesignatedPointTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DesignatedPoint>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DesignatedPoint gml:id="uuid.00000000-0000-4000-8000-000000000204">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000204</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DesignatedPointTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:designator>KREIS</aixm:designator>
+          <aixm:type>ICAO</aixm:type>
+          <aixm:location>
+            <aixm:ElevatedPoint>
+              <gml:pos>50.45 10.7</gml:pos>
+            </aixm:ElevatedPoint>
+          </aixm:location>
+        </aixm:DesignatedPointTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DesignatedPoint>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DesignatedPoint gml:id="uuid.00000000-0000-4000-8000-000000000205">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000205</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DesignatedPointTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:designator>ENDE</aixm:designator>
+          <aixm:type>ICAO</aixm:type>
+          <aixm:location>
+            <aixm:ElevatedPoint>
+              <gml:pos>50.45 10.95</gml:pos>
+            </aixm:ElevatedPoint>
+          </aixm:location>
+        </aixm:DesignatedPointTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DesignatedPoint>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:StandardInstrumentDeparture gml:id="uuid.00000000-0000-4000-8000-000000000210">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000210</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:StandardInstrumentDepartureTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:airportHeliport xlink:href="urn:uuid:00000000-0000-4000-8000-000000000201" xlink:title="XXCC"/>
+          <aixm:designator>ENDE1A</aixm:designator>
+          <aixm:RNAV>YES</aixm:RNAV>
+          <aixm:instruction>To ECKE, then left to KREIS and right to ENDE.</aixm:instruction>
+          <aixm:takeoff>
+            <aixm:LandingTakeoffAreaCollection>
+              <aixm:runway xlink:href="urn:uuid:rwy09" xlink:title="09"/>
+            </aixm:LandingTakeoffAreaCollection>
+          </aixm:takeoff>
+          <aixm:flightTransition>
+            <aixm:ProcedureTransition>
+              <aixm:type>COMMON</aixm:type>
+              <aixm:departureRunwayTransition>
+                <aixm:LandingTakeoffAreaCollection/>
+              </aixm:departureRunwayTransition>
+              <aixm:transitionLeg>
+                <aixm:ProcedureTransitionLeg>
+                  <aixm:seqNumberARINC>10</aixm:seqNumberARINC>
+                  <aixm:theSegmentLeg xlink:href="urn:uuid:00000000-0000-4000-8000-000000000211"/>
+                </aixm:ProcedureTransitionLeg>
+              </aixm:transitionLeg>
+              <aixm:transitionLeg>
+                <aixm:ProcedureTransitionLeg>
+                  <aixm:seqNumberARINC>20</aixm:seqNumberARINC>
+                  <aixm:theSegmentLeg xlink:href="urn:uuid:00000000-0000-4000-8000-000000000212"/>
+                </aixm:ProcedureTransitionLeg>
+              </aixm:transitionLeg>
+              <aixm:transitionLeg>
+                <aixm:ProcedureTransitionLeg>
+                  <aixm:seqNumberARINC>30</aixm:seqNumberARINC>
+                  <aixm:theSegmentLeg xlink:href="urn:uuid:00000000-0000-4000-8000-000000000213"/>
+                </aixm:ProcedureTransitionLeg>
+              </aixm:transitionLeg>
+              <aixm:transitionLeg>
+                <aixm:ProcedureTransitionLeg>
+                  <aixm:seqNumberARINC>40</aixm:seqNumberARINC>
+                  <aixm:theSegmentLeg xlink:href="urn:uuid:00000000-0000-4000-8000-000000000214"/>
+                </aixm:ProcedureTransitionLeg>
+              </aixm:transitionLeg>
+            </aixm:ProcedureTransition>
+          </aixm:flightTransition>
+        </aixm:StandardInstrumentDepartureTimeSlice>
+      </aixm:timeSlice>
+    </aixm:StandardInstrumentDeparture>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DepartureLeg gml:id="uuid.00000000-0000-4000-8000-000000000211">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000211</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DepartureLegTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:legTypeARINC>IF</aixm:legTypeARINC>
+          <aixm:startPoint>
+            <aixm:TerminalSegmentPoint>
+              <aixm:flyOver>NO</aixm:flyOver>
+              <aixm:pointChoice_fixDesignatedPoint xlink:href="urn:uuid:00000000-0000-4000-8000-000000000202" xlink:title="START"/>
+            </aixm:TerminalSegmentPoint>
+          </aixm:startPoint>
+          <aixm:altitudeInterpretation>ABOVE_LOWER</aixm:altitudeInterpretation>
+          <aixm:lowerLimitAltitude uom="FT">1000</aixm:lowerLimitAltitude>
+          <aixm:lowerLimitReference>MSL</aixm:lowerLimitReference>
+          <aixm:departure xlink:href="urn:uuid:00000000-0000-4000-8000-000000000210"/>
+        </aixm:DepartureLegTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DepartureLeg>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DepartureLeg gml:id="uuid.00000000-0000-4000-8000-000000000212">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000212</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DepartureLegTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:legTypeARINC>TF</aixm:legTypeARINC>
+          <aixm:startPoint>
+            <aixm:TerminalSegmentPoint>
+              <aixm:flyOver>NO</aixm:flyOver>
+              <aixm:pointChoice_fixDesignatedPoint xlink:href="urn:uuid:00000000-0000-4000-8000-000000000203" xlink:title="ECKE"/>
+            </aixm:TerminalSegmentPoint>
+          </aixm:startPoint>
+          <aixm:trajectory>
+            <aixm:Curve>
+              <gml:segments>
+                <gml:GeodesicString>
+                  <gml:posList>50.2 10.4 50.2 10.7</gml:posList>
+                </gml:GeodesicString>
+              </gml:segments>
+            </aixm:Curve>
+          </aixm:trajectory>
+          <aixm:altitudeInterpretation>ABOVE_LOWER</aixm:altitudeInterpretation>
+          <aixm:lowerLimitAltitude uom="FT">2000</aixm:lowerLimitAltitude>
+          <aixm:lowerLimitReference>MSL</aixm:lowerLimitReference>
+          <aixm:speedLimit uom="KT">210</aixm:speedLimit>
+          <aixm:speedInterpretation>BELOW_UPPER</aixm:speedInterpretation>
+          <aixm:departure xlink:href="urn:uuid:00000000-0000-4000-8000-000000000210"/>
+        </aixm:DepartureLegTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DepartureLeg>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DepartureLeg gml:id="uuid.00000000-0000-4000-8000-000000000213">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000213</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DepartureLegTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:legTypeARINC>TF</aixm:legTypeARINC>
+          <aixm:startPoint>
+            <aixm:TerminalSegmentPoint>
+              <aixm:flyOver>YES</aixm:flyOver>
+              <aixm:pointChoice_fixDesignatedPoint xlink:href="urn:uuid:00000000-0000-4000-8000-000000000204" xlink:title="KREIS"/>
+            </aixm:TerminalSegmentPoint>
+          </aixm:startPoint>
+          <aixm:trajectory>
+            <aixm:Curve>
+              <gml:segments>
+                <gml:GeodesicString>
+                  <gml:posList>50.2 10.7 50.45 10.7</gml:posList>
+                </gml:GeodesicString>
+              </gml:segments>
+            </aixm:Curve>
+          </aixm:trajectory>
+          <aixm:altitudeInterpretation>ABOVE_LOWER</aixm:altitudeInterpretation>
+          <aixm:lowerLimitAltitude uom="FT">3000</aixm:lowerLimitAltitude>
+          <aixm:lowerLimitReference>MSL</aixm:lowerLimitReference>
+          <aixm:departure xlink:href="urn:uuid:00000000-0000-4000-8000-000000000210"/>
+        </aixm:DepartureLegTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DepartureLeg>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:DepartureLeg gml:id="uuid.00000000-0000-4000-8000-000000000214">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000214</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:DepartureLegTimeSlice>
+          <gml:validTime>
+            <gml:TimePeriod>
+              <gml:beginPosition>2026-01-01T00:00:00Z</gml:beginPosition>
+              <gml:endPosition indeterminatePosition="unknown"/>
+            </gml:TimePeriod>
+          </gml:validTime>
+          <aixm:interpretation>BASELINE</aixm:interpretation>
+          <aixm:sequenceNumber>1</aixm:sequenceNumber>
+          <aixm:legTypeARINC>TF</aixm:legTypeARINC>
+          <aixm:startPoint>
+            <aixm:TerminalSegmentPoint>
+              <aixm:flyOver>NO</aixm:flyOver>
+              <aixm:pointChoice_fixDesignatedPoint xlink:href="urn:uuid:00000000-0000-4000-8000-000000000205" xlink:title="ENDE"/>
+            </aixm:TerminalSegmentPoint>
+          </aixm:startPoint>
+          <aixm:trajectory>
+            <aixm:Curve>
+              <gml:segments>
+                <gml:GeodesicString>
+                  <gml:posList>50.45 10.7 50.45 10.95</gml:posList>
+                </gml:GeodesicString>
+              </gml:segments>
+            </aixm:Curve>
+          </aixm:trajectory>
+          <aixm:altitudeInterpretation>ABOVE_LOWER</aixm:altitudeInterpretation>
+          <aixm:lowerLimitAltitude uom="FT">4000</aixm:lowerLimitAltitude>
+          <aixm:lowerLimitReference>MSL</aixm:lowerLimitReference>
+          <aixm:departure xlink:href="urn:uuid:00000000-0000-4000-8000-000000000210"/>
+        </aixm:DepartureLegTimeSlice>
+      </aixm:timeSlice>
+    </aixm:DepartureLeg>
+  </message:hasMember>
+</message:AIXMBasicMessage>

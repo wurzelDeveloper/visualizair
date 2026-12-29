@@ -45,6 +45,14 @@ export class Procedures {
     return this.shown.reduce((sum, set) => sum + set.shownCount, 0);
   }
 
+  /** Whether a turn on the map is estimated. */
+  get estimatesTurns(): boolean {
+    const { selected } = this;
+    return [...new Set([...this.shown, ...(selected ? [selected.set] : [])])].some((set) =>
+      set.estimatesTurns(set === selected?.set ? selected.procedure : null),
+    );
+  }
+
   // ---------------------------------------------------------------- questions of the page
 
   of(airport: string | null): Procedure[] {

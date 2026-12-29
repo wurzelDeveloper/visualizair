@@ -121,9 +121,11 @@ The section **Procedures** appears in the tab **Airspace** as soon as a set with
   the tracks with **T**.
 
 The selected procedure is drawn wider, with the names of its points and the heights and speeds there, while the others
-become paler. Arrows show the direction of flight once you are close enough, except on VFR routes, which are dashed.
-Around a large airport, the map is crowded with all departures and arrivals, and choosing the airport and one runway
-helps most. The names on the lines then also appear from farther away.
+become paler. As on charts, a four-pointed star marks a fly-by point and the same star in a circle a fly-over point,
+while a small dot means that the file does not say which of the two it is. A navaid on the map keeps its own symbol,
+with a circle around it if it is a fly-over point. Arrows show the direction of flight once you are close enough, except
+on VFR routes, which are dashed. Around a large airport, the map is crowded with all departures and arrivals, and
+choosing the airport and one runway helps most. The names on the lines then also appear from farther away.
 
 The altitude band and the class in the filters do not apply to procedures. Saved views remember your choice, and a saved
 picture names it together with the source.
@@ -143,6 +145,10 @@ can have a part for each of them, and an approach ends with the final and the mi
   the categories of aircraft.
 - *Missing* says what is not in the file, for example that the line has a gap, that no leg can be drawn, or that the
   publisher may have the legs in another file.
+
+Where the file says so, a step also has the word *fly-over*, if aircraft have to pass above the point before they turn,
+or *fly-by*, if they may turn before it. *Turn estimated at 210 kt* belongs to
+[a turn that the program has estimated](#turns-that-are-estimated).
 
 Of a holding pattern, only the line towards its point is drawn, because the file does not have the whole racetrack. The
 card gives its side, time and speed.
@@ -171,6 +177,40 @@ one. Files give heights only for some places, and often only a lowest one, so th
 This is good for a picture, but not for a calculation of heights between the points.
 
 ![The southern VFR route of the invented example in 3D, with the lines from its points to the ground](images/procedure-3d.webp)
+
+### Turns that are estimated
+
+At a fly-by point, an aircraft begins to turn before it reaches the point, but files publish only the two straight lines
+that meet there. The program therefore estimates the turn and draws it as a solid line, while the published corner that
+the turn cuts off stays on the map as a dotted line in a paler colour. The estimate is made in the same way everywhere:
+
+- The turn has 3° per second, the standard rate at which a full circle takes two minutes. Its shape is an arc of one
+  circle that touches both lines, and between its two ends the height changes evenly.
+- The speed is 250 kt, or the published limit if that is lower. If the step that ends at the point has no limit, a
+  departure uses the next one farther on, because it has to be kept until there, while an arrival or an approach uses
+  the last one before. A speed that is only a minimum does not count, and neither does the speed of a holding.
+- The published speed is an indicated one, but it is taken as the speed over the ground, without wind and without the
+  thinner air higher up. At 250 kt the radius is 2,456 m, and at 210 kt it is 2,063 m.
+
+Real turns are mostly wider than this estimate. Higher up the thinner air makes them so, but low down, too, airliners
+usually turn a little more slowly than 3° per second, so they begin earlier and cut the corner more. In one month at
+Hamburg, departures turned at about 2.3° per second and passed a corner of 81° about 850 m on the inside, where the
+estimate has 650 m. Even so, 90 % of the flights that followed such a turn there were nearer to the estimate than to the
+published corner.
+
+There is no estimate at fly-over points, at points of which the file does not say how to pass them, for bends below 3°,
+at holdings, and where the file has the turn itself or the program has closed a gap, as described below. The corner also
+stays solid if the arc does not fit on the two lines, because a tighter turn would be invented. Where several ways meet
+at a point, only the piece that none of them flies is dotted.
+
+In the German file this gives 3,304 turns in 949 procedures, half of them at 250 kt, and 17 turns do not fit. At 217
+points between the approach and the final approach the file contradicts itself, since it calls them fly-by at the end of
+one part and fly-over at the beginning of the next one. What the step that leads to the point says counts there, so the
+turn is estimated, while the card shows the word of each step.
+
+An estimated turn shows roughly where a flight can be expected if it follows the procedure, but it is no limit, so do
+not judge from it whether somebody flew a turn correctly. The published line, its length and its heights stay as they are, also in
+[the views for a notebook](#in-a-notebook), where the estimated turns have a view of their own.
 
 ### Turns that are calculated
 
@@ -404,7 +444,8 @@ ds.sql("""
 ds.flights_through("openaip/DE/2026-12-28", uid)  # the ids of the flights
 ```
 
-Procedures are in two views, one for the procedures and one for their steps:
+Procedures are in three views, one for the procedures, one for their steps, and `procedure_turns` for the estimated
+turns. This query lists the steps:
 
 ```python
 ds.sql("""

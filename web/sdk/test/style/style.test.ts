@@ -8,6 +8,7 @@ import {
   trackLook,
   trackRamp,
 } from '../../src/style/index.ts';
+import { lessSaturated } from '../../src/style/color.ts';
 import type { StyleProblem } from '../../src/types.ts';
 import { flightsOf } from '../table.ts';
 import { builtIn, columnTable, styleWith, tableOf } from './table.ts';
@@ -342,4 +343,23 @@ test('a year of flights with three rules is coloured in a moment', () => {
     `157,684 flights, three rules: ${times[7]!.toFixed(1)} ms median, ${times[14]!.toFixed(1)} ms slowest`,
   );
   expect(times[7]).toBeLessThan(atMost(30));
+});
+
+describe('a colour with less saturation', () => {
+  const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+  test('keeps its hue: the strongest channel stays the strongest, and nothing else changes at the ends', () => {
+    expect(lessSaturated('#808080', 0.6)).toBe('#808080');
+    for (const color of [...Object.values(dark.procedures.kinds), ...Object.values(light.procedures.kinds)]) {
+      expect(lessSaturated(color, 1)).toBe(color);
+      const [before, after] = [channels(color), channels(lessSaturated(color, 0.6))];
+      const order = (values: number[]) => [0, 1, 2].sort((a, b) => values[a]! - values[b]!);
+      const range = (values: number[]) => Math.max(...values) - Math.min(...values);
+      expect(order(after)).toEqual(order(before));
+      expect(range(after)).toBeLessThan(0.8 * range(before));
+      expect(range(after)).toBeGreaterThan(0.3 * range(before));
+      const grey = new Set(channels(lessSaturated(color, 0)));
+      expect(Math.max(...grey) - Math.min(...grey)).toBeLessThanOrEqual(1);
+    }
+  });
 });

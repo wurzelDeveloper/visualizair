@@ -71,8 +71,8 @@ const aero = new Aero({
     aeroTable: async (set: string, table: string) => {
       const { airspaces, procedures } = sets[set]!;
       if (table === 'airspaces') return airspaceBytes(airspaces);
-      const { procedures: list, legs } = procedureBytes(procedures);
-      return table === 'procedures' ? list : legs;
+      const { procedures: list, legs, lines } = procedureBytes(procedures);
+      return table === 'procedures' ? list : table === 'procedure_legs' ? legs : lines;
     },
     aeroPlaces: async (kind: string) => tableBytes(kind === 'airports' ? [AIRPORT] : RUNWAY),
   } as unknown as Api,

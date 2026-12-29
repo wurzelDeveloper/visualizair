@@ -302,7 +302,8 @@ class Leg:
     length_m: float | None = None
     #: "left" or "right"
     turn: str | None = None
-    #: True: the fix has to be flown over before the turn. None: the source does not say.
+    #: True: the fix has to be flown over before the turn. False: the turn may begin before it, and is estimated, see
+    #: ``turns``. None: the source does not say.
     fly_over: bool | None = None
     remarks: str | None = None
     #: Metres of the path that the reader has calculated because the source leaves them out, such as a turn.

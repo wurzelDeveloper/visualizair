@@ -1,10 +1,12 @@
-import type { ProcedureTable } from './procedureTable.ts';
+import type { LineTable } from './lineTable.ts';
+import type { Place, ProcedureTable } from './procedureTable.ts';
 import { RASTER, toRaster } from './shapes.ts';
 
-/** In the lowest bits of a mark, below the colour of the line: here an edge begins, it is dashed, it has arrows. */
+/** In the lowest bits of a mark, below the colour of the line: here an edge begins, and it is dashed, has arrows, is dotted. */
 export const WAY_EDGE = 1;
 export const WAY_DASHED = 2;
 export const WAY_ARROWS = 4;
+export const WAY_DOTTED = 8;
 export const COLOR_SHIFT = 8;
 
 /** Lines in space, ready for the graphics card. */
@@ -24,72 +26,77 @@ export const NO_WAYS: Ways = {
   ...{ distances: new Float32Array(), marks: new Uint32Array() },
 };
 
-/** The paths of all legs of a table, and what is known about them for each picture. */
-export class LegPaths {
-  /** Of all corners of the table. */
+/** The lines of a set, and what is known about them for each picture. */
+export class LinePaths {
+  /** Of the corners of all lines. */
   readonly raster: Int32Array;
   readonly heights: Float32Array;
-  /** For each leg the first one with exactly the same path. Procedures share many legs, above all near the runways. */
+  /** For each line the first one that is exactly the same. Procedures share many legs, above all near the runways. */
   readonly sameAs: Int32Array;
-  private readonly table: ProcedureTable;
+  private readonly lines: LineTable;
   private readonly distances: Float32Array;
-  /** For the first and the last corner of a leg: the corner of the leg before or after it, or the corner itself. */
+  /** For the first and the last corner of a line: the corner of the line before or after it, or the corner itself. */
   private readonly before: Int32Array;
   private readonly after: Int32Array;
 
-  constructor(table: ProcedureTable) {
-    const { corners, firstCorner, part, firstLeg } = table;
-    const legs = firstCorner.length - 1;
-    this.table = table;
+  constructor(lines: LineTable, { part }: ProcedureTable) {
+    const { corners, firstCorner, length, procedure, leg, kinds } = lines;
+    this.lines = lines;
     this.raster = toRaster(corners);
-    this.heights = table.cornerHeights();
+    this.heights = lines.cornerHeights();
     this.distances = new Float32Array(this.heights.length);
-    this.sameAs = new Int32Array(legs);
-    this.before = new Int32Array(legs);
-    this.after = new Int32Array(legs);
-    const begins = new Set(firstLeg);
+    this.sameAs = new Int32Array(length);
+    this.before = new Int32Array(length);
+    this.after = new Int32Array(length);
     const known = new Map<string, number>();
     let way = 0;
     let previous = -1;
-    for (let leg = 0; leg < legs; leg++) {
-      if (begins.has(leg) || part[leg] !== part[leg - 1]) [way, previous] = [0, -1];
-      const [from, to] = [firstCorner[leg]!, firstCorner[leg + 1]!];
-      if (from === to) continue;
-      way = this.measure(from, to, way);
-      const isNext = previous >= 0 && this.isSamePlace(firstCorner[previous + 1]! - 1, from);
-      this.before[leg] = isNext ? firstCorner[previous + 1]! - 2 : from;
-      this.after[leg] = to - 1;
-      if (isNext) this.after[previous] = from + 1;
-      previous = leg;
+    for (let line = 0; line < length; line++) {
+      const [from, to] = [firstCorner[line]!, firstCorner[line + 1]!];
       const key = `${this.raster.subarray(2 * from, 2 * to).join()} ${this.heights.subarray(from, to).join()}`;
-      this.sameAs[leg] = known.get(key) ?? leg;
-      if (this.sameAs[leg] === leg) known.set(key, leg);
+      this.sameAs[line] = known.get(key) ?? line;
+      if (this.sameAs[line] === line) known.set(key, line);
+      this.before[line] = from;
+      this.after[line] = to - 1;
+      // It lies beside the published way, which goes on in the next line.
+      if (kinds[line] === 'turn') {
+        this.measure(from, to, way);
+        continue;
+      }
+      const isSamePart =
+        previous >= 0 && procedure[previous] === procedure[line] && part[leg[previous]!] === part[leg[line]!];
+      if (!isSamePart) [way, previous] = [0, -1];
+      way = this.measure(from, to, way);
+      if (previous >= 0 && this.isSamePlace(firstCorner[previous + 1]! - 1, from)) {
+        this.before[line] = firstCorner[previous + 1]! - 2;
+        this.after[previous] = from + 1;
+      }
+      previous = line;
     }
   }
 
-  /** `marks` gives the look of a leg. Of several legs with the same path and look only one is drawn. */
-  ways(legs: readonly number[], markOf: (leg: number) => number): Ways {
-    const { table, raster, heights, distances, sameAs } = this;
+  /** `marks` gives the look of a line. Of several that are the same and look the same only one is drawn. */
+  ways(chosen: readonly number[], markOf: (line: number) => number): Ways {
+    const { raster, heights, distances, sameAs } = this;
+    const { firstCorner } = this.lines;
     const seen = new Map<number, Set<number>>();
     const taken: number[] = [];
     const marks: number[] = [];
-    for (const leg of legs) {
-      const mark = markOf(leg);
+    for (const line of chosen) {
+      const mark = markOf(line);
       let drawn = seen.get(mark);
       if (!drawn) seen.set(mark, (drawn = new Set()));
-      if (drawn.has(sameAs[leg]!)) continue;
-      drawn.add(sameAs[leg]!);
-      const [first, end] = [table.firstCorner[leg]!, table.firstCorner[leg + 1]!];
-      for (const [from, to] of table.piecesOf(leg)) {
-        taken.push(from === first ? this.before[leg]! : from);
-        marks.push(0);
-        for (let corner = from; corner < to; corner++) {
-          taken.push(corner);
-          marks.push(corner < to - 1 ? mark | WAY_EDGE : 0);
-        }
-        taken.push(to === end ? this.after[leg]! : to - 1);
-        marks.push(0);
+      if (drawn.has(sameAs[line]!)) continue;
+      drawn.add(sameAs[line]!);
+      const [from, to] = [firstCorner[line]!, firstCorner[line + 1]!];
+      taken.push(this.before[line]!);
+      marks.push(0);
+      for (let corner = from; corner < to; corner++) {
+        taken.push(corner);
+        marks.push(corner < to - 1 ? mark | WAY_EDGE : 0);
       }
+      taken.push(this.after[line]!);
+      marks.push(0);
     }
     if (taken.length === 0) return NO_WAYS;
     const corners = new Int32Array(2 * taken.length);
@@ -105,19 +112,19 @@ export class LegPaths {
     };
   }
 
-  /** Length of a leg in units of the map at zoom 0. */
-  lengthOf(leg: number): number {
-    const { firstCorner } = this.table;
-    return this.distances[firstCorner[leg + 1]! - 1]! - this.distances[firstCorner[leg]!]!;
+  /** Length of a line in units of the map at zoom 0. */
+  lengthOf(line: number): number {
+    const { firstCorner } = this.lines;
+    return this.distances[firstCorner[line + 1]! - 1]! - this.distances[firstCorner[line]!]!;
   }
 
-  /** The place after a part of the length of a leg, from 0 to 1. */
-  placeOn(leg: number, share: number): [longitude: number, latitude: number, metres: number] {
+  /** The place after a part of the length of a line, from 0 to 1. */
+  placeOn(line: number, share: number): Place {
     const { distances, heights } = this;
-    const { corners, firstCorner } = this.table;
-    const last = firstCorner[leg + 1]! - 1;
-    const wanted = distances[firstCorner[leg]!]! + share * this.lengthOf(leg);
-    let i = firstCorner[leg]!;
+    const { corners, firstCorner } = this.lines;
+    const last = firstCorner[line + 1]! - 1;
+    const wanted = distances[firstCorner[line]!]! + share * this.lengthOf(line);
+    let i = firstCorner[line]!;
     while (i < last - 1 && distances[i + 1]! < wanted) i++;
     const step = distances[i + 1]! - distances[i]!;
     const part = step > 0 ? Math.min(1, (wanted - distances[i]!) / step) : 0;
@@ -143,7 +150,7 @@ export class LegPaths {
     return way;
   }
 
-  /** Paths come from calculations, and a leg may begin some metres from where the last one ends. */
+  /** Paths come from calculations, and a line may begin some metres from where the last one ends. */
   private isSamePlace(a: number, b: number): boolean {
     const { raster } = this;
     const apart = Math.hypot(raster[2 * a]! - raster[2 * b]!, raster[2 * a + 1]! - raster[2 * b + 1]!);

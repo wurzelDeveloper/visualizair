@@ -84,6 +84,104 @@ test('a way for flights by sight is dashed, others are not', async ({ run }) => 
   expect(route).toBeLessThan(0.8);
 });
 
+test('an estimated turn is a line, and the corner that it cuts off is dotted, in 2D and in 3D', async ({
+  run,
+}) => {
+  const found = await run(async () => {
+    const [before, after] = [9.8, 10.2];
+    const solid = [
+      [before, 50, 0],
+      [9.9, 50, 0],
+    ];
+    const corner = [
+      [9.9, 50, 0],
+      [after, 50, 0],
+    ];
+    const turn = [
+      [9.9, 50, 0],
+      [10, 50.05, 0],
+    ];
+    const rows = [
+      {
+        uid: 'a',
+        legs: [
+          {
+            path: [...solid, corner[1]!],
+            lines: [
+              { kind: 'solid' as const, path: solid },
+              { kind: 'corner' as const, path: corner },
+            ],
+            turns: [{ next: 1, path: turn }],
+          },
+          {
+            path: [
+              [after, 50, 0],
+              [after, 50.05, 0],
+            ],
+          },
+        ],
+      },
+    ];
+    /** How much of a line is lit, how often it begins anew, and its brightest colour. */
+    const look = ([from, to]: number[][]) => {
+      const { light } = stage.pixels();
+      const [a, b] = [stage.place(from![0]!, from![1]!), stage.place(to![0]!, to![1]!)];
+      const steps = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]));
+      const lit = Array.from({ length: steps - 8 }, (_, i) => {
+        const share = (i + 4) / steps;
+        return light(a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1])) > 128;
+      });
+      return {
+        share: lit.filter(Boolean).length / lit.length,
+        // Pixels from one dot to the next.
+        step: steps / lit.filter((on, i) => on && !lit[i - 1]).length,
+      };
+    };
+    const camera = { longitude: 10, latitude: 50, zoom: 9.3, pitch: 0 };
+    await stage.procedures(rows, { camera });
+    const all = () => ({ solid: look(solid), corner: look(corner), turn: look(turn) });
+    const plan = all();
+    await stage.show({ camera: { pitch: 60, bearing: 60 }, altitudeScale: 1 });
+    const tilted = all();
+    await stage.show({ camera: { pitch: 0, bearing: 0 }, altitudeScale: 0 });
+    return { plan, tilted };
+  });
+  for (const { solid, corner, turn } of [found.plan, found.tilted]) {
+    expect(solid.share).toBeGreaterThan(0.98);
+    expect(turn.share).toBeGreaterThan(0.95);
+    expect(corner.share).toBeGreaterThan(0.15);
+    expect(corner.share).toBeLessThan(0.65);
+    // Far closer than the dashes of a route for flights by sight.
+    expect(corner.step).toBeGreaterThan(4);
+    expect(corner.step).toBeLessThan(16);
+  }
+});
+
+test('an arrow is straight, also shortly before a bend', async ({ run }) => {
+  const [above, below] = await run(async () => {
+    const path = [
+      [9.95, 50],
+      [10.05, 50],
+      [10.05, 50.05],
+    ];
+    const camera = { longitude: 10, latitude: 50, zoom: 9.6, pitch: 0 };
+    await stage.procedures([{ uid: 'a', legs: [{ path }] }], { camera });
+    const { light } = stage.pixels();
+    const [from, y] = stage.place(9.95, 50);
+    const [to] = stage.place(10.05, 50);
+    const begin = (row: number): number => {
+      let x = from;
+      while (x < to && light(x, row) < 128) x++;
+      return x - from;
+    };
+    return [begin(y - 4), begin(y + 4)];
+  });
+  // The arrow is 90 pixels after the beginning.
+  expect(above).toBeGreaterThan(70);
+  expect(above).toBeLessThan(90);
+  expect(Math.abs(above! - below!)).toBeLessThanOrEqual(1);
+});
+
 test('in 3D a procedure has its height, and one without heights lies on the ground', async ({ run }) => {
   const light = await run(async () => {
     const way = (latitude: number, metres?: number) => ({

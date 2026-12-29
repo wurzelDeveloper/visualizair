@@ -6,16 +6,30 @@ import { Finger } from '../../src/aero/finger.ts';
 import { DEFAULT_PROCEDURE_KINDS } from '../../src/aero/kinds.ts';
 import type { AeroScene } from '../../src/aero/parts.ts';
 import { chosenLegs, chosenProcedures } from '../../src/aero/procedureChoice.ts';
-import { fixesOf, heightLabel, procedureNames, selectedLabels } from '../../src/aero/procedureLabels.ts';
-import { ProcedureSet } from '../../src/aero/procedureSet.ts';
+import {
+  fixesOf,
+  heightLabel,
+  mergedPlaces,
+  procedureNames,
+  selectedLabels,
+} from '../../src/aero/procedureLabels.ts';
 import { Region } from '../../src/aero/region.ts';
 import type { AeroSetInfo, AeroView } from '../../src/aero/types.ts';
-import { COLOR_SHIFT, LegPaths, WAY_ARROWS, WAY_DASHED, WAY_EDGE } from '../../src/aero/ways.ts';
+import { COLOR_SHIFT, WAY_ARROWS, WAY_DASHED, WAY_DOTTED, WAY_EDGE } from '../../src/aero/ways.ts';
 import { initialState } from '../../src/state.ts';
 import { createStore } from '../../src/store.ts';
 import type { ViewerState } from '../../src/types.ts';
+import { packedColor } from '../../src/style/color.ts';
 import { builtIn } from '../style/table.ts';
-import { airspaceBytes, procedureBytes, type ProcedureRow, procedures, setInfo, tableBytes } from './sets.ts';
+import {
+  airspaceBytes,
+  procedureBytes,
+  type ProcedureRow,
+  procedures,
+  procedureSet,
+  setInfo,
+  tableBytes,
+} from './sets.ts';
 
 /** There is no canvas here to draw them on. */
 vi.mock('../../src/aero/symbols.ts', async (original) => ({
@@ -93,6 +107,75 @@ const approach: ProcedureRow = {
     },
   ],
 };
+/** Two ways to a corner at 10° east, where only the first one turns before it. The turn after it is for both. */
+const turning: ProcedureRow = {
+  ...{ uid: 'turning', name: 'EAST 1A', runways: '09/27' },
+  legs: [
+    {
+      ...{ part: 0, part_runways: '09', end_fix: 'CORNER', fly_over: false, turn_speed_text: '210 kt' },
+      path: [
+        [9.8, 50, 100],
+        [10, 50, 1100],
+      ],
+      lines: [
+        {
+          kind: 'solid',
+          path: [
+            [9.8, 50, 100],
+            [9.95, 50, 850],
+          ],
+        },
+        {
+          kind: 'corner',
+          path: [
+            [9.95, 50, 850],
+            [10, 50, 1100],
+          ],
+        },
+      ],
+      turns: [
+        {
+          next: 2,
+          path: [
+            [9.95, 50, 850],
+            [9.985, 50.01, 1000],
+            [10, 50.03, 1200],
+          ],
+        },
+      ],
+    },
+    {
+      ...{ part: 1, part_runways: '27', end_fix: 'CORNER', fly_over: true },
+      path: [
+        [10.2, 50, 100],
+        [10, 50, 1100],
+      ],
+    },
+    {
+      ...{ part: 2, start_fix: 'CORNER', end_fix: 'LAST' },
+      path: [
+        [10, 50, 1100],
+        [10, 50.3, 2000],
+      ],
+      lines: [
+        {
+          kind: 'corner',
+          path: [
+            [10, 50, 1100],
+            [10, 50.03, 1200],
+          ],
+        },
+        {
+          kind: 'solid',
+          path: [
+            [10, 50.03, 1200],
+            [10, 50.3, 2000],
+          ],
+        },
+      ],
+    },
+  ],
+};
 const ALL = [departure, twin, route, words, approach];
 
 const EVERYTHING = { kinds: null, airports: null, runways: null };
@@ -153,11 +236,10 @@ describe('the table of procedures', () => {
     expect(table.box(1)).toEqual([179, 1, -179, 2]);
     expect(table.box(2)).toEqual([1, 2, 3, 4]);
     expect(table.box(3)).toBeNull();
-    expect(table.piecesOf(0 + table.firstLeg[1]!)).toHaveLength(2);
   });
 
   it('may be empty', () => {
-    const set = new ProcedureSet(procedures([]));
+    const set = procedureSet([]);
     set.choose(EVERYTHING);
     expect(set.shownCount).toBe(0);
   });
@@ -185,7 +267,7 @@ describe('the choice', () => {
         { part: 1, part_runways: '27', end_fix: 'COMMON', at: [10, 50.2] },
       ],
     };
-    const set = new ProcedureSet(procedures([half]));
+    const set = procedureSet([half]);
     set.choose({ ...EVERYTHING, runways: ['XXAA/27'] });
     expect([set.shownCount, set.shown('sid')]).toEqual([0, []]);
     set.choose({ ...EVERYTHING, runways: ['XXAA/09'] });
@@ -204,8 +286,7 @@ describe('the choice', () => {
 });
 
 describe('the lines', () => {
-  const table = procedures(ALL);
-  const paths = new LegPaths(table);
+  const { paths } = procedureSet(ALL);
   const mark = (0xabcdef << COLOR_SHIFT) >>> 0;
 
   it('are drawn once where procedures share a leg', () => {
@@ -231,26 +312,24 @@ describe('the lines', () => {
   });
 
   it('do not go around the world where they are cut', () => {
-    const across = new LegPaths(
-      procedures([
-        {
-          uid: 'x',
-          legs: [
-            {
-              path: [
-                [179, 0],
-                [180, 0],
-                [-180, 0],
-                [-179, 0],
-              ],
-              path_starts: [0, 2],
-            },
-          ],
-        },
-      ]),
-    );
-    expect(across.ways([0], () => mark).marks.filter((value) => value)).toHaveLength(2);
-    expect(across.lengthOf(0)).toBeCloseTo((2 * 512) / 360, 5);
+    const { paths: across } = procedureSet([
+      {
+        uid: 'x',
+        legs: [
+          {
+            path: [
+              [179, 0],
+              [180, 0],
+              [-180, 0],
+              [-179, 0],
+            ],
+            path_starts: [0, 2],
+          },
+        ],
+      },
+    ]);
+    expect(across.ways([0, 1], () => mark).marks.filter((value) => value)).toHaveLength(2);
+    expect(across.lengthOf(0) + across.lengthOf(1)).toBeCloseTo((2 * 512) / 360, 5);
   });
 
   it('have places at each part of their length', () => {
@@ -265,8 +344,68 @@ describe('the lines', () => {
   });
 });
 
+describe('estimated turns', () => {
+  const set = procedureSet([turning, twin]);
+  const kinds = (procedure: number) => set.linesOf(procedure).map((line) => set.lines.kinds[line]);
+  const scene: AeroScene = { style, zoom: 9, size: [1000, 800], altitudeScale: 0, beforeId: undefined };
+
+  it('are drawn as lines, and the published corner dotted below them in a paler colour', () => {
+    set.choose(EVERYTHING);
+    const [layer] = set.layers(scene, false);
+    const marks = [...(layer!.props as unknown as { ways: { marks: Uint32Array } }).ways.marks].filter(
+      Boolean,
+    );
+    const isDotted = marks.map((mark) => (mark & WAY_DOTTED) !== 0);
+    expect(isDotted).toEqual([true, true, false, false, false, false, false, false]);
+    const color = packedColor(style.procedures.kinds.sid!);
+    expect(marks.map((mark) => mark >>> COLOR_SHIFT === color)).toEqual(isDotted.map((dotted) => !dotted));
+    // Nobody flies there, so nothing says in which direction.
+    for (const mark of marks) expect((mark & WAY_ARROWS) !== 0).toBe((mark & WAY_DOTTED) === 0);
+  });
+
+  it('are there only with the legs before and after them', () => {
+    set.choose(EVERYTHING);
+    expect(kinds(0)).toEqual(['solid', 'corner', 'turn', 'solid', 'corner', 'solid']);
+    expect(set.estimatesTurns(null)).toBe(true);
+    set.choose({ ...EVERYTHING, runways: ['XXAA/27'] });
+    expect(kinds(0)).toEqual(['solid', 'corner', 'solid']);
+    expect(set.estimatesTurns(null)).toBe(false);
+    set.choose({ ...EVERYTHING, kinds: [] });
+    expect([null, 0, 1].map((selected) => set.estimatesTurns(selected))).toEqual([false, true, false]);
+  });
+
+  it('are found under the pointer, and so are the corners', () => {
+    set.choose({ ...EVERYTHING, runways: ['XXAA/09'] });
+    const near = (longitude: number, latitude: number) =>
+      set.near(new Finger(camera(13, { longitude, latitude }), [1000, 800], 0, 500, 400), 7, [], true).length;
+    expect([near(9.985, 50.01), near(9.98, 50), near(10, 50.01)]).toEqual([1, 1, 1]);
+    expect(near(9.99, 50.005)).toBe(0);
+  });
+
+  it('do not change what is published of the way', () => {
+    set.choose(EVERYTHING);
+    expect(set.placesOf(0)).toHaveLength(6);
+    expect(set.table.wholeProcedure(0).parts.map(({ legs }) => legs[0]!.estimatedTurn)).toEqual([
+      '210 kt',
+      null,
+      null,
+    ]);
+  });
+
+  it('lead on without a break in the dots of the corner', () => {
+    const { paths, lines } = set;
+    const [before, after] = lines.kinds.flatMap((kind, i) => (kind === 'corner' ? [i] : []));
+    const { distances } = paths.ways([before!, after!], () => 256);
+    // Around both corners stand their neighbours: [neighbour, from, to, neighbour] twice.
+    expect(distances[2]).toBeGreaterThan(distances[1]!);
+    expect(distances[5]).toBe(0);
+    const { distances: whole } = paths.ways([0, 1], () => 256);
+    expect(whole[5]).toBe(whole[2]);
+  });
+});
+
 describe('what is under the pointer', () => {
-  const set = new ProcedureSet(procedures(ALL));
+  const set = procedureSet(ALL);
   set.choose(EVERYTHING);
   const size = [1000, 800] as const;
   const near = (finger: Finger, selected: number[] = [], isShown = true) =>
@@ -293,7 +432,7 @@ describe('what is under the pointer', () => {
   });
 
   it('is the selected one also if the filter hides it, but nothing else that is hidden', () => {
-    const hidden = new ProcedureSet(procedures(ALL));
+    const hidden = procedureSet(ALL);
     hidden.choose({ ...EVERYTHING, kinds: [] });
     const finger = new Finger(camera(9, { latitude: 50.4 }), size, 0, 500, 400);
     expect(hidden.near(finger, 7, [], true)).toEqual([]);
@@ -316,7 +455,7 @@ describe('what is under the pointer', () => {
         },
       ],
     };
-    const cut = new ProcedureSet(procedures([line]));
+    const cut = procedureSet([line]);
     cut.choose(EVERYTHING);
     const foundAt = (longitude: number) =>
       cut.near(new Finger(camera(9, { longitude, latitude: -17 }), size, 0, 500, 400), 7, [], true).length;
@@ -329,7 +468,7 @@ describe('what is under the pointer', () => {
       uid: `x${corners}`,
       legs: [{ path: Array.from({ length: corners }, (_, i) => [10, 48.5 + (4 * i) / (corners - 1)]) }],
     });
-    const both = new ProcedureSet(procedures([line(2), line(300)]));
+    const both = procedureSet([line(2), line(300)]);
     both.choose(EVERYTHING);
     for (const zoom of [9, 10, 11])
       for (const y of [320, 400, 790]) {
@@ -352,7 +491,7 @@ describe('what is under the pointer', () => {
         },
       ],
     };
-    const far = new ProcedureSet(procedures([line]));
+    const far = procedureSet([line]);
     far.choose(EVERYTHING);
     const x = 500 + (0.2 * 512 * 2 ** 9) / 360;
     const finger = new Finger(camera(9, { longitude: 179.9, latitude: 0 }), size, 0, x, 400);
@@ -373,7 +512,7 @@ describe('the names', () => {
     expect(heightLabel(rule, lower, upper)).toBe(label),
   );
 
-  const set = new ProcedureSet(procedures(ALL));
+  const set = procedureSet(ALL);
   set.choose(EVERYTHING);
   const room = (zoom: number) => ({
     ...{ style, region: new Region(camera(zoom)), board: new LabelBoard(flatMap(zoom)) },
@@ -408,6 +547,97 @@ describe('the names', () => {
     ]);
   });
 
+  it('have the symbol of a waypoint, in a circle where one has to fly over it', () => {
+    const turns = procedureSet([turning]);
+    const places = (runways: string[] | null) => {
+      turns.choose({ ...EVERYTHING, runways });
+      return selectedLabels(turns, 0, room(9)).symbols.map(({ symbol }) => symbol);
+    };
+    expect(places(['XXAA/09'])).toEqual(['waypoint', 'dot']);
+    expect(places(['XXAA/27'])).toEqual(['fly_over', 'dot']);
+    // One of the ways leads over it.
+    expect(places(null)).toEqual(['fly_over', 'dot']);
+  });
+
+  it('believe the line that leads to a fix, not the next part that repeats it', () => {
+    const [first, second] = [turning.legs[0]!, turning.legs[2]!];
+    const again = { part: 1, end_fix: 'CORNER', at: [10, 50] as [number, number], fly_over: true };
+    const flyOver = (...legs: ProcedureRow['legs']) =>
+      fixesOf(
+        procedureSet([{ uid: 'a', legs }]),
+        legs.map((_, i) => i),
+      ).find(({ name }) => name === 'CORNER')!.flyOver;
+    expect(flyOver(first, again)).toBe(false);
+    expect(flyOver(again, first)).toBe(false);
+    expect(flyOver({ ...first, fly_over: undefined }, again)).toBe(true);
+    expect(flyOver({ ...first, fly_over: true }, first, second)).toBe(true);
+  });
+
+  it('do not lie on an estimated turn, nor on the corner that it cuts off', () => {
+    // The first way from the other side, so that the turn lies to the right of its fix.
+    const mirrored = (path: number[][]) => path.map(([x, ...rest]) => [20 - x!, ...rest]);
+    const legs = [turning.legs[0]!, turning.legs[2]!].map((leg) => ({
+      ...{ ...leg, path: mirrored(leg.path!) },
+      lines: leg.lines!.map((line) => ({ ...line, path: mirrored(line.path) })),
+      turns: leg.turns?.map(({ path }) => ({ next: 1, path: mirrored(path) })),
+    }));
+    const pieces = (rows: ProcedureRow['legs']) => {
+      const turns = procedureSet([{ uid: 'a', name: 'WEST 1A', kind: 'star', legs: rows }]);
+      turns.choose(EVERYTHING);
+      const { pieces: found } = selectedLabels(turns, 0, room(9));
+      return ['CORNER', 'WEST 1A'].map((name) => found.find(({ text }) => text === name)!);
+    };
+    const [fix, name] = pieces(legs);
+    expect(fix!.align).toBe('end');
+    expect(name!.at[0]).toBeGreaterThan(10.12);
+    // Without a turn there is nothing to hide, so the name has its usual place.
+    const [, usual] = pieces(legs.map((leg) => ({ ...leg, lines: undefined, turns: undefined })));
+    expect(usual!.at[0]).toBeLessThan(10.12);
+  });
+
+  it('are not there twice where a point of a set lies at the same place', () => {
+    const symbol = (name: string, longitude: number, metres?: number) => ({
+      ...{ at: [longitude, 50, metres] as [number, number, number?], symbol: name as 'dot', size: 16 },
+    });
+    const piece = (text: string, longitude: number) => ({
+      ...{ at: [longitude, 50, 0] as [number, number, number], text, offset: [0, 0] as [number, number] },
+      ...{ align: 'start' as const, size: 11, color: [0, 0, 0] as [number, number, number] },
+    });
+    const fixes = {
+      symbols: [symbol('fly_over', 10, 900), symbol('dot', 11, 900), symbol('dot', 12)],
+      pieces: [piece('KNOWN', 10)],
+    };
+    const points = {
+      symbols: [symbol('waypoint', 10.0001), symbol('report', 11), symbol('waypoint', 13)],
+      pieces: [piece('KNOWN', 10.0001), piece('OTHER', 13)],
+    };
+    const { symbols, pieces } = mergedPlaces(fixes, points, { symbols: [], pieces: [] });
+    expect(symbols.map((entry) => [entry.symbol, entry.at[0], entry.at[2]])).toEqual([
+      ['fly_over', 10, 900],
+      // Nothing is known of the fix, but the point says what it is.
+      ['report', 11, 900],
+      ['dot', 12, undefined],
+      ['waypoint', 13, undefined],
+    ]);
+    expect(pieces.map(({ text }) => text)).toEqual(['KNOWN', 'OTHER']);
+
+    // A navaid keeps its symbol, as on charts, with a circle where one has to fly over it.
+    const beacons = {
+      symbols: [symbol('vor_dme', 10.0001), symbol('ndb', 12), symbol('dme', 14)],
+      pieces: [piece('KNOWN', 10.0001), piece('BEACON', 14)],
+    };
+    const all = mergedPlaces(fixes, points, beacons);
+    expect(all.symbols.map((entry) => [entry.symbol, entry.at[0], entry.at[2]])).toEqual([
+      ['vor_dme', 10, 900],
+      ['ndb', 12, undefined],
+      ['dme', 14, undefined],
+      ['ring', 10, 900],
+      ['report', 11, 900],
+      ['waypoint', 13, undefined],
+    ]);
+    expect(all.pieces.map(({ text }) => text)).toEqual(['KNOWN', 'BEACON', 'OTHER']);
+  });
+
   it('of the selected procedure do not cover each other', () => {
     const { symbols, pieces } = selectedLabels(set, 0, room(9));
     expect(symbols).toHaveLength(3);
@@ -434,6 +664,7 @@ describe('procedures of the page', () => {
       aero: async () => ({ online: true, sources: [], sets, damaged: [], countries: [] }),
       aeroTable: vi.fn(async (_set: string, kind: string) => {
         if (kind === 'procedures') return bytes.procedures;
+        if (kind === 'procedure_lines') return bytes.lines;
         return kind === 'procedure_legs' ? bytes.legs : airspaceBytes([]);
       }),
       aeroPlaces: async () =>
@@ -607,6 +838,18 @@ describe('procedures of the page', () => {
     for (const mark of marks) expect(mark & (WAY_ARROWS | WAY_DASHED)).toBe(WAY_ARROWS);
   });
 
+  it('say whether turns are estimated, as long as they are on the map', async () => {
+    const { aero, start, show } = setup([turning]);
+    await start();
+    expect(aero.estimatesTurns).toBe(true);
+    show({ procedureKinds: ['star'] });
+    expect(aero.estimatesTurns).toBe(false);
+    show({ selectedProcedure: { set: SET, uid: 'turning', name: '' } });
+    expect(aero.estimatesTurns).toBe(true);
+    show({ procedures: false });
+    expect(aero.estimatesTurns).toBe(false);
+  });
+
   it('come on the map with a new set, whatever was chosen', async () => {
     const hidden = {
       sets: [],
@@ -684,7 +927,7 @@ describe('procedures of the page', () => {
     await start();
     const layer = aero.layers(scene).labels.find(({ id }) => id.endsWith('-text'))!;
     const texts = (layer.props as unknown as { data: { text: string }[] }).data.map(({ text }) => text);
-    expect(texts[0]).toBe('BRIDGE');
+    expect(texts).toContain('BRIDGE');
   });
 
   it('are not asked for if the set has none', async () => {

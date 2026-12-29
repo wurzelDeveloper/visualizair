@@ -417,6 +417,10 @@ because many transparent volumes behind each other cannot be sorted perfectly, a
 Procedures are lines at their heights, with the same altitude scale as the tracks. Only the selected one has thin
 upright lines from its points to the ground. Where no height is known, the line lies on the ground.
 
+The engine sends the lines of procedures as pieces that are ready for drawing: what is published, the corners that an
+estimated turn cuts off, and the turns. The page only has to choose which of them to show and to draw the corners with
+dots, and does no geometry of its own.
+
 Results of analyses lie flat on the ground in 3D, with the tracks above them.
 
 Terrain, a globe view and pressure correction of altitudes are not in the first release. Limits given relative to the
@@ -451,7 +455,7 @@ the TypeScript types are generated, and any other program can use the same endpo
 | `GET /api/aero` | sources with their countries, and the sets on this computer |
 | `POST /api/aero/fetch`, `POST /api/aero/inspect`, `POST /api/aero/import` | download countries; look at own files; add them, also in the place of an older set |
 | `DELETE /api/aero/sets/{set}`, `GET /api/aero/sets/{set}/issues` | remove a set; what could not be read, and why |
-| `GET /api/aero/sets/{set}/{table}.arrow` | airspaces, navaids, points, procedures or their legs of one set |
+| `GET /api/aero/sets/{set}/{table}.arrow` | airspaces, navaids, points, procedures, their legs, or the pieces of line to draw, of one set |
 | `GET /api/aero/airports.arrow`, `runways.arrow` | airports and runways of the world |
 | `GET /api/files` | folders and files that can be imported |
 | `POST /api/imports/inspect`, `POST /api/imports` | what the files are and what is unclear; import them |
@@ -798,12 +802,37 @@ Heights between the published ones are assumed for drawing, and `aero/profile.py
 published ones and never in their place. A published height that no aircraft could reach from its neighbours is kept and
 reported, but not drawn, which concerns two legs of the German file.
 
-The three German files with procedures, waypoints and navaids are added in 9 s, with 0.3 GB of memory. On the map, the
-legs that several procedures share are drawn once, from one set of buffers per set. With the real day over Germany, all
-flights and 585 procedures, panning and zooming in 2D ran at 62 to 64 frames per second, against 59 to 63 without
-procedures, so one pass differs from the next by more than the procedures cost. A longer comparison in turns, at a time
-when the computer was slower as a whole, gave 46 frames per second with them and 49 without. In an earlier one, their
-lines took 0.1 to 0.3 ms per frame.
+Turns at fly-by points are not published, so `aero/turns.py` estimates them for all readers, with 3° per second at
+250 kt or the published lower limit, and [the page about airspaces](airspaces.md#turns-that-are-estimated) lists its
+assumptions. They are in a table of their own, `procedure_turns`, because a published path must stay what the file says.
+A leg only stores how many metres at its ends nobody flies any more. That is the least that all ways over it cut off,
+since several parts can meet at a point, and one of them may lead straight on.
+
+An arc that does not fit is left out instead of made tighter. In the German file, 9,476 legs end at a fly-by point. At
+3,294 of these points, 3,304 turns are estimated, at 2,505 the way goes on straight or the file has the turn itself, and
+at 17 a turn does not fit: 13 times because the next or the last line is an arc that begins or ends at the point, and 4
+times because a line is too short. The others are first points, holdings and ends of a procedure. No two turns overlap
+there. A check with separate code found all 3,304 on the right side and with the right radius, touching both lines to
+within 0.4°, and no gap in the solid way.
+
+The leg that leads to a point decides whether it is flown by. The final approach often begins with the last point of the
+approach once more, and at 217 points the file says fly-over in this row, although the leg into the point says fly-by.
+On a recorded day over Germany, flights passed 22 such points 167 times with a turn of at least 20°, and in 90 % of the
+cases they were inside by more than half of what the estimated turn cuts off, much as at points without the
+contradiction.
+
+The estimate was compared with one month of flights at Hamburg, which passed the turns of the procedures there 8,416
+times. In 90 % of the cases the flight was nearer to the estimated turn than to the published corner. In 82 % of the
+turns of at least 15°, it cut the corner more than the estimate, because the departures turned at about 2.3° per second
+instead of 3°, with a bank of about 23°.
+
+The three German files with procedures, waypoints and navaids are added in 14 s, 3 s of them for the turns, with 0.3 GB
+of memory. On the map, the legs that several procedures share are drawn once, from one set of buffers per set. With the
+real day over Germany, all flights and 585 procedures, panning and zooming in 2D at zoom level 8 ran at 60 frames per
+second, against 62 without procedures. The estimated turns have raised the number of edges to draw for these procedures
+from 15,034 to 37,449, but that is little beside the 6 million edges of the flights, and no loss could be measured.
+Six runs with the estimated turns alternated with six runs of the page before them. The average was 60 frames per second
+against 61 at zoom level 8, and 64 against 61 at zoom level 10, while single runs differed by up to 10.
 
 An own file can take the place of an older version of itself. The new set is complete before it changes places with the
 old one, so an import that fails or is cancelled leaves exactly one of the two.

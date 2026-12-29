@@ -26,7 +26,8 @@ The first version.
 **Airspaces and procedures**
 
 - Airspaces from openAIP by country, from AIXM 5.1 and from GeoJSON, and the flights through an airspace.
-- Departures, arrivals and approaches from AIXM 5.1, with their heights in 3D.
+- Departures, arrivals and approaches from AIXM 5.1, with their heights in 3D, and with estimated turns at fly-by
+  points.
 - VFR reporting points, and your own VFR routes, points and areas from GeoJSON.
 
 **Export**

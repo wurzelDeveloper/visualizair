@@ -7,6 +7,7 @@
         navaids.parquet, points.parquet
         procedures.parquet                  one row per procedure
         procedure_legs.parquet              one row per leg, with its path as WKB
+        procedure_turns.parquet             one row per estimated turn, with its arc as WKB
         issues.parquet                      what could not be used, and why
         documents/<n>-<name>.gz             the files as they came
 
@@ -48,9 +49,11 @@ if TYPE_CHECKING:
 #: 2: procedures, and more columns of the points. Sets of older formats stay as they are: what they do not have is empty.
 FORMAT = 2
 #: Counts up when the tables for the page change, because browsers keep them for as long as the version is the same.
-PAGE_FORMAT = 2
+PAGE_FORMAT = 3
 #: Tables that sets of older formats do not have, with the format that brought them.
-_SINCE = {"procedures": 2, "procedure_legs": 2}
+_SINCE = {"procedures": 2, "procedure_legs": 2, "procedure_turns": 2}
+#: Tables that a set may lack without being damaged. It then has nothing of the kind.
+_OPTIONAL = {"procedure_turns"}
 #: What every Parquet file begins and ends with.
 _PARQUET = b"PAR1"
 _SET = "set.json"
@@ -163,6 +166,21 @@ SCHEMAS = {
             ("remarks", pa.string()),
             *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),  # see ``profile``
             ("calculated_m", pa.float64()),  # of its path, what is not from the file; null: not known
+            # Of its path, what nobody flies who turns as in ``procedure_turns``. null: not known, so nothing.
+            *((name, pa.float64()) for name in ("corner_start_m", "corner_end_m")),
+            ("geometry", pa.binary()),
+        ]
+    ),
+    # Not published but estimated, see ``turns``.
+    "procedure_turns": pa.schema(
+        [
+            *((name, pa.string()) for name in ("set", "uid")),
+            *((name, pa.int32()) for name in ("part", "leg", "next_part", "next_leg")),
+            ("fix", pa.string()),
+            ("angle", pa.float64()),  # degrees
+            ("side", pa.string()),  # "left" or "right"
+            *((name, pa.float64()) for name in ("speed_kt", "radius_m")),
+            ("lead_m", pa.float64()),  # from where it begins to the fix, and from there to where it ends
             ("geometry", pa.binary()),
         ]
     ),
@@ -178,6 +196,7 @@ VIEWS = {
     "aero_points": "points",  # ``points`` are the positions of the flights
     "procedures": "procedures",
     "procedure_legs": "procedure_legs",
+    "procedure_turns": "procedure_turns",
 }
 
 
@@ -211,7 +230,7 @@ class AeroSet:
         schema = SCHEMAS[name]
         if columns:
             schema = pa.schema([schema.field(column) for column in columns])
-        if not _has(self.facts, name):
+        if not _has(self.facts, self.folder, name):
             return schema.empty_table()
         try:
             file = self.folder / f"{name}.parquet"
@@ -243,7 +262,9 @@ class AeroSet:
         ]
 
 
-def _has(facts: dict[str, Any], table: str) -> bool:
+def _has(facts: dict[str, Any], folder: Path, table: str) -> bool:
+    if table in _OPTIONAL and not (folder / f"{table}.parquet").exists():
+        return False
     return facts["format"] >= _SINCE.get(table, 1)
 
 
@@ -371,7 +392,7 @@ def _facts(file: Path) -> dict[str, Any]:
     except (OSError, ValueError, RecursionError):
         raise _Unusable(f"{file.name} is damaged.") from None
     for table in SCHEMAS:
-        if _has(facts, table) and not _is_whole(file.with_name(f"{table}.parquet")):
+        if _has(facts, file.parent, table) and not _is_whole(file.with_name(f"{table}.parquet")):
             raise _Unusable(f"{table}.parquet is missing or damaged.")
     info = facts["info"]
     info["counts"].setdefault("procedures", 0)
@@ -745,7 +766,9 @@ def _keep(document: Document, folder: Path, number: int) -> dict[str, Any]:
 def create_views(con: duckdb.DuckDBPyConnection) -> None:
     sets = newest()
     for view, table in VIEWS.items():
-        files = [found.folder / f"{table}.parquet" for found in sets if _has(found.facts, table)]
+        files = [
+            found.folder / f"{table}.parquet" for found in sets if _has(found.facts, found.folder, table)
+        ]
         con.execute(f"CREATE OR REPLACE VIEW {view} AS {_select(table, files)}")
 
 

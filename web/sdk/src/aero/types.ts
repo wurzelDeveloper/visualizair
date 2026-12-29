@@ -238,7 +238,10 @@ export interface ProcedureLeg {
   /** Metres. */
   length: number | null;
   turn: 'left' | 'right' | null;
+  /** Whether one has to fly over the point at its end, or may turn before it (fly-by). null: the source does not say. */
   flyOver: boolean | null;
+  /** The speed with which the turn at its end was estimated: "210 kt", "210 to 250 kt". null: no turn is estimated. */
+  estimatedTurn: string | null;
   remarks: string | null;
   hasPath: boolean;
 }
@@ -320,6 +323,8 @@ export interface AeroApi {
   flyTo(ref: AirspaceRef): void;
   /** Procedures on the map now, after kinds, airports and runways. */
   readonly shownProcedures: number;
+  /** Whether the map shows turns that are estimated, with the published corners beside them. */
+  readonly estimatesTurns: boolean;
   /** All procedures of the shown sets at an airport (null: those without one), with those that are filtered out. */
   proceduresOf(airport: string | null): Procedure[];
   /** Airports with procedures in the shown sets, in the order of their codes. Counts are those of the chosen kinds. */

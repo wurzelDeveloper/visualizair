@@ -426,6 +426,8 @@ def test_own_routes_from_the_file_to_the_map(client, files):
     legs = rows(client.get(f"{address}/procedure_legs.arrow?v={found['version']}"))
     assert [row["procedure"] for row in legs] == [0, 0, 1, 1, 2]
     assert len(legs[0]["path"]) == len(legs[0]["heights"]) == 4
+    lines = rows(client.get(f"{address}/procedure_lines.arrow?v={found['version']}"))
+    assert [(row["leg"], row["kind"]) for row in lines] == [(leg, "solid") for leg in range(5)]
     assert client.get(f"{address}/volumes.arrow").status_code == 422
 
     # The choices for the old one are proposed again.

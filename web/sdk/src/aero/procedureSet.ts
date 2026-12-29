@@ -1,17 +1,18 @@
 import type { Layer } from '@deck.gl/core';
 import { LineLayer } from '@deck.gl/layers';
-import { packedColor } from '../style/color.ts';
+import { lessSaturated, packedColor } from '../style/color.ts';
 import type { ResolvedStyle } from '../types.ts';
 import { plain } from './airspaceSet.ts';
 import type { Finger } from './finger.ts';
 import { PROCEDURE_KINDS } from './kinds.ts';
 import { heightMatrix, rgb } from './labels.ts';
+import type { LineTable } from './lineTable.ts';
 import type { AeroScene } from './parts.ts';
 import { chosenLegs, chosenProcedures, type ProcedureChoice } from './procedureChoice.ts';
-import type { ProcedureTable } from './procedureTable.ts';
+import type { Place, ProcedureTable } from './procedureTable.ts';
 import type { ProcedureKind } from './types.ts';
 import { WayLayer } from './wayLayer.ts';
-import { COLOR_SHIFT, LegPaths, WAY_ARROWS, WAY_DASHED, type Ways } from './ways.ts';
+import { COLOR_SHIFT, LinePaths, WAY_ARROWS, WAY_DASHED, WAY_DOTTED, type Ways } from './ways.ts';
 
 export type ProcedureEmphasis = 'selected' | 'highlighted';
 
@@ -25,6 +26,9 @@ const DIMMED = 0.6;
 const WIDER = 1.8;
 const ARROWS_FROM = 7.5;
 
+/** What is left of the saturation of a colour in the corners that an estimated turn cuts off. */
+const CORNER_SATURATION = 0.7;
+
 /** VFR routes are dashed as on charts. They and other lines may be flown in both directions, so they have no arrows. */
 const MARKS: Record<ProcedureKind, number> = {
   sid: WAY_ARROWS,
@@ -37,31 +41,32 @@ const MARKS: Record<ProcedureKind, number> = {
 export const procedureColor = ({ procedures: { kinds } }: ResolvedStyle, kind: ProcedureKind): string =>
   kinds[kind] ?? kinds.other!;
 
+const markOf = (color: string, look: number): number => ((packedColor(color) << COLOR_SHIFT) | look) >>> 0;
+
 /** The procedures of one set on the map. */
 export class ProcedureSet {
   readonly table: ProcedureTable;
-  readonly paths: LegPaths;
+  readonly lines: LineTable;
+  readonly paths: LinePaths;
   /** 1 for each procedure that is on the map. */
   private isShown: Uint8Array;
   private choice: ProcedureChoice | null = null;
-  /** Legs on the map in the order in which they are drawn. */
-  private legs: number[] = [];
-  private made: { style: ResolvedStyle; legs: number[]; ways: Ways } | null = null;
+  /** Lines on the map in the order in which they are drawn. */
+  private shownLines: number[] = [];
+  private made: { style: ResolvedStyle; lines: number[]; ways: Ways } | null = null;
   private readonly chosen = new Map<
     ProcedureEmphasis,
-    { style: ResolvedStyle; procedure: number; legs: number[]; ways: Ways }
+    { style: ResolvedStyle; procedure: number; ways: Ways }
   >();
-  private readonly procedureOf: Int32Array;
   private searched: string[][] | null = null;
   private readonly id: string;
 
-  constructor(table: ProcedureTable) {
+  constructor(table: ProcedureTable, lines: LineTable) {
     this.table = table;
+    this.lines = lines;
     this.id = `procedures:${table.set}`;
-    this.paths = new LegPaths(table);
+    this.paths = new LinePaths(lines, table);
     this.isShown = new Uint8Array(table.length);
-    this.procedureOf = new Int32Array(table.firstLeg[table.length]!);
-    for (let i = 0; i < table.length; i++) this.procedureOf.fill(i, table.firstLeg[i], table.firstLeg[i + 1]);
   }
 
   choose(choice: ProcedureChoice): void {
@@ -71,7 +76,7 @@ export class ProcedureSet {
     this.isShown = chosenProcedures(this.table, choice).map((passes, i) =>
       passes && this.drawn(chosenLegs(this.table, i, choice.runways)).length > 0 ? 1 : 0,
     );
-    this.legs = PROCEDURE_KINDS.flatMap((kind) => this.shown(kind)).flatMap((i) => this.drawnLegsOf(i));
+    this.shownLines = PROCEDURE_KINDS.flatMap((kind) => this.shown(kind)).flatMap((i) => this.linesOf(i));
     this.chosen.clear();
   }
 
@@ -98,14 +103,25 @@ export class ProcedureSet {
     return this.drawn(this.legsOf(procedure));
   }
 
-  /** The corners of its lines, with their heights in metres. */
-  placesOf(procedure: number): [longitude: number, latitude: number, metres: number][] {
-    const { corners, firstCorner } = this.table;
-    const places: [number, number, number][] = [];
-    for (const leg of this.drawnLegsOf(procedure))
-      for (let i = firstCorner[leg]!; i < firstCorner[leg + 1]!; i++)
-        places.push([corners[2 * i]!, corners[2 * i + 1]!, this.paths.heights[i]!]);
-    return places;
+  /** What is drawn of it: its published way, its estimated turns, and the corners that they cut off. */
+  linesOf(procedure: number): number[] {
+    return this.lines.ofLegs(this.drawnLegsOf(procedure));
+  }
+
+  /** The way that is flown, without the corners that estimated turns cut off. */
+  flownLinesOf(procedure: number): number[] {
+    return this.linesOf(procedure).filter((line) => this.lines.kinds[line] !== 'corner');
+  }
+
+  /** Whether a turn on the map is estimated, or one of the selected procedure. */
+  estimatesTurns(selected: number | null): boolean {
+    const isTurn = (line: number): boolean => this.lines.kinds[line] === 'turn';
+    return this.shownLines.some(isTurn) || (selected !== null && this.linesOf(selected).some(isTurn));
+  }
+
+  /** The corners of its published way, with their heights in metres. */
+  placesOf(procedure: number): Place[] {
+    return this.drawnLegsOf(procedure).flatMap((leg) => this.table.placesOf(leg));
   }
 
   private drawn(legs: number[]): number[] {
@@ -115,9 +131,10 @@ export class ProcedureSet {
   /** `isDimmed`: something else is selected. */
   layers(scene: AeroScene, isDimmed: boolean): Layer[] {
     const { style } = scene;
-    if (this.legs.length === 0) return [];
-    if (this.made?.style !== style || this.made.legs !== this.legs)
-      this.made = { style, legs: this.legs, ways: this.waysOf(this.legs, style) };
+    const { shownLines: lines } = this;
+    if (lines.length === 0) return [];
+    if (this.made?.style !== style || this.made.lines !== lines)
+      this.made = { style, lines, ways: this.waysOf(lines, style) };
     const { line_width: width, opacity } = style.procedures;
     return [
       new WayLayer({
@@ -135,10 +152,10 @@ export class ProcedureSet {
     const { style, altitudeScale } = scene;
     let chosen = this.chosen.get(emphasis);
     if (chosen?.procedure !== procedure || chosen.style !== style) {
-      const legs = this.drawnLegsOf(procedure);
-      this.chosen.set(emphasis, (chosen = { style, procedure, legs, ways: this.waysOf(legs, style) }));
+      const ways = this.waysOf(this.linesOf(procedure), style);
+      this.chosen.set(emphasis, (chosen = { style, procedure, ways }));
     }
-    if (chosen.legs.length === 0) return [];
+    if (chosen.ways.marks.length === 0) return [];
     const line = new WayLayer({
       ...this.common(scene),
       id: `${this.id}-${emphasis}`,
@@ -147,14 +164,17 @@ export class ProcedureSet {
       ...{ casingWidth: 2, casingOpacity: 0.9 },
     });
     if (emphasis !== 'selected' || altitudeScale === 0) return [line];
-    return [this.uprights(chosen.legs, procedure, scene), line];
+    return [this.uprights(procedure, scene), line];
   }
 
   /** From the fixes down to the ground, so that one sees where they are and how high. */
-  private uprights(legs: number[], procedure: number, { style, altitudeScale, beforeId }: AeroScene): Layer {
-    const places = legs.flatMap((leg) => [this.paths.placeOn(leg, 0), this.paths.placeOn(leg, 1)]);
+  private uprights(procedure: number, { style, altitudeScale, beforeId }: AeroScene): Layer {
+    const places = this.drawnLegsOf(procedure).flatMap((leg) => {
+      const corners = this.table.placesOf(leg);
+      return [corners[0]!, corners.at(-1)!];
+    });
     const color = rgb(procedureColor(style, this.table.kinds[procedure]!));
-    return new LineLayer<[number, number, number]>({
+    return new LineLayer<Place>({
       ...({ beforeId } as object),
       id: `${this.id}-uprights`,
       data: places.filter(([, , metres]) => metres > 0),
@@ -175,15 +195,22 @@ export class ProcedureSet {
     };
   }
 
-  private waysOf(legs: readonly number[], style: ResolvedStyle): Ways {
+  private waysOf(lines: readonly number[], style: ResolvedStyle): Ways {
     const marks = new Map(
-      PROCEDURE_KINDS.map((kind) => [
-        kind,
-        ((packedColor(procedureColor(style, kind)) << COLOR_SHIFT) | MARKS[kind]) >>> 0,
-      ]),
+      PROCEDURE_KINDS.map((kind) => {
+        const color = procedureColor(style, kind);
+        const corner = lessSaturated(color, CORNER_SATURATION);
+        return [kind, { way: markOf(color, MARKS[kind]), corner: markOf(corner, WAY_DOTTED) }];
+      }),
     );
-    const { kinds } = this.table;
-    return this.paths.ways(legs, (leg) => marks.get(kinds[this.procedureOf[leg]!]!) ?? marks.get('other')!);
+    const { kinds, procedure } = this.lines;
+    const isCorner = (line: number): boolean => kinds[line] === 'corner';
+    // What one procedure cuts off can be the way of another one, which has to be seen.
+    const ordered = [...lines.filter(isCorner), ...lines.filter((line) => !isCorner(line))];
+    return this.paths.ways(ordered, (line) => {
+      const mark = marks.get(this.table.kinds[procedure[line]!]!) ?? marks.get('other')!;
+      return isCorner(line) ? mark.corner : mark.way;
+    });
   }
 
   /** Procedures with a line at most `reach` pixels away: of those in `selected`, and if `isShown`, of the others too. */
@@ -193,20 +220,19 @@ export class ProcedureSet {
     selected: readonly number[],
     isShown: boolean,
   ): { procedure: number; distance: number }[] {
-    const { paths, table } = this;
+    const { raster, heights, sameAs } = this.paths;
+    const { firstCorner, procedure: procedureOf } = this.lines;
     const distances = new Map<number, number>();
     const found = new Map<number, number>();
-    const legs = [...(isShown ? this.legs : []), ...selected.flatMap((i) => this.drawnLegsOf(i))];
-    for (const leg of legs) {
-      const same = paths.sameAs[leg]!;
+    const lines = [...(isShown ? this.shownLines : []), ...selected.flatMap((i) => this.linesOf(i))];
+    for (const line of lines) {
+      const same = sameAs[line]!;
       let distance = distances.get(same);
       if (distance === undefined) {
-        const pieces = table
-          .piecesOf(same)
-          .map(([from, to]) => finger.distance(paths.raster, paths.heights, from, to));
-        distances.set(same, (distance = Math.min(...pieces)));
+        distance = finger.distance(raster, heights, firstCorner[same]!, firstCorner[same + 1]!);
+        distances.set(same, distance);
       }
-      const procedure = this.procedureOf[leg]!;
+      const procedure = procedureOf[line]!;
       if (distance <= reach && distance < (found.get(procedure) ?? Infinity)) found.set(procedure, distance);
     }
     return Array.from(found, ([procedure, distance]) => ({ procedure, distance }));

@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import shapely
 
-from . import covered, geometry, heights, profile, times
+from . import covered, geometry, heights, profile, times, turns
 from .countries import NAMES
 from .model import (
     ACTIVITIES,
@@ -56,6 +56,7 @@ class Checked:
         self.points: list[dict[str, Any]] = []
         self.procedures: list[dict[str, Any]] = []
         self.procedure_legs: list[dict[str, Any]] = []
+        self.procedure_turns: list[dict[str, Any]] = []
         self.issues: list[dict[str, Any]] = []
         #: Table and id to the last number that was given to it.
         self._uids: dict[tuple[str, str], int] = {}
@@ -266,8 +267,41 @@ class Checked:
         row["length_m"] = round(sum(leg.pop("path_m", 0.0) for leg in legs), 1) if shapes else None
         bounds = map(float, shapely.total_bounds(shapes)) if shapes else (None,) * 4
         row |= dict(zip(("west", "south", "east", "north"), bounds, strict=True))
+        self._turns(row, legs, paths)
         self.procedures.append(row)
         self.procedure_legs += legs
+
+    def _turns(
+        self, row: dict[str, Any], legs: Sequence[dict[str, Any]], paths: Sequence[list[np.ndarray]]
+    ) -> None:
+        """Estimated turns. The published legs stay as they are, and only say how much of them nobody flies."""
+        parts: list[turns.Part] = []
+        for leg, path in zip(legs, paths, strict=True):
+            while len(parts) <= leg["part"]:  # more than one if a part has no legs
+                parts.append(turns.Part([], leg["part_role"], leg["part_runways"]))
+            limit = leg["speed_kt"] if leg["speed_rule"] in ("at", "at_or_below") else None
+            parts[-1].steps.append(turns.Step(path, leg["fly_over"], limit, leg["type"] in HOLDS))
+        found = turns.estimate(row["kind"], parts)
+        by_number = {(leg["part"], leg["leg"]): leg for leg in legs}
+        for leg, step in zip(legs, (step for part in parts for step in part.steps), strict=True):
+            leg |= {"corner_start_m": step.corner_start_m, "corner_end_m": step.corner_end_m}
+        for turn in found:
+            if turn.unfit:
+                continue
+            has_heights = bool(np.isfinite(turn.corners[:, 2]).all())
+            self.procedure_turns.append(
+                {
+                    "uid": row["uid"],
+                    **dict(zip(("part", "leg"), turn.leg, strict=True)),
+                    **dict(zip(("next_part", "next_leg"), turn.next_leg, strict=True)),
+                    "fix": by_number[turn.leg]["end_fix"] or by_number[turn.next_leg]["start_fix"],
+                    **{
+                        name: getattr(turn, name)
+                        for name in ("angle", "side", "speed_kt", "radius_m", "lead_m")
+                    },
+                    "geometry": shapely.to_wkb(geometry.drawn([turn.corners], has_heights)),
+                }
+            )
 
     def _mark_doubtful(
         self, record: Procedure, legs: Sequence[dict[str, Any]], ways: Sequence[profile.Way]

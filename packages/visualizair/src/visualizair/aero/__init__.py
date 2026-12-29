@@ -107,7 +107,7 @@ __all__ = [
 
 
 #: What ``page_table`` has.
-PageTable = Literal["airspaces", "navaids", "points", "procedures", "procedure_legs"]
+PageTable = Literal["airspaces", "navaids", "points", "procedures", "procedure_legs", "procedure_lines"]
 
 
 def _nothing(fraction: float, text: str) -> None:
@@ -250,8 +250,8 @@ def page_table(set: AeroSet | str, name: PageTable) -> pa.Table:
 
 
 def views(con: duckdb.DuckDBPyConnection) -> None:
-    """Creates the views ``airspaces``, ``airspace_volumes``, ``navaids``, ``aero_points``, ``procedures`` and
-    ``procedure_legs`` in a DuckDB connection.
+    """Creates the views ``airspaces``, ``airspace_volumes``, ``navaids``, ``aero_points``, ``procedures``,
+    ``procedure_legs`` and ``procedure_turns`` in a DuckDB connection.
 
     They cover the newest date of every source and country; the column ``set`` says which. No file is opened before a
     query needs it.

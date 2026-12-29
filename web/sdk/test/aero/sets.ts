@@ -13,6 +13,8 @@ import {
 } from 'apache-arrow';
 import { AirspaceTable } from '../../src/aero/airspaceTable.ts';
 import { DEFAULT_KINDS } from '../../src/aero/kinds.ts';
+import { type LineKind, LineTable } from '../../src/aero/lineTable.ts';
+import { ProcedureSet } from '../../src/aero/procedureSet.ts';
 import { ProcedureTable } from '../../src/aero/procedureTable.ts';
 import type { AeroSetInfo } from '../../src/aero/types.ts';
 
@@ -114,6 +116,12 @@ export interface LegRow {
   path?: number[][];
   /** Where the pieces begin, if it is cut. */
   path_starts?: number[];
+  fly_over?: boolean;
+  turn_speed_text?: string;
+  /** What is drawn of the path. Without it, all of it is solid. */
+  lines?: { kind: Exclude<LineKind, 'turn'>; path: number[][] }[];
+  /** Estimated turns at the end, each with the number of the leg in its procedure that it leads into. */
+  turns?: { next: number; path: number[][] }[];
 }
 
 /** What is not given is as for a simple departure. */
@@ -130,8 +138,53 @@ export interface ProcedureRow {
 const PATHS = new List(new Field('item', PLACE));
 const FLOATS = new List(new Field('item', new Float64()));
 
-/** The two tables of procedures as the server delivers them. */
-export function procedureBytes(rows: ProcedureRow[]): { procedures: Uint8Array; legs: Uint8Array } {
+const pathsOf = (paths: number[][][]): Vector =>
+  vectorFromArray(
+    paths.map((path) => path.map(([x, y]) => [x!, y!])),
+    PATHS,
+  );
+/** null if the first corner has none. */
+const heightsOf = (paths: number[][][]): Vector =>
+  vectorFromArray(
+    paths.map((path) => ((path[0]?.length ?? 0) > 2 ? path.map((place) => place[2]!) : null)),
+    FLOATS,
+  );
+
+/** The solid pieces of a path that is not cut by a turn. */
+const wholeLines = ({ path = [], path_starts = [0] }: LegRow): NonNullable<LegRow['lines']> =>
+  path.length === 0
+    ? []
+    : path_starts.map((from, i) => ({ kind: 'solid', path: path.slice(from, path_starts[i + 1]) }));
+
+function lineBytes(rows: ProcedureRow[]): Uint8Array {
+  let first = 0;
+  const lines = rows.flatMap(({ legs }, procedure) => {
+    const begin = first;
+    first += legs.length;
+    return legs.flatMap((leg, i) => [
+      ...(leg.lines ?? wholeLines(leg)).map((line) => ({ ...line, procedure, leg: begin + i, next: null })),
+      ...(leg.turns ?? []).map(({ next, path }) => ({
+        ...{ kind: 'turn', path, procedure, leg: begin + i, next: begin + next },
+      })),
+    ]);
+  });
+  const integers = (values: (number | null)[]): Vector => vectorFromArray(values, new Int32());
+  return bytesOf({
+    procedure: integers(lines.map(({ procedure }) => procedure)),
+    leg: integers(lines.map(({ leg }) => leg)),
+    next_leg: integers(lines.map(({ next }) => next)),
+    kind: texts(lines.map(({ kind }) => kind)),
+    path: pathsOf(lines.map(({ path }) => path)),
+    heights: heightsOf(lines.map(({ path }) => path)),
+  });
+}
+
+/** The three tables of procedures as the server delivers them. */
+export function procedureBytes(rows: ProcedureRow[]): {
+  procedures: Uint8Array;
+  legs: Uint8Array;
+  lines: Uint8Array;
+} {
   const usual = { name: 'TEST 1A', designator: null, kind: 'sid', airport: 'XXAA', runways: null };
   const all = rows.map((row) => ({ ...usual, ...row }));
   const nothing = texts(rows.map(() => null));
@@ -175,32 +228,31 @@ export function procedureBytes(rows: ProcedureRow[]): { procedures: Uint8Array; 
       ...{ height_rule: text('height_rule'), speed_text: text('speed_text') },
       ...{ course: none, length_m: none, turn: texts(legs.map(() => null)) },
       fly_over: vectorFromArray(
-        legs.map(() => null),
+        legs.map(({ leg }) => leg.fly_over ?? null),
         new Bool(),
       ),
+      turn_speed_text: text('turn_speed_text'),
       remarks: texts(legs.map(() => null)),
       ...{ start_height_m: none, end_height_m: end(2) },
-      path: vectorFromArray(
-        legs.map(({ leg }) => (leg.path ?? []).map(([x, y]) => [x!, y!])),
-        PATHS,
-      ),
+      path: pathsOf(legs.map(({ leg }) => leg.path ?? [])),
       path_starts: vectorFromArray(
         legs.map(({ leg }) => (leg.path ? (leg.path_starts ?? [0]) : [])),
         NUMBERS,
       ),
-      heights: vectorFromArray(
-        legs.map(({ leg }) =>
-          leg.path && leg.path[0]!.length > 2 ? leg.path.map((place) => place[2]!) : null,
-        ),
-        FLOATS,
-      ),
+      heights: heightsOf(legs.map(({ leg }) => leg.path ?? [])),
     }),
+    lines: lineBytes(rows),
   };
 }
 
 export function procedures(rows: ProcedureRow[], set = 'test/XX/2026-01-01'): ProcedureTable {
   const { procedures, legs } = procedureBytes(rows);
   return new ProcedureTable(set, procedures, legs);
+}
+
+export function procedureSet(rows: ProcedureRow[]): ProcedureSet {
+  const table = procedures(rows);
+  return new ProcedureSet(table, new LineTable(table.set, procedureBytes(rows).lines, table.legCount));
 }
 
 type Row = Record<string, string | number | boolean | null>;

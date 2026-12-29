@@ -131,8 +131,9 @@ vfr_route = "#ffd400"
 ```
 
 There is one colour for each kind: `sid` (departures), `star` (arrivals), `approach`, `vfr_route` and `other`, which is
-any other line, for example one from your own file. VFR routes are dashed. While a procedure is selected, it is drawn
-wider and the others step back.
+any other line, for example one from your own file. VFR routes are dashed. The corners that an estimated turn cuts off
+are dotted, in a paler tone of the same colour, and the dots are as wide as the line. While a procedure is selected, it
+is drawn wider and the others step back.
 
 ## Settings of plugins
 

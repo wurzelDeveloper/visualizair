@@ -260,6 +260,18 @@
   border-top-style: dashed;
 }
 
+.swatch.turn {
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.swatch.turn .corner {
+  stroke-dasharray: 0 3.15;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
 /* ---------------------------------------------------------------- procedures */
 .procedure-choice {
   display: flex;

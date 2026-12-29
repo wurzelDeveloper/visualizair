@@ -10,7 +10,7 @@ import { Buffer } from '@luma.gl/core';
 import { Model } from '@luma.gl/engine';
 import type { Rgb } from '../types.ts';
 import { cameraUniforms, rasterModule, THINNEST } from './looks.ts';
-import { COLOR_SHIFT, NO_WAYS, WAY_ARROWS, WAY_DASHED, WAY_EDGE, type Ways } from './ways.ts';
+import { COLOR_SHIFT, NO_WAYS, WAY_ARROWS, WAY_DASHED, WAY_DOTTED, WAY_EDGE, type Ways } from './ways.ts';
 
 interface OwnProps {
   ways?: Ways;
@@ -36,9 +36,15 @@ export type WayLayerProps = OwnProps & LayerProps;
 const DASHED_WIDTH = 1.35;
 const DASH = 16;
 const GAP = 6;
+/** Dots are as large as their line is wide, and stand so many times the width of the line apart. */
+const DOT = 1;
+const DOT_STEP = 2.2;
+const SMALLEST_DOT_STEP = 5;
 /** An arrow is so many times as wide as its line, but at least so many pixels. */
 const ARROW = 4;
 const SMALLEST_ARROW = 8;
+/** Pixels from one arrow to the next. */
+const ARROW_STEP = 180;
 
 const vertexShader = /* glsl */ `#version 300 es
 #define SHADER_NAME way-vertex
@@ -57,12 +63,18 @@ out vec4 vColor;
 out vec2 vPlace;
 out float vHalfWidth;
 flat out int vMark;
+/** Pixels on the screen for each pixel along the line. In 3D there are fewer, and between two zoom levels more. */
+flat out float vStretch;
+/** Where the edge begins and ends along the line. */
+flat out vec2 vEdge;
 
 void main(void) {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // outside the view: nothing is drawn
   vColor = vec4(0.0);
   vPlace = vec2(0.0);
   vHalfWidth = 0.0;
+  vStretch = 1.0;
+  vEdge = vec2(0.0);
   vMark = int(mark & 255u);
   if ((vMark & ${WAY_EDGE}) == 0) return;
 
@@ -80,7 +92,8 @@ void main(void) {
 
   // Far away lines are thinner, so that one sees which ones are in front.
   float depth = clamp(airspace.focus / (atEnd ? clipB.w : clipA.w), ${THINNEST}, 1.0);
-  float share = (vMark & ${WAY_DASHED}) != 0 ? float(${DASHED_WIDTH}) : 1.0;
+  float share = (vMark & ${WAY_DASHED}) != 0 ? float(${DASHED_WIDTH}) : (vMark & ${WAY_DOTTED}) != 0 ? ${DOT.toFixed(2)} : 1.0;
+  vStretch = max(length(b - a) / max((distances.y - distances.x) * airspace.pixelsPerUnit, 1.0e-6), 1.0e-3);
   vHalfWidth = depth * (0.5 * share * airspace.lineScale + airspace.casing);
   bool hasArrows = airspace.arrow > 0.0 && (vMark & ${WAY_ARROWS}) != 0;
   if (!hasArrows) vMark &= ~${WAY_ARROWS};
@@ -90,7 +103,10 @@ void main(void) {
   vec3 color = vec3(float(rgb >> 16u), float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0;
   vColor = airspace.casing > 0.0 ? airspace.casingColor : vec4(mix(color, airspace.casingColor.rgb, airspace.pale), 1.0);
   vColor.a *= airspace.opacity;
-  vPlace = vec2(across, (atEnd ? distances.y : distances.x) * airspace.pixelsPerUnit);
+  // At a joint, one side of the line ends before the corner and the other one after it. Dots and arrows would be bent.
+  float beyond = dot(offset * across, direction(a, b, vec2(1.0, 0.0))) / vStretch;
+  vEdge = distances * airspace.pixelsPerUnit;
+  vPlace = vec2(across, (atEnd ? vEdge.y : vEdge.x) + beyond);
   vec4 clip = atEnd ? clipB : clipA;
   gl_Position = clip + vec4(offset * across / halfScreen * clip.w, 0.0, 0.0);
 }`;
@@ -104,20 +120,33 @@ in vec4 vColor;
 in vec2 vPlace;
 in float vHalfWidth;
 flat in int vMark;
+flat in float vStretch;
+flat in vec2 vEdge;
 out vec4 fragColor;
 
 void main(void) {
   float ratio = airspace.pixelRatio;
   float away = abs(vPlace.x);
+  if ((vMark & ${WAY_DOTTED}) != 0) {
+    // Where a line is seen from its end, every second dot is left out, or two of them, or four: they must not touch.
+    float period = airspace.dotStep * exp2(max(0.0, ceil(-log2(vStretch) - 0.3)));
+    float along = abs(mod(vPlace.y + 0.5 * period, period) - 0.5 * period) * vStretch;
+    away = length(vec2(vPlace.x, along));
+  }
   float covered = clamp(vHalfWidth + 0.5 - away, 0.0, min(1.0, 2.0 * vHalfWidth));
   if ((vMark & ${WAY_DASHED}) != 0 && airspace.casing == 0.0) covered *= dashes(vPlace.y, float(${DASH + GAP}) * ratio, float(${DASH}) * ratio);
   if ((vMark & ${WAY_ARROWS}) != 0) {
-    // A triangle with its tip in the direction of flight.
+    // A triangle with its tip in the direction of flight. It is moved until all of it lies on one straight edge, and left
+    // out where the edge is too short, as in a drawn curve.
     float length = 1.3 * airspace.arrow;
-    float at = mod(vPlace.y, 180.0 * ratio) - 90.0 * ratio;
-    float half_ = 0.5 * airspace.arrow * (0.5 - at / length);
-    float tail = clamp(at + 0.5 * length + 0.5, 0.0, 1.0);
-    covered = max(covered, tail * clamp(half_ - away + 0.5, 0.0, 1.0));
+    float middle = (floor(vPlace.y / (${ARROW_STEP}.0 * ratio)) + 0.5) * (${ARROW_STEP}.0 * ratio);
+    vec2 room = vec2(vEdge.x + 0.5 * (length + airspace.arrow), vEdge.y - 0.5 * length);
+    if (middle >= vEdge.x && middle < vEdge.y && room.x <= room.y) {
+      float at = vPlace.y - clamp(middle, room.x, room.y);
+      float half_ = 0.5 * airspace.arrow * (0.5 - at / length);
+      float tail = clamp(at + 0.5 * length + 0.5, 0.0, 1.0);
+      covered = max(covered, tail * clamp(half_ - away + 0.5, 0.0, 1.0));
+    }
   }
   fragColor = vec4(vColor.rgb, vColor.a * covered);
   if (fragColor.a == 0.0) discard;
@@ -199,6 +228,7 @@ export class WayLayer extends Layer<Required<OwnProps>> {
     const common = {
       ...cameraUniforms(project.viewport, ratio, altitudeScale),
       ...{ opacity, pale },
+      dotStep: ratio * Math.max(SMALLEST_DOT_STEP, DOT_STEP * width),
       lineScale: ratio * width * widthShare(zoom),
       ...{ casingColor: [...casingColor.map((value) => value / 255), casingOpacity] },
     };

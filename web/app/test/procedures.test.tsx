@@ -17,7 +17,7 @@ import {
   type ViewerApi,
   type ViewerState,
 } from '@visualizair/sdk';
-import { AirspaceLegend, PointLegend } from '../src/airspace/AirspaceLegend';
+import { AirspaceLegend, PointLegend, ProcedureLegend } from '../src/airspace/AirspaceLegend';
 import { useCardInset } from '../src/airspace/Card';
 import { Find } from '../src/airspace/Find';
 import { MapCard, type Click } from '../src/airspace/MapCard';
@@ -33,6 +33,7 @@ import {
   procedureText,
   shownPoints,
   toggled,
+  turnNote,
   wayStart,
   withoutPath,
   withPoints,
@@ -52,7 +53,8 @@ const procedure = (name: string, change: Partial<Procedure> = {}): Procedure => 
 });
 const leg = (change: Partial<ProcedureLeg>): ProcedureLeg => ({
   ...{ type: 'TF', start: null, end: null, height: null, heightRule: null, speed: null, course: null },
-  ...{ length: null, turn: null, flyOver: null, remarks: null, hasPath: true },
+  ...{ length: null, turn: null, flyOver: null, estimatedTurn: null, remarks: null },
+  hasPath: true,
   ...change,
 });
 const view = (change: Partial<AeroView>): AeroView => ({ ...DEFAULT_AERO, sets: [SET], ...change });
@@ -126,6 +128,13 @@ describe('notes about heights', () => {
   });
 });
 
+it('the note about estimated turns is there only with one', () => {
+  const note = (estimatedTurn: string | null) =>
+    turnNote({ parts: [{ role: 'common', name: null, runways: [], legs: [leg({ estimatedTurn })] }] });
+  expect(note('210 to 250 kt')).toContain('without wind');
+  expect(note(null)).toBeNull();
+});
+
 describe('choices', () => {
   it('without any entry are no filter', () => {
     expect(toggled(null, 'XXMF')).toEqual(['XXMF']);
@@ -177,10 +186,10 @@ const TIMBO = procedure('TIMBO 1A', {
     {
       ...{ name: null, role: 'common', runways: [] },
       legs: [
-        leg({ type: 'IF', end: 'MF050', hasPath: false }),
+        leg({ type: 'IF', end: 'MF050', hasPath: false, flyOver: true }),
         leg({
           ...{ end: 'TIMBO', height: 'at or above 4000 ft MSL', heightRule: 'at_or_above' },
-          ...{ speed: 'max 220 kt', course: 51, length: 9260 },
+          ...{ speed: 'max 220 kt', course: 51, length: 9260, flyOver: false, estimatedTurn: '220 kt' },
         }),
         leg({ type: 'CF', end: 'LUMBO', height: '6000 ft MSL', length: 1852, hasPath: false }),
       ],
@@ -214,6 +223,7 @@ function standIn(store: { get(): Readonly<ViewerState> }) {
     answer: { sets: [info], sources: [] },
     loading: false,
     shownProcedures: 2,
+    estimatesTurns: false,
     vfrReports: [true, null] as (boolean | null)[],
     at: vi.fn((): Airspace[] => []),
     get: vi.fn(async () => zone),
@@ -465,6 +475,15 @@ it('has no empty legend for airspaces of which no kind is shown', async () => {
   expect(place.textContent).toBe('');
 });
 
+it('explains estimated turns in the legend only if the map shows one', async () => {
+  const { place, aero, render } = await show(<ProcedureLegend />);
+  expect(place.textContent).toContain('Departures (SID)');
+  expect(place.textContent).not.toContain('Estimated turn');
+  aero.estimatesTurns = true;
+  await render(<ProcedureLegend key="again" />);
+  expect(place.textContent).toContain('Estimated turn (dotted: published)');
+});
+
 it('leaves room for the card before the map moves to what was chosen', async () => {
   let left: number | undefined;
   const map = { clientWidth: 1400 } as HTMLElement;
@@ -526,10 +545,11 @@ describe('the card on the map', () => {
     const { place } = await show(card(null), { selectedProcedure: TIMBO.ref });
     const steps = [...place.querySelectorAll('.way li')].map((entry) => entry.textContent);
     expect(steps).toEqual([
-      'MF050',
-      'TIMBOat or above 4000 ft MSLmax 220 kt051° true, 5.0 NM',
+      'MF050fly-over',
+      'TIMBOat or above 4000 ft MSLmax 220 kt051° true, 5.0 NMfly-byturn estimated at 220 kt',
       'LUMBOcalculated 6000 ft MSL1.0 NMnot drawn',
     ]);
+    expect(place.textContent).toContain('Estimated turns use 3° per second at 250 kt');
     expect(place.textContent).toContain('A calculated height is no restriction.');
     expect(place.textContent).toContain('It comes from the slowest climb that the procedure is built on.');
     expect(place.textContent).toContain('cannot be compared exactly with the pressure altitude');

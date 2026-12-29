@@ -1,10 +1,12 @@
 import type { Box } from '../state.ts';
 import { Columns } from './columns.ts';
+import { drawnHeight } from './lineTable.ts';
 import { boxAround } from './placeIndex.ts';
 import type { LegRule, Procedure, ProcedureKind, ProcedureLeg, ProcedureRef } from './types.ts';
 
 type Texts = (string | null)[];
 type Part = Procedure['parts'][number];
+export type Place = [longitude: number, latitude: number, metres: number];
 
 /** Several codes stand in one text: "05/23". */
 const codes = (text: string | null): string[] => (text ? text.split('/') : []);
@@ -29,6 +31,8 @@ export class ProcedureTable {
   readonly partRunways: string[][];
   /** The fix at the end of each leg, longitude and latitude. NaN if there is none. */
   readonly fixes: Float64Array;
+  /** Whether one has to fly over the end of each leg. null: the source does not say. */
+  readonly flyOver: (boolean | null)[];
   /** Height at the end of each leg in metres, for drawing. NaN: not known. */
   readonly endHeights: Float64Array;
   /** Longitude and latitude of the corners of all paths. */
@@ -65,14 +69,14 @@ export class ProcedureTable {
     this.part = legs.numbers('part');
     this.partRunways = legs.text('part_runways').map(codes);
     this.fixes = legs.places('longitude', 'latitude');
+    this.flyOver = legs.answers('fly_over');
     this.endHeights = legs.numbers('end_height_m');
     this.firstCorner = legs.offsets('path');
-    const places = legs.data('path')?.children[0]?.children[0];
-    this.corners = (places?.values ?? new Float64Array()) as Float64Array;
+    this.corners = legs.corners('path');
     this.firstPiece = legs.offsets('path_starts');
     this.pieces = (legs.data('path_starts')?.children[0]?.values ?? new Int32Array()) as Int32Array;
     this.firstHeight = legs.offsets('heights');
-    this.heights = (legs.data('heights')?.children[0]?.values ?? new Float64Array()) as Float64Array;
+    this.heights = legs.items('heights');
   }
 
   /** Whether this leg has a path. */
@@ -80,20 +84,25 @@ export class ProcedureTable {
     return this.firstCorner[leg + 1]! > this.firstCorner[leg]!;
   }
 
-  /** Metres at each corner of all paths, 0 where nothing is known: these are drawn on the ground. */
-  cornerHeights(): Float32Array {
-    const { firstCorner, firstHeight, heights } = this;
-    const all = new Float32Array(firstCorner[this.legs.rows]!);
-    for (let leg = 0; leg < this.legs.rows; leg++) {
-      const from = firstHeight[leg]!;
-      if (firstHeight[leg + 1]! - from === firstCorner[leg + 1]! - firstCorner[leg]!)
-        all.set(heights.subarray(from, firstHeight[leg + 1]), firstCorner[leg]);
-    }
-    return all.map((metres) => (metres > 0 ? metres : 0));
+  /** Number of legs of all procedures. */
+  get legCount(): number {
+    return this.legs.rows;
+  }
+
+  /** The corners of the published path of a leg, with their heights in metres. */
+  placesOf(leg: number): Place[] {
+    const { corners, firstCorner, firstHeight, heights } = this;
+    const [first, end] = [firstCorner[leg]!, firstCorner[leg + 1]!];
+    const metres = heights.subarray(firstHeight[leg], firstHeight[leg + 1]);
+    return Array.from({ length: end - first }, (_, i) => [
+      corners[2 * (first + i)]!,
+      corners[2 * (first + i) + 1]!,
+      drawnHeight(metres[i] ?? 0),
+    ]);
   }
 
   /** The corners of each piece of a leg, as numbers in `corners`: first one and the one after the last. */
-  piecesOf(leg: number): [from: number, to: number][] {
+  private piecesOf(leg: number): [from: number, to: number][] {
     const [from, to] = [this.firstCorner[leg]!, this.firstCorner[leg + 1]!];
     const starts = this.pieces.subarray(this.firstPiece[leg], this.firstPiece[leg + 1]);
     return Array.from(starts, (start, i) => [
@@ -187,7 +196,8 @@ export class ProcedureTable {
       ...{ speed: text('speed_text'), course: number('course'), length: number('length_m') },
       ...{
         turn: text('turn') as ProcedureLeg['turn'],
-        flyOver: this.legs.value('fly_over', leg) as boolean | null,
+        flyOver: this.flyOver[leg]!,
+        estimatedTurn: text('turn_speed_text'),
       },
       ...{ remarks: text('remarks'), hasPath: this.isDrawn(leg) },
     };

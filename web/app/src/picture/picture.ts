@@ -1,7 +1,8 @@
 import type { LegendEntry, LegendModel } from '@visualizair/sdk';
 
-/** `dashed` like the line on the map, so that it can be told from others without its colour. */
-type CaptionEntry = LegendEntry & { dashed?: boolean };
+/** What the line on the map looks like, so that it can be told from others without its colour. */
+export type LineLook = 'solid' | 'dashed' | 'turn';
+type CaptionEntry = LegendEntry & { look?: LineLook };
 
 export type CaptionLegend = Omit<LegendModel, 'by' | 'entries'> & {
   entries: CaptionEntry[];
@@ -36,10 +37,22 @@ const FONT = 13;
 /** The widest column of the legend. Longer names are cut. */
 const COLUMN = 320;
 const SWATCH = 22;
-const DASHES = [
-  [0, 6],
-  [10, 6],
-];
+/** Where the pieces of a line begin, and how long they are. */
+const PIECES = {
+  solid: [[0, 16]],
+  dashed: [
+    [0, 6],
+    [10, 6],
+  ],
+};
+/** The published corner beside an estimated turn, from the beginning of the text. */
+const CORNER_DOTS = [
+  [9, -1],
+  [12, -1],
+  [15, -1],
+  [15, -4],
+  [15, -7],
+] as const;
 const RAMP_WIDTH = 330;
 const RAMP_HEIGHT = 10;
 const MOST_ENTRIES = 24;
@@ -145,8 +158,8 @@ export class CaptionDrawing {
     context.font = `400 ${FONT}px ${this.fontFamily}`;
     context.textAlign = 'left';
     const measure = (text: string) => context.measureText(text).width;
-    const shown = entries.slice(0, MOST_ENTRIES).map(({ color, label, count, hidden, dashed }) => ({
-      ...{ color, label, dashed },
+    const shown = entries.slice(0, MOST_ENTRIES).map(({ color, label, count, hidden, look }) => ({
+      ...{ color, label, look },
       amount: hidden ? ' (hidden)' : count === null ? '' : ` (${count.toLocaleString('en-US')})`,
     }));
     const around = SWATCH + 16;
@@ -156,13 +169,13 @@ export class CaptionDrawing {
       Math.max(...shown.map(({ label, amount }) => measure(label + amount))),
     );
     const columns = Math.max(1, Math.floor((this.width - 2 * PADDING) / (room + around)));
-    shown.forEach(({ color, label, amount, dashed }, i) => {
+    shown.forEach(({ color, label, amount, look = 'solid' }, i) => {
       const x = PADDING + (i % columns) * (room + around);
       const line = y + Math.floor(i / columns) * LINE;
-      if (color) {
+      if (look === 'turn') this.turn(x, line);
+      else if (color) {
         context.fillStyle = color;
-        for (const [from, width] of dashed ? DASHES : [[0, 16]])
-          context.fillRect(x + from!, line - 7, width!, 4);
+        for (const [from, width] of PIECES[look]) context.fillRect(x + from!, line - 7, width!, 4);
       }
       context.fillStyle = colors.text;
       context.fillText(shorten(label, amount, room, measure), x + SWATCH, line);
@@ -171,6 +184,20 @@ export class CaptionDrawing {
     return entries.length > shown.length
       ? this.text(`and ${entries.length - shown.length} more`, y, colors.muted)
       : y;
+  }
+
+  /** The arc of an estimated turn, and dots for the corner. It is for all kinds of procedures, so it has no colour. */
+  private turn(x: number, y: number): void {
+    const { context, colors } = this;
+    context.strokeStyle = colors.text;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(x + 5, y);
+    context.arcTo(x + 16, y, x + 16, y - 11, 11);
+    context.stroke();
+    context.fillStyle = colors.muted;
+    for (const [right, down] of CORNER_DOTS) context.fillRect(x + right, y + down, 2, 2);
   }
 }
 

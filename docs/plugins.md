@@ -145,7 +145,7 @@ You ask for data in SQL, with `ctx.sql(...)` in an analysis and with `ds.sql(...
 | `coverage` | hour and input folder: `hour`, `input_group`, `rows`. No rows means no data, not no traffic |
 | `airports` | airport of the world |
 | `runways` | direction of a runway: 07L and 25R are two rows |
-| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs` | what you have added with `visualizair aero`, empty until then |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs`, `procedure_turns` | what you have added with `visualizair aero`, empty until then |
 | `scoped_flights`, `scoped_points`, `scoped_points_5s`, `scoped_points_30s` | the same with the filters of the page. Only in an analysis |
 | `scoped_times` | stretch of time that the filters let through: `start` belongs to it, `"end"` does not. Only in an analysis |
 
@@ -215,7 +215,13 @@ editions can be there, so say which one you mean:
   `upper_unit`, `upper_ref`, `upper_note`, `upper_m`, `upper_basis` and `upper_text` as for volumes, `height_rule`,
   `speed_kt`, `speed_rule`, `course`, `length_m`, `turn`, `fly_over`, `remarks`, `start_height_m` and `end_height_m`,
   which are assumed for drawing where nothing is published, `calculated_m`, the metres of the path that are not from the
-  file because it leaves them out, such as a turn, and `geometry`, the path as WKB.
+  file because it leaves them out, such as a turn, `corner_start_m` and `corner_end_m`, the metres at both ends of the
+  path that nobody flies because the estimated turns cut them off, and `geometry`, the whole path as WKB.
+- `procedure_turns` has the turns that are [estimated at fly-by points](airspaces.md#turns-that-are-estimated), and
+  nothing of them is published: `set`, `uid`, `part` and `leg` of the step before the turn, `next_part` and `next_leg`
+  of the step after it, the name of the point `fix`, the `angle` in degrees between both directions, `side` (left or
+  right), `speed_kt`, `radius_m`, `lead_m`, the metres from the beginning of the turn to the point and from there to its
+  end, and `geometry`, the arc as WKB.
 
 This query lists the departures of an airport step by step. Both views have `length_m` and `remarks`, so give them short
 names and write these in front of the columns:
@@ -994,7 +1000,9 @@ route = aero.Procedure("north-1", "Route north", "vfr_route", "route", [part], a
 The heights and speeds of a leg hold at its end. A leg without a line has `None` in its place, and what the file leaves
 out belongs into the field `incomplete` of the procedure, which the card shows. If your reader calculates a piece of the
 line itself, such as a turn, write its metres into `calculated_m` of the leg. The heights for drawing are added by the
-program.
+program, and so are [estimated turns](airspaces.md#turns-that-are-estimated) wherever a leg has `fly_over=False`. With
+`True` aircraft have to pass above the point at its end, and with `None`, the default, nobody knows, so in both cases
+the corner stays as it is.
 
 The program checks every record, repairs shapes, turns limits into metres and writes the texts for people. The kinds of
 airspaces are in `aero.KINDS`, those of procedures in `aero.PROCEDURE_KINDS`, and all fields are described in

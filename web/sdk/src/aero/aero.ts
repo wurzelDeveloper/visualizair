@@ -7,9 +7,11 @@ import { flatMap, LabelBoard, tiltedMap } from './board.ts';
 import { type Choice, chosenVolumes, countAirspaces } from './choice.ts';
 import { DEFAULT_KINDS, DEFAULT_PROCEDURE_KINDS, POINT_KINDS } from './kinds.ts';
 import { airspaceLabels, type Labels, LABELS_FROM, labelLayers } from './labels.ts';
+import { LineTable } from './lineTable.ts';
 import { Loads } from './loads.ts';
 import { type AeroLayers, type AeroParts, type AeroScene, NO_LAYERS } from './parts.ts';
 import { Airports, navaids, type Places, Points } from './places.ts';
+import { mergedPlaces } from './procedureLabels.ts';
 import { type EmphasizedProcedure, Procedures } from './procedures.ts';
 import { ProcedureSet } from './procedureSet.ts';
 import { ProcedureTable } from './procedureTable.ts';
@@ -323,7 +325,7 @@ export class Aero implements AeroApi {
     ];
   }
 
-  /** The same for the procedures. Their two tables are only of use together. */
+  /** The same for the procedures. Their tables are only of use together. */
   private proceduresOfSet({
     id,
     title,
@@ -333,11 +335,13 @@ export class Aero implements AeroApi {
       `${title}, procedures\n${id} ${version}`,
       async (signal) => {
         const { api } = this.parts;
-        const [procedures, legs] = await Promise.all([
+        const [procedures, legs, lines] = await Promise.all([
           api.aeroTable(id, 'procedures', version, signal),
           api.aeroTable(id, 'procedure_legs', version, signal),
+          api.aeroTable(id, 'procedure_lines', version, signal),
         ]);
-        return new ProcedureSet(new ProcedureTable(id, procedures, legs));
+        const table = new ProcedureTable(id, procedures, legs);
+        return new ProcedureSet(table, new LineTable(id, lines, table.legCount));
       },
     ];
   }
@@ -427,6 +431,10 @@ export class Aero implements AeroApi {
 
   get shownProcedures(): number {
     return this.procedures.count;
+  }
+
+  get estimatesTurns(): boolean {
+    return this.procedures.estimatesTurns;
   }
 
   proceduresOf(airport: string | null): Procedure[] {
@@ -644,13 +652,21 @@ export class Aero implements AeroApi {
     };
     const chosen = this.emphases.filter(({ emphasis }) => emphasis !== 'highlighted');
     for (const { set, airspace } of chosen) addAirspaces(set, set.rowsOf(airspace), true);
-    add(this.procedures.selectedLabels({ style, region, board }));
+    const fixes = this.procedures.selectedLabels({ style, region, board });
+    // These wait until all are known, because a fix can lie on one of them.
+    const points: typeof fixes = { symbols: [], pieces: [] };
+    const navaids: typeof fixes = { symbols: [], pieces: [] };
+    const keep = (all: typeof fixes, found: typeof fixes): void => {
+      all.symbols.push(...found.symbols);
+      all.pieces.push(...found.pieces);
+    };
     if (this.showsAirports) add(this.airports!.choose(region, board, style));
     const runways = this.runways?.choose(region, board, style);
     labels.pieces.push(...(runways?.pieces ?? []));
     const addPoints = (isWanted: (kind: PointKind) => boolean): void => {
       const kinds = this.pointKinds.filter(isWanted);
-      for (const places of this.points) add(places.choose(region, board, style, places.ofKinds(kinds)));
+      for (const places of this.points)
+        keep(points, places.choose(region, board, style, places.ofKinds(kinds)));
     };
     // The routes between them have their names where there is still room: without the points nobody can fly them.
     addPoints((kind) => kind === 'vfr');
@@ -658,8 +674,9 @@ export class Aero implements AeroApi {
       labels.pieces.push(...this.procedures.names({ style, region, board }));
       for (const set of this.shown) addAirspaces(set, set.labelRows(), false);
     }
-    for (const places of this.navaids) add(places.choose(region, board, style));
+    for (const places of this.navaids) keep(navaids, places.choose(region, board, style));
     addPoints((kind) => kind !== 'vfr');
+    add(mergedPlaces(fixes, points, navaids));
     return { region, style, altitudeScale, labels, symbols, strips: runways?.strips ?? [] };
   }
 

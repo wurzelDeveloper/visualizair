@@ -55,6 +55,10 @@ const SYMBOLS = {
   vfr_point: { lines: polygon(3, 17), areas: circle(4.5) },
   waypoint: { lines: star(19), areas: null },
   compulsory_waypoint: { lines: star(19), areas: star(19) },
+  /** A fix over which one has to fly before the turn: the symbol of a waypoint in a circle. */
+  fly_over: { lines: all(star(19), circle(23)), areas: null },
+  /** The same around the symbol of a navaid. */
+  ring: { lines: circle(23), areas: null },
   dot: { lines: circle(3), areas: circle(5) },
   airport: { lines: circle(13), areas: circle(4) },
   airfield: { lines: circle(11), areas: null },

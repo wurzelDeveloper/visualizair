@@ -13,6 +13,7 @@ import {
   partTitle,
   procedureText,
   sameProcedure,
+  turnNote,
   wayStart,
 } from './procedures';
 import { dateOf, dateText, titleWithSource } from './sets';
@@ -88,6 +89,7 @@ function About({ procedure }: { procedure: Procedure }) {
   const date = set && dateOf(set);
   const place = airport && aero.procedureAirports().find(({ code }) => code === airport)?.name;
   const notes = heightNotes(procedure);
+  const turns = turnNote(procedure);
   const facts: [string, string | null | undefined][] = [
     ['Airport', place && `${airport}, ${place}`],
     ['Designator', designator !== name ? designator : null],
@@ -119,6 +121,7 @@ function About({ procedure }: { procedure: Procedure }) {
           </section>
         );
       })}
+      {turns && <p className="hint">{turns}</p>}
       {notes.length > 0 && <p className="hint">{notes.join(' ')}</p>}
       <dl>
         {facts.map(
@@ -145,7 +148,7 @@ function About({ procedure }: { procedure: Procedure }) {
 
 /** One leg: where it leads to, how high and how fast one has to be there, and how to get there. */
 function Step({ leg, isLast }: { leg: ProcedureLeg; isLast: boolean }) {
-  const { height, speed, remarks, flyOver, hasPath, type } = leg;
+  const { height, speed, remarks, flyOver, estimatedTurn, hasPath, type } = leg;
   const way = legWay(leg);
   return (
     <li>
@@ -158,7 +161,8 @@ function Step({ leg, isLast }: { leg: ProcedureLeg; isLast: boolean }) {
         )}
         {speed && <span>{speed}</span>}
         {way && <span className="hint">{way}</span>}
-        {flyOver && <span className="hint">fly-over point</span>}
+        {flyOver !== null && <span className="hint">{flyOver ? 'fly-over' : 'fly-by'}</span>}
+        {estimatedTurn && <span className="hint">turn estimated at {estimatedTurn}</span>}
         {/* The first point of a way has no line that leads to it. */}
         {!hasPath && type !== 'IF' && way !== '' && <span className="hint">not drawn</span>}
         {remarks && <span className="hint">{remarks}</span>}
