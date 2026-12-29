@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+/** `E2E_BROWSER=webkit npm run test:e2e` runs the tests in the engine of Safari, `firefox` in Firefox. */
+const browser = (process.env.E2E_BROWSER ?? 'chromium') as 'chromium' | 'firefox' | 'webkit';
+const chromium = browser === 'chromium';
+
 export default defineConfig({
   testDir: '.',
   outputDir: '../../test-results',
@@ -10,14 +14,18 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    channel: 'chromium',
+    browserName: browser,
+    channel: chromium ? 'chromium' : undefined,
     viewport: { width: 1280, height: 720 },
     colorScheme: 'dark',
     screenshot: 'only-on-failure',
-    permissions: ['clipboard-read', 'clipboard-write'],
+    // Only Chromium knows these names and options.
+    permissions: chromium ? ['clipboard-read', 'clipboard-write'] : [],
     launchOptions: {
       // With a graphics card if there is one, otherwise the browser calculates the picture itself.
-      args: ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
+      args: chromium ? ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] : [],
+      // Firefox would refuse that. On Linux it also needs a screen for it, also if nothing is shown: `xvfb-run`.
+      firefoxUserPrefs: { 'webgl.force-enabled': true },
     },
   },
 });

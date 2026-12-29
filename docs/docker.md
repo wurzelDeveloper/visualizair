@@ -126,7 +126,7 @@ docker compose up
 ```
 
 **You see** the address in the lines that it prints. Ctrl+C ends it. It takes the image `visualizair`, and builds it if there is none. It uses the same volume `vz-data` as the commands above, and the folders `recordings` and `plugins` in the
-repository, which Git ignores. Other folders, another port or a fixed token go into a file `.env` beside it:
+repository, which Git ignores. Other folders, another port or a fixed token go into a file `.env` beside it, on Windows with folders such as `C:/Users/me/recordings`:
 
 ```text
 VISUALIZAIR_RECORDINGS=/home/me/recordings

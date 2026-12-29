@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { Downloads, FILES } from './downloads';
-import { addPlugin, expect, startServer, test as base, ViewerPage } from './fixtures';
-import { PYTHON, WORK } from './paths';
+import { addPlugin, expect, startServer, tabKey, test as base, ViewerPage } from './fixtures';
+import { PYTHON, remove, WORK } from './paths';
 
 interface Slow {
   viewer: ViewerPage;
@@ -33,6 +33,7 @@ const test = base.extend<{ slow: Slow }>({
     await page.goto(server.address);
     const viewer = new ViewerPage(page);
     await viewer.loaded();
+    const exports = join(folder, 'visualizair', process.platform === 'win32' ? 'cache/exports' : 'exports');
     let running = true;
     const stop = async () => {
       if (running) await server.stop();
@@ -45,13 +46,11 @@ const test = base.extend<{ slow: Slow }>({
       go: () => rmSync(join(folder, 'hold')),
       fill: () => writeFileSync(join(folder, 'full'), ''),
       files: () =>
-        readdirSync(join(folder, 'visualizair/exports'), { recursive: true, encoding: 'utf8' }).filter(
-          (name) => /[\\/]/.test(name),
-        ),
+        readdirSync(exports, { recursive: true, encoding: 'utf8' }).filter((name) => /[\\/]/.test(name)),
     });
     await page.goto('about:blank'); // otherwise it reports that the server is gone
     await stop();
-    rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   },
 });
 
@@ -85,7 +84,7 @@ async function contents(
       ...Object.fromEntries(files.map((f) => [f, readFileSync(join(folder, inner!, f), 'utf8')])),
     };
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   }
 }
 
@@ -301,14 +300,14 @@ test('can be used with the keyboard alone', async ({ page, viewer }) => {
   await expect(dialog(page)).toBeVisible();
   const focused = page.locator(':focus');
   for (let i = 0; i < 5 && (await focused.getAttribute('type')) !== 'radio'; i++)
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tabKey(page));
   await page.keyboard.press('ArrowDown');
   await expect(dialog(page).getByRole('radio', { name: 'CSV' })).toBeChecked();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(focused).toHaveRole('checkbox');
   await page.keyboard.press('Space');
   await expect(amount(page)).toHaveText(/^43 flights\. The file/);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(start(page)).toBeFocused();
   const found = await contents(page, () => page.keyboard.press('Enter'));
   expect(Object.keys(found)).toContain('flights.csv');

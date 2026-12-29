@@ -648,6 +648,7 @@ def test_traffic_has_the_names_and_units_of_the_library(ds, tmp_path):
 def test_only_older_exports_are_replaced(ds, tmp_path):
     out = tmp_path / "out"
     out.mkdir()
+    (out / ".DS_Store").touch()  # macOS puts it into every folder that somebody has looked at
     vz.export(ds, out, points=False)  # an empty folder is as good as none
     with pytest.raises(ParameterError, match="already exists"):
         vz.export(ds, out, points=False)
@@ -665,7 +666,8 @@ def test_only_older_exports_are_replaced(ds, tmp_path):
 def test_what_somebody_has_put_into_an_older_export_is_not_lost(ds, tmp_path):
     out = tmp_path / "out"
     vz.export(ds, out, points=False)
-    (out / ".DS_Store").touch()  # macOS puts it into every folder that somebody has looked at
+    for name in (".DS_Store", "._flights.parquet"):
+        (out / name).touch()
     vz.export(ds, out, points=False, overwrite=True)
     (out / "notes.txt").write_text("precious")
     with pytest.raises(ParameterError, match="would be lost: notes.txt"):

@@ -12,6 +12,6 @@ class PageIsThere(BuildHookInterface):
         page = Path(self.root, "src/visualizair_server/static/index.html")
         if version != "editable" and not page.is_file():
             raise FileNotFoundError(
-                "The page is not built, so the package would be empty. Run scripts/build-wheels.sh in the root of the "
-                "repository, or first: npm ci && npm run build"
+                "The page is not built, so the package would be empty. In the root of the repository, run first npm ci "
+                "and then npm run build, or scripts/build_wheels.py, which does everything."
             )

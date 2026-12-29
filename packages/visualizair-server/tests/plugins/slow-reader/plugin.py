@@ -6,9 +6,14 @@ import time
 
 import pyarrow as pa
 import visualizair as vz
+from visualizair import patient
 from visualizair.sources.base import InputColumn, Inspection, TrackData
 
 plugin = vz.Plugin(id="slow-reader", api=1)
+
+
+def in_use(path, target):
+    raise PermissionError(13, "in use", str(path))
 
 
 @plugin.trajectory_reader
@@ -37,6 +42,11 @@ class SlowReader:
                 pass
         if text == "leave":
             os._exit(4)
+        if text == "in use":  # as on Windows, if another program has a file of the old dataset open
+            patient.rename = in_use
+        if text == "left open":  # as on Windows, if this reader has a file open in the work folder
+            patient.remove_folder = lambda folder: False
+            raise ValueError("a mistake")
         if text == "mistake":
             return {}["missing"]
         rows = [

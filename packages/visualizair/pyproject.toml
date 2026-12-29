@@ -13,6 +13,8 @@ dependencies = [
     "lxml>=5",
     "pyproj>=3.6",
     "shapely>=2.1",
+    # Certificates of the system for downloads.
+    "truststore>=0.10",
     # Windows has no list of time zones of its own.
     "tzdata; sys_platform == 'win32'",
 ]

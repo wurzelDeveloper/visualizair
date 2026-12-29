@@ -35,6 +35,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .lifeline import end_with_server
+
 #: A plugin whose code does nothing but wait must not keep the others from being used. The tests cannot wait so long.
 LOAD_SECONDS = float(os.environ.get("VISUALIZAIR_LOAD_SECONDS", 60))
 #: The page cannot show more, and a plugin may report every row.
@@ -181,10 +183,13 @@ class Surroundings:
 
 
 def _has_children() -> bool:
-    if not hasattr(os, "waitid"):
+    if sys.platform == "win32":  # there the server counts them
         return False
     try:
-        os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if hasattr(os, "waitid"):
+            os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        else:  # macOS before Python 3.13. If there is one, nobody asks for its exit code, because the process ends.
+            os.waitpid(-1, os.WNOHANG)
     except ChildProcessError:
         return False
     return True
@@ -212,20 +217,8 @@ def end_group() -> None:
     os._exit(1)
 
 
-def end_with_server(pipe: int) -> None:
-    """Let the system end this process and its children as soon as the server closes its end of ``pipe``.
-
-    The thread that listens notices that too, but it gets no turn while a library holds Python's lock: a careless
-    regular expression alone can do so for years.
-    """
-    import fcntl
-
-    fcntl.fcntl(pipe, fcntl.F_SETOWN, -os.getpgrp())
-    fcntl.fcntl(pipe, fcntl.F_SETFL, fcntl.fcntl(pipe, fcntl.F_GETFL) | os.O_ASYNC)
-
-
 def give_way() -> None:
-    """The map comes first: with the processor, and if memory runs out."""
+    """The map comes first: with the processor, and if memory runs out. On Windows ``workers.py`` does it."""
     if hasattr(os, "nice"):
         os.nice(10)
     with contextlib.suppress(OSError):  # only Linux has this file
@@ -236,7 +229,7 @@ def main(arguments: list[str]) -> None:
     connection = Connection()
     faulthandler.enable()  # shows where a library crashed
     if arguments:
-        end_with_server(int(arguments[0]))
+        end_with_server(arguments[0])
     give_way()
 
     def too_slow() -> None:

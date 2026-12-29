@@ -48,7 +48,8 @@ There is no command for OpenSky. Its public samples are no longer available (loo
 ```sh
 uv sync
 uv run pytest
-uv run ruff check && uv run ruff format --check
+uv run ruff check
+uv run ruff format --check
 ```
 
 The tests use small invented archives and a server of their own. They need no internet.

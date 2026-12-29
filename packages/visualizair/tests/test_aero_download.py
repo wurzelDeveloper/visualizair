@@ -1,10 +1,14 @@
 """Downloads, from a server on this computer that behaves like a bad one. Nothing here uses the internet."""
 
+import ssl
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import truststore
 from aero_files import airspace, navaid, write
 
 from visualizair import aero
@@ -307,3 +311,24 @@ def test_the_address_for_tests_can_only_be_this_computer(monkeypatch, tmp_path):
         monkeypatch.setenv("VISUALIZAIR_TEST_DOWNLOADS", mirror)
         with pytest.raises(network.DownloadError, match="only for tests"):
             downloads.get("https://data.example.org/x")
+
+
+@pytest.mark.parametrize("facts", [{}, {"reason": "CERTIFICATE_VERIFY_FAILED", "verify_message": "expired"}])
+def test_a_certificate_that_the_system_does_not_trust(monkeypatch, facts):
+    """Python fills in the reason, but the check of Windows and macOS does not."""
+    error = ssl.SSLCertVerificationError("expired")
+    for name, value in facts.items():
+        setattr(error, name, value)
+
+    def refuse(*_, **__):
+        raise urllib.error.URLError(error)
+
+    monkeypatch.setattr(network._OPENER, "open", refuse)
+    monkeypatch.delenv("VISUALIZAIR_TEST_DOWNLOADS", raising=False)
+    with pytest.raises(aero.AeroError, match=r"does not trust the certificate of s3.openaip.net \(expired\)"):
+        aero.fetch("openaip", "DE")
+
+
+def test_downloads_ask_the_system_about_certificates():
+    (handler,) = [one for one in network._OPENER.handlers if isinstance(one, urllib.request.HTTPSHandler)]
+    assert isinstance(handler._context, truststore.SSLContext)

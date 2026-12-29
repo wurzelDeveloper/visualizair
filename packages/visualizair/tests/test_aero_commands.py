@@ -125,3 +125,14 @@ def test_the_licence_is_said_before_a_download(capsys):
     assert "CC BY-NC 4.0: not for commercial use" in capsys.readouterr().out
     assert main(["aero", "countries"]) == 0
     assert "DE  Germany" in capsys.readouterr().out
+
+
+def test_wildcards_that_the_terminal_leaves_to_the_program(tmp_path, capsys):
+    for name in ("one", "two"):
+        write(tmp_path / "in", f"{name}.geojson", airspace(id=name))
+    pattern = str(tmp_path / "in" / "*.geojson")
+    assert main(["aero", "inspect", pattern]) == 0
+    assert main(["aero", "add", pattern]) == 0
+    assert "2 airspaces" in capsys.readouterr().out
+    assert main(["aero", "add", str(tmp_path / "*.xml")]) == 2
+    assert "*.xml does not exist" in capsys.readouterr().err

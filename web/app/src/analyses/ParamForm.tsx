@@ -66,7 +66,8 @@ export function ParamForm({ info, name, params, onRun }: ParamFormProps) {
       ))}
       <ScopeLine name={name} />
       <div className="form-actions">
-        <button type="submit" className="primary">
+        {/* Safari gives a clicked button no focus, so `leave` below would not see that it was this one. */}
+        <button type="submit" className="primary" onMouseDown={(event) => event.preventDefault()}>
           Run
         </button>
         {fields.length > 0 && (

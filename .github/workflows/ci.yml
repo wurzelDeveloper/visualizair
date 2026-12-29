@@ -22,18 +22,17 @@ jobs:
     name: Python ${{ matrix.python }}, ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
-    # Some tests fail on Windows, and macOS has never run, so for now they only inform:
-    # a failure there stops no change and no release.
-    # Take this line out once both have passed.
-    continue-on-error: ${{ matrix.system != 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
         system: [ubuntu-24.04]
         python: ['3.11', '3.12', '3.13', '3.14']
         include:
-          - { system: windows-2025, python: '3.13' }
-          - { system: macos-15, python: '3.13' }
+          # The oldest and the newest are enough here. GitHub has more Intel computers free than newer ones.
+          - { system: windows-2025, python: '3.11' }
+          - { system: windows-2025, python: '3.14' }
+          - { system: macos-15-intel, python: '3.11' }
+          - { system: macos-26-intel, python: '3.14' }
     env:
       UV_PYTHON: ${{ matrix.python }}
     steps:
@@ -86,9 +85,20 @@ jobs:
         working-directory: packages/visualizair-server
 
   page:
-    name: Page
-    runs-on: ubuntu-24.04
+    name: Page in ${{ matrix.browser }}, ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu-24.04, browser: chromium }
+          - { system: ubuntu-24.04, browser: firefox }
+          - { system: windows-2025, browser: chromium }
+          # The engine of Safari. The Intel computers of GitHub lose their graphics again and again.
+          - { system: macos-15, browser: webkit }
+    env:
+      E2E_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,16 +110,17 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: uv sync
         working-directory: packages/visualizair-server
       # There is no graphics card, so the browser calculates every picture itself, which takes three times as long.
       # `npm run test:gpu` compares pixels of a real card and is left to your own computer.
-      - run: npm run test:e2e -- --timeout 90000
+      # Firefox draws no map on Linux without a screen, even if it shows nothing.
+      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} npm run test:e2e -- --timeout 90000
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: pictures-of-failed-tests
+          name: pictures-of-failed-tests-${{ matrix.browser }}-${{ matrix.system }}
           path: test-results
           retention-days: 7
 
@@ -126,21 +137,41 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - run: scripts/build-wheels.sh
-      - name: They work without the repository
-        run: |
-          uv venv --python 3.11 "$RUNNER_TEMP/new"
-          uv pip install --python "$RUNNER_TEMP/new" dist/*.whl
-          cd "$RUNNER_TEMP"
-          new/bin/visualizair testdata example --out example-day
-          new/bin/visualizair info example-day
-          new/bin/visualizair serve --help
+      - run: uv run --no-project scripts/build_wheels.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: dist
           if-no-files-found: error
           retention-days: 7
+
+  installed:
+    name: Packages without the repository, ${{ matrix.system }}
+    needs: packages
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, windows-2025, macos-15-intel]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - run: uv venv --python 3.11 new
+      - run: uv pip install --python new dist/*.whl
+      - run: echo "$PWD/new/${{ runner.os == 'Windows' && 'Scripts' || 'bin' }}" >> "$GITHUB_PATH"
+      - run: visualizair testdata example --out example-day
+      - run: visualizair info example-day
+      - run: visualizair export example-day --out csv-files --format csv
+      - run: visualizair serve --help
 
   container:
     name: Container, ${{ matrix.system }}

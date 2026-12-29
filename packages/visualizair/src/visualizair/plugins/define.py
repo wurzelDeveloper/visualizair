@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from ..aero.model import AeroError, AeroReader, AeroSource, as_source
 from ..aero.model import as_reader as as_aero_reader
+from ..disk import is_device
 from ..sources.base import TrajectoryReader, as_reader
 from .errors import PluginError
 from .parameters import parameters_of, schema_of
@@ -216,6 +217,8 @@ def check_id(id: Any, what: str) -> None:
         raise PluginError(
             f"{id!r} cannot be the id of {what}: use small letters, digits, - and _, and begin with a letter"
         )
+    if is_device(id):
+        raise PluginError(f"{id!r} cannot be the id of {what}: Windows allows no file with this name")
 
 
 def _text(value: Any, name: str) -> str:

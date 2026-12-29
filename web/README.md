@@ -18,16 +18,23 @@ Node 22.12 or newer, in the root of the repository:
 
 ```sh
 npm install
-npx playwright install chromium      # only for tests in a real browser and for benchmarks
+npx playwright install chromium
 ```
+
+The second line is only for tests in a real browser and for benchmarks. If PowerShell refuses to run them, write `npm.cmd` and `npx.cmd`.
 
 Everything that needs data also needs the [server](../packages/visualizair-server/README.md) in its own `.venv`.
 
 ## Work on the page
 
+Two terminals, both in the root of the repository. In each of them set the same token, with `export VISUALIZAIR_TOKEN=development-token`, or in
+PowerShell with `$env:VISUALIZAIR_TOKEN = "development-token"`. In the first one start the server, in the second one Vite:
+
 ```sh
-export VISUALIZAIR_TOKEN=development-token
-packages/visualizair-server/.venv/bin/visualizair serve my-datasets --no-open --port 8765 &
+uv run --project packages/visualizair-server visualizair serve my-datasets --no-open --port 8765
+```
+
+```sh
 npm run dev
 ```
 
@@ -76,11 +83,14 @@ hides nothing, its chip says why, and no analysis starts while the area of the f
 | `npm run test:gpu`                          | the layers of tracks and airspaces, pixel by pixel, on the graphics card           |
 | `npm run test:e2e`                          | builds the page, imports small invented recordings and uses the page like a person |
 
+The end-to-end tests run in Chromium. `E2E_BROWSER` chooses `webkit`, which is the engine of Safari, or `firefox`; get them with
+`npx playwright install webkit firefox`. On Linux without a screen, Firefox needs one that is made up: `xvfb-run npm run test:e2e`.
+
 The end-to-end tests never use the internet. `e2e/downloads.ts` plays the address of openAIP, and the files in `e2e/files`
 are made up. `npm run test:e2e -- airspace filters` runs two of the files alone.
 
 The types of the server's answers are generated: after a change there, run
-`packages/visualizair-server/.venv/bin/python packages/visualizair-server/scripts/api_types.py`.
+`uv run --project packages/visualizair-server packages/visualizair-server/scripts/api_types.py`.
 
 Two programs check what these tests do not, with real, large recordings: `sdk/dev/check.mjs` graphics memory, loading order
 and pictures, `sdk/dev/plugins.mjs` results, layers, the pointer and broken plugins. Their first lines say how to start
@@ -94,5 +104,5 @@ node web/bench/page.mjs 'http://127.0.0.1:8765/?token=development-token' my-day
 
 This measures the finished page, with all panels open: standing still, panning, playback, filter and 3D, and how long
 loading takes. `--density 5` does the same with a density map of about 5 km, `--state` with a part of the state that you
-give as JSON, such as a time of day. The goal is 40 frames per second for a full day over Germany on the graphics chip of
+give as JSON or as a file with it, such as a time of day. The goal is 40 frames per second for a full day over Germany on the graphics chip of
 a laptop. Close other programs first, and compare only results of the same computer. `tracks/bench/run.mjs` measures the layer alone.

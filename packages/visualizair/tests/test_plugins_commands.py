@@ -4,7 +4,6 @@ import csv
 import json
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -14,10 +13,11 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
+from conftest import words
 from update_plugin_types import COPIES, REPOSITORY, TYPES
 
 import visualizair as vz
-from visualizair import cli
+from visualizair import cli, shell
 from visualizair.plugins import config_folder, load, sample_dataset
 from visualizair.plugins.check import SHARED_MODULES, check_plugin
 from visualizair.plugins.create import create_plugin
@@ -63,9 +63,12 @@ def test_a_new_plugin_works_at_once(tmp_path, sample, capsys, typescript):
     assert cli.main(["plugin", "new", "slow-traffic", "--in", str(folder.parent), *flags]) == 0
     printed = capsys.readouterr().out
     # The printed commands are complete, also with a space in the folder.
-    commands = [shlex.split(line)[1:] for line in re.findall(r"^  (visualizair .*)", printed, re.M)]
+    commands = [words(line)[1:] for line in re.findall(r"^  (visualizair .*)", printed, re.M)]
     check, run, serve = commands
     assert serve == ["serve", "DATASETS", "--plugins", str(folder)]
+    build = [words(line)[1:] for line in re.findall(r"^  (npm.*)", printed, re.M)]
+    ways = [["install"], ["run", "watch"]] if typescript else []
+    assert build == [["--prefix", str(folder), *way] for way in ways]
 
     assert cli.main(check) == 0, capsys.readouterr().out
     assert "Everything works" in capsys.readouterr().out
@@ -307,10 +310,10 @@ def frame(ctx):
         assert cli.main(["run", analysis, str(sample), "--plugins", str(folder)]) == 1
         return capsys.readouterr().err
 
-    assert f"uv pip install --python {sys.executable} seaborn_or_so" in error("mine.own")
+    assert f"uv pip install --python {shell.quote(sys.executable)} seaborn_or_so" in error("mine.own")
     for name in ("pandas", "numpy"):  # without numpy, DuckDB names only that
         monkeypatch.setitem(sys.modules, name, None)
-        assert f"uv pip install --python {sys.executable} pandas" in error("mine.frame")
+        assert f"uv pip install --python {shell.quote(sys.executable)} pandas" in error("mine.frame")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signal")
@@ -347,3 +350,8 @@ def it(ctx):
     finally:
         process.kill()
     assert process.returncode == 130 and "Cancelled" in error and "Traceback" not in error
+
+
+def test_a_name_that_windows_refuses(tmp_path, capsys):
+    assert cli.main(["plugin", "new", "--in", str(tmp_path / "in"), "aux"]) == 2
+    assert "Windows allows no file with this name" in capsys.readouterr().err

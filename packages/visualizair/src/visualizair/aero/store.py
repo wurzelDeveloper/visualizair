@@ -19,12 +19,12 @@ import hashlib
 import json
 import os
 import re
-import shutil
+import sys
 import time
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -32,6 +32,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel
 
+from .. import patient
+from ..disk import is_device
 from ..sql import ident, literal, path_list
 from .model import CLASSES, KINDS, AeroError, AeroMissing, Document
 
@@ -333,7 +335,8 @@ def newest() -> list[Path]:
 
 def open_set(id: str) -> AeroSet:
     folder = _folder_of(id)
-    found = next((one for one in stored() if one.folder == folder), None)
+    # As text: Windows and macOS would also find office/de, which is not the name that the lists show.
+    found = next((one for one in stored() if str(one.folder) == str(folder)), None)
     if found is None:
         reason = next((one["reason"] for one in damaged() if one["id"] == id), "It may have been removed.")
         raise AeroMissing(f"There is no aeronautical data {id} that can be used. {reason}")
@@ -371,16 +374,27 @@ def fingerprint() -> str:
 
 def remove(id: str) -> None:
     folder = _folder_of(id)
-    if not (folder / _SET).is_file():
+    if str(folder / _SET) not in map(str, _files()):
         raise AeroMissing(f"There is no aeronautical data {id}.")
     aside = _aside("old")
-    folder.rename(aside)  # at once, so that nobody finds half of it
-    shutil.rmtree(aside, ignore_errors=True)
+    _put_aside(folder, aside, id)  # at once, so that nobody finds half of it
+    patient.remove_folder(aside)
     for parent in folder.parents[:2]:
         try:
             parent.rmdir()
         except OSError:  # not empty
             break
+
+
+def _put_aside(folder: Path, aside: Path, id: str) -> None:
+    try:
+        patient.rename(folder, aside)
+    except PermissionError as error:
+        if sys.platform != "win32":
+            raise
+        raise AeroError(
+            f"Another program is reading the aeronautical data {id}, so it cannot be changed. Try again later."
+        ) from error
 
 
 def clean(older_than_s: float, process: int | None = None) -> None:
@@ -393,7 +407,7 @@ def clean(older_than_s: float, process: int | None = None) -> None:
             else:
                 gone = time.time() - path.stat().st_mtime > older_than_s
             if gone and path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
+                patient.remove_folder(path)
             elif gone:
                 path.unlink()
         except OSError:
@@ -426,7 +440,8 @@ def write(
     facts: dict[str, Any],
 ) -> AeroSet:
     """Fills the new folder and moves it to its place. A set of the same source, name and date is replaced."""
-    id = f"{part(source)}/{part(name)}/{date.isoformat()}"
+    source = as_stored(aero_folder(), part(source))
+    id = f"{source}/{as_stored(aero_folder() / source, part(name))}/{date.isoformat()}"
     folder.mkdir()
     version = hashlib.sha256()
     for table, schema in SCHEMAS.items():
@@ -448,13 +463,13 @@ def write(
     old = _aside("old")
     try:
         if target.exists():
-            target.rename(old)
-        folder.rename(target)
+            _put_aside(target, old, id)
+        patient.rename(folder, target)
     except BaseException:  # a cancel can come between the two, and must not cost the old set
         if old.exists() and not target.exists():
-            old.rename(target)
+            patient.rename(old, target)
         raise
-    shutil.rmtree(old, ignore_errors=True)
+    patient.remove_folder(old)
     return open_set(id)
 
 
@@ -480,7 +495,23 @@ def part(name: str) -> str:
 
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     plain = re.sub(r"[^A-Za-z0-9_]+", "-", plain).strip("-_")[:80]
+    if is_device(plain):
+        plain += "_"
     return plain or "data-" + hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:8]
+
+
+def as_stored(folder: Path, name: str) -> str:
+    """How the folder writes this name, if it has it. For Windows and macOS "study" and "Study" are the same, but the lists
+    and ``open_set`` know only one of them."""
+    if not (folder / name).exists():
+        return name
+    names = os.listdir(folder)
+    return name if name in names else next((one for one in names if one.lower() == name.lower()), name)
+
+
+def suffix_of(name: PurePath) -> str:
+    """The suffix of a name from elsewhere, without what a file on Windows cannot have: "areas.xml?v=2"."""
+    return re.sub(r"[^A-Za-z0-9.]", "", name.suffix)[:10].rstrip(".")
 
 
 def _summary(checked: Checked) -> dict[str, Any]:
@@ -549,7 +580,7 @@ def _spans(volume: dict[str, Any]) -> list[tuple[float, float, float, float]]:
 def _keep(document: Document, folder: Path, number: int) -> dict[str, Any]:
     """Packs the file into the set and returns what is known about it."""
     folder.mkdir(exist_ok=True)
-    kept = f"{number}-{part(Path(document.name).stem)}{Path(document.name).suffix[:10]}.gz"
+    kept = f"{number}-{part(Path(document.name).stem)}{suffix_of(Path(document.name))}.gz"
     digest, size = hashlib.sha256(), 0
     # Without the time and name of the file, so that the same content gives the same bytes.
     with (

@@ -7,7 +7,6 @@ function that gets its parser, adds the arguments and sets ``run``. It is loaded
 from __future__ import annotations
 
 import argparse
-import shlex
 import signal
 import sys
 import time
@@ -19,12 +18,13 @@ from typing import Any, get_args
 
 import visualizair as vz
 
-from . import plugins
+from . import plugins, shell
 from .aero import commands as aero_commands
 from .exports import command as export_command
 from .exports.terms import sources_of
 from .plugins import commands as plugin_commands
 from .sources.base import ImportOptions, Question, ReaderError
+from .terminal import LiveLine, prepare_output
 
 #: Options that need another form on the command line than one value.
 _SPECIAL = ("columns", "units", "area")
@@ -33,6 +33,7 @@ _ELSEWHERE = {"serve": ("show datasets in the browser", "visualizair-server")}
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
+    prepare_output()
     given = _join_area(sys.argv[1:] if arguments is None else arguments)
     parser = _parser(given[0] if given else "")
     args, unknown = parser.parse_known_args(given)
@@ -232,15 +233,13 @@ class _ProgressLine:
 
     def __init__(self) -> None:
         self._start = time.monotonic()
-        self._live = sys.stderr.isatty()
+        self._live = LiveLine() if sys.stderr.isatty() else None
         self._last = ""
 
     def __call__(self, fraction: float, text: str) -> None:
         if self._live:
             seconds = time.monotonic() - self._start
-            print(
-                f"\r\033[K{fraction:4.0%} {seconds:5.0f} s  {text[:100]}", end="", file=sys.stderr, flush=True
-            )
+            self._live.show(f"{fraction:4.0%} {seconds:5.0f} s  {text[:100]}")
         elif (step := text.split()[0]) != self._last:
             self._last = step
             print(f"{fraction:4.0%}  {text}", file=sys.stderr, flush=True)
@@ -269,7 +268,7 @@ def _answer(question: Question) -> str:
     """The flag that answers a question, with every possible answer."""
     flag = {"columns": "--column", "units": "--unit"}.get(question.option, _flag(question.option))
     prefix = f"{question.key}=" if question.key else ""
-    return " or ".join(f"{flag} {shlex.quote(prefix + choice)}" for choice in question.choices or ("...",))
+    return " or ".join(f"{flag} {shell.quote(prefix + choice)}" for choice in question.choices or ("...",))
 
 
 def _print_dataset(dataset: vz.Dataset) -> None:

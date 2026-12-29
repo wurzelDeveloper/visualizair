@@ -20,7 +20,9 @@ export function launch({ gpu = 'intel', free = false } = {}) {
   return chromium.launch({
     channel: 'chromium',
     args: [
-      ...['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'],
+      // Windows and macOS have interfaces of their own for the graphics card, and Chromium chooses them itself.
+      ...(process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=gl-egl'] : []),
+      ...['--enable-gpu', '--ignore-gpu-blocklist'],
       ...['--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
       ...(free ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
     ],

@@ -15,7 +15,8 @@ and shows the map in your browser. Nothing is uploaded.
 
 ## Start
 
-You need [Docker](https://docs.docker.com/get-docker/) and [Git](https://git-scm.com/downloads). Open a terminal:
+You need [Docker](https://docs.docker.com/get-docker/), [Git](https://git-scm.com/downloads) and a current browser: Chrome or Edge 116, Firefox 125,
+Safari 17.4, or newer. Open a terminal, on Windows *PowerShell*:
 
 ```sh
 git clone https://github.com/wurzelDeveloper/visualizair.git

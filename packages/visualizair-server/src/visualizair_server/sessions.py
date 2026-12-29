@@ -5,6 +5,7 @@ They are not in the folder of the dataset, because that can be read-only and is 
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -14,6 +15,9 @@ import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any
+
+from visualizair import patient
+from visualizair.plugins.folders import data_folder
 
 MAX_NAME = 80
 #: What reading a file can raise that is not a saved view. RecursionError: brackets nested thousands of times.
@@ -25,11 +29,7 @@ class BadName(ValueError):
 
 
 def default_folder() -> Path:
-    if sys.platform == "win32":
-        folder = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    else:
-        folder = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return folder / "visualizair" / "views"
+    return data_folder() / "views"
 
 
 class Sessions:
@@ -49,7 +49,8 @@ class Sessions:
 
     def load(self, dataset: Path, name: str) -> dict[str, Any] | None:
         try:
-            return json.loads(self._file(dataset, name).read_bytes())["state"]
+            content = patient.patiently(self._file(dataset, name).read_bytes)
+            return json.loads(content)["state"]
         except (FileNotFoundError, *_DAMAGED):
             return None
 
@@ -62,7 +63,7 @@ class Sessions:
             try:
                 json.dump(content, new, ensure_ascii=False)
                 new.close()
-                os.replace(new.name, file)
+                patient.replace(Path(new.name), file)
             except BaseException:
                 new.close()
                 Path(new.name).unlink(missing_ok=True)
@@ -71,18 +72,44 @@ class Sessions:
 
     def delete(self, dataset: Path, name: str) -> bool:
         try:
-            self._file(dataset, name).unlink()
+            patient.patiently(self._file(dataset, name).unlink)
         except FileNotFoundError:
             return False
         return True
 
     def _of(self, dataset: Path) -> Path:
         """One folder per dataset. Two datasets may have the same name in different places."""
-        return self._folder / _digest(str(dataset))
+        key = _key(dataset)
+        folder = self._folder / _digest(key)
+        if key != str(dataset):  # what the first versions took, for as long as somebody has views from then
+            for typed in (dataset, dataset.resolve()):
+                _take_over(self._folder / _digest(str(typed)), folder)
+        return folder
 
     def _file(self, dataset: Path, name: str) -> Path:
         """The name is in the file; its file name is a hash, so no name can lead to another place."""
         return self._of(dataset) / f"{_digest(_checked(name))}.json"
+
+
+def _key(dataset: Path) -> str:
+    """The same for all ways to write the path of one folder. Linux tells capitals apart."""
+    if sys.platform == "win32":
+        return os.path.normcase(dataset.resolve())
+    if sys.platform == "darwin":
+        return unicodedata.normalize("NFC", unicodedata.normalize("NFC", str(dataset.resolve())).casefold())
+    return str(dataset)
+
+
+def _take_over(old: Path, new: Path) -> None:
+    """Moves the views. One whose name exists there already stays where it is, so that none is lost."""
+    if old == new or not old.is_dir():
+        return
+    with contextlib.suppress(OSError):  # a view that is in use follows next time
+        new.mkdir(parents=True, exist_ok=True)
+        for file in old.glob("*.json"):
+            if not (new / file.name).exists():
+                file.rename(new / file.name)
+        old.rmdir()
 
 
 def _checked(name: str) -> str:

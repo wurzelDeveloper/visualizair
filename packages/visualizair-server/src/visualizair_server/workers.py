@@ -20,9 +20,12 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .worker import END_OF_TEXT, LOAD_SECONDS
+
+if TYPE_CHECKING:
+    from .windows_job import Job
 
 #: What a plugin may print during one analysis. An endless loop with a print in it is stopped here.
 MAX_TEXT = 20_000_000
@@ -34,6 +37,13 @@ IDLE_SECONDS = 600
 MAX_IDLE = 2
 #: After a failed start, the next one within this time is not tried.
 RETRY_SECONDS = 5
+_WINDOWS_CRASHES = {
+    0xC0000005: "access violation",
+    0xC0000017: "out of memory",
+    0xC00000FD: "stack overflow",
+    0xC0000374: "heap corruption",
+    0xC0000409: "abort",
+}
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -68,7 +78,7 @@ class Worker:
         #: What ``tasks.load`` found.
         self.plugins: dict[str, Any] = {}
         self.reusable = True
-        #: Hidden folder of the import that runs, to be removed if the process has to be ended.
+        #: Hidden folder of the import that runs. The process removes it, unless it has to be ended or a file is in use.
         self.unfinished: str | None = None
         self._first = {"folders": folders, "fatal": fatal}
         self._during: tuple[str, str] | None = None
@@ -81,6 +91,9 @@ class Worker:
         self._cancelled = False
         self._reason = ""
         self._process: subprocess.Popen[bytes] | None = None
+        #: Only on Windows, with the number of processes in it as long as no plugin starts one.
+        self._job: Job | None = None
+        self._usual = 0
 
     @property
     def pid(self) -> int | None:
@@ -103,6 +116,7 @@ class Worker:
             failure.during = self._during
             raise failure
         self.plugins = answer["plugins"]
+        self._usual = self._job.count() if self._job else 0
         print_text("plugins", self._text.last())
 
     async def run(self, task: dict[str, Any], progress: Callable[[float, str], None]) -> Outcome:
@@ -114,6 +128,8 @@ class Worker:
         await asyncio.to_thread(self._send, {**task, "id": self._id})
         answer = await self._answer()
         self.reusable = self.reusable and answer.get("reusable", False)
+        if self._job and self._job.count() > self._usual:  # elsewhere the process sees by itself what is left
+            self.reusable = False
         kind = "cancelled" if self._cancelled and answer["type"] != "done" else answer["type"]
         return Outcome(
             kind, answer.get("answer"), answer.get("message", ""), answer.get("detail"), self._text.last()
@@ -132,7 +148,7 @@ class Worker:
         self.reusable = False
         self._reason = self._reason or reason
         if self._process and self._process.returncode is None:
-            _end_group(self._process)
+            self._end_group()
 
     async def _answer(self) -> dict[str, Any]:
         try:
@@ -146,8 +162,8 @@ class Worker:
         # -P: without it, a file json.py in the folder the user works in would be used instead of the real one.
         command = [sys.executable, "-P", "-m", "visualizair_server.worker"]
         streams = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.PIPE)
-        if os.name != "posix":
-            self._process = subprocess.Popen(command, bufsize=0, **streams)
+        if sys.platform == "win32":
+            self._start_on_windows(command, streams)
         else:
             theirs, self._life = os.pipe()  # nobody writes into it: see worker.end_with_server
             try:
@@ -165,6 +181,27 @@ class Worker:
         for thread in (*self._readers, threading.Thread(target=self._wait, daemon=True)):
             thread.start()
         self._send(self._first)
+
+    def _start_on_windows(self, command: list[str], streams: dict[str, int]) -> None:
+        from .windows_job import Job
+
+        self._job = Job()
+        # In a virtual environment sys.executable only starts the real Python, which would have another number and could
+        # escape from the job. multiprocessing does the same.
+        launched = sys.prefix != sys.base_prefix
+        self._process = subprocess.Popen(
+            [sys._base_executable if launched else sys.executable, *command[1:], self._job.name],
+            bufsize=0,
+            env={**os.environ, "__PYVENV_LAUNCHER__": sys.executable} if launched else None,
+            # Without a window, Ctrl+C in the terminal reaches only the server. The priority is for worker.give_way.
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+            **streams,
+        )
+        try:
+            self._job.add(self._process)  # before its first message it starts nothing
+        except OSError:
+            self._process.kill()
+            raise
 
     def _send(self, message: dict[str, Any]) -> None:
         data = memoryview(json.dumps(message).encode() + b"\n")
@@ -188,16 +225,25 @@ class Worker:
                         self.end, f"The plugin printed more than {MAX_TEXT // 1_000_000} MB of text."
                     )
                     return
+        self._text.end()  # a process that was ended has not said so itself
 
     def _wait(self) -> None:
         code = self._process.wait()
-        _end_group(self._process)  # what the plugin has started and not ended
+        self._end_group()  # what the plugin has started and not ended
         for thread in self._readers:
-            thread.join(1)
+            thread.join(2)  # longer than Text.wait, or its last message would be lost
         message = {"type": "failed", "message": self._reason or _why(code)}
         self._tell(message)
-        if os.name == "posix":
+        if not self._job:
             os.close(self._life)
+
+    def _end_group(self) -> None:
+        if self._job:
+            self._job.end()
+        else:
+            # macOS says PermissionError if only the dead are left.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(self._process.pid, signal.SIGKILL)
 
     def _tell(self, message: dict[str, Any]) -> None:
         with contextlib.suppress(RuntimeError):  # the server has ended
@@ -221,20 +267,13 @@ class Worker:
             self._waiting.set_result(message)
 
 
-def _end_group(process: subprocess.Popen[bytes]) -> None:
-    if os.name == "posix":
-        with contextlib.suppress(
-            ProcessLookupError, PermissionError
-        ):  # macOS says the latter if only the dead are left
-            os.killpg(process.pid, signal.SIGKILL)
-    else:
-        process.kill()
-
-
 def _why(code: int) -> str:
     """What the end of a process means that nobody has ended on purpose."""
     if code == -9:
         return "The process of the plugin was ended from outside, probably because the computer ran out of memory."
+    if code >= 0xC0000000:  # Windows: the number of an exception
+        name = _WINDOWS_CRASHES.get(code, f"0x{code:08X}")
+        return f"The process of the plugin crashed ({name})."
     if code < 0:
         try:
             name = signal.Signals(-code).name
@@ -273,6 +312,9 @@ class Text:
                 self._lines.append(line[:MAX_LINE])
             self._rest = rest[-MAX_LINE:]
             return self._bytes
+
+    def end(self) -> None:
+        self._ended.set()
 
     def wait(self) -> None:
         """Until everything of the task has arrived; it comes through another pipe than its answer."""

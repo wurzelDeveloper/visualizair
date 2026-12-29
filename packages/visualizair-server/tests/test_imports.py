@@ -6,13 +6,15 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
-from conftest import BEARER, HOST, not_on_windows, write_csv
+import visualizair as vz
+from conftest import BEARER, HOST, KILL, OUTSIDE, SYSTEM_FILE, TOP, not_on_windows, write_csv
 from starlette.testclient import TestClient
 from test_analyses import DS, PLUGINS, is_alive, serve, until, wait_until
 from test_command import start as start_command
@@ -35,7 +37,16 @@ def files(tmp_path) -> Path:
     folder = tmp_path / "recordings"
     folder.mkdir()
     write_csv(folder / "tracks.csv")
-    for text in ("wait", "stubborn", "leave", "good", "mistake", "wait for inspection"):
+    for text in (
+        "wait",
+        "stubborn",
+        "leave",
+        "good",
+        "mistake",
+        "in use",
+        "left open",
+        "wait for inspection",
+    ):
         (folder / f"{text}.slow").write_text(text)
     return folder
 
@@ -141,7 +152,7 @@ def test_one_import_at_a_time_and_cancel(client, data, files):
     assert client.get(f"/api/jobs/{second['id']}").json()["state"] == "waiting"
     assert len(unfinished(data)) == 1
     again = {"paths": [str(files / "good.slow")], "options": {}, "name": "one"}
-    assert client.post("/api/imports", json=again).status_code == 409
+    assert client.post("/api/imports", json=again).status_code == 423  # 409 is for a name that is taken
     # Looking at other files does not wait for the import.
     found = client.post("/api/imports/inspect", json={"paths": [str(files / "good.slow")], "options": {}})
     assert found.status_code == 200
@@ -168,6 +179,21 @@ def test_an_import_whose_process_has_to_be_ended_leaves_nothing(client, data, fi
     assert all(file.read_bytes() == content for file, content in before.items())
 
 
+def test_what_a_reader_keeps_open_is_removed_when_its_process_has_ended(client, data, files):
+    ended = until(client, ask(client, files / "left open.slow"))
+    assert ended["state"] == "failed" and ended["error"]["message"] == "ValueError: a mistake"
+    assert unfinished(data) == []
+
+
+def test_a_finished_import_that_cannot_take_its_place_is_kept(client, data, files):
+    """Windows moves no folder while another program has a file in it open. The message names where the new one is."""
+    ended = until(client, ask(client, files / "in use.slow", "small day", overwrite=True))
+    assert ended["state"] == "failed" and "could not be replaced" in ended["error"]["message"], ended
+    (kept,) = unfinished(data)
+    assert kept in ended["error"]["message"] and list((data / kept).glob("*/manifest.json"))
+    assert client.get(f"/api/datasets/{DS}").json()["flights"] == 4
+
+
 def test_the_old_dataset_comes_back_if_the_end_was_in_between(data):
     work = data / ".small day.import-x"
     (work / "dataset").mkdir(parents=True)
@@ -187,6 +213,21 @@ def test_what_a_killed_server_has_left_is_removed_a_day_later(settings, data):
         wait_until(lambda: len(unfinished(data)) == 1)
         assert client.get("/api/datasets").status_code == 200
     assert (data / "small day" / "manifest.json").exists() and unfinished(data) == [".new.import-x"]
+
+
+def test_a_finished_dataset_is_never_removed(settings, data):
+    """An import that could not swap its dataset in has told the user where it is."""
+    for name in ("small day", "new"):
+        shutil.copytree(data / "small day", data / f".{name}.import-x" / "dataset")
+    (data / "small day").rename(data / ".small day.import-x" / "replaced")
+    (data / ".half.import-x" / "dataset").mkdir(parents=True)
+    (data / ".half.import-x" / "dataset" / "manifest.json").write_text('{"format": "visu')
+    for name in unfinished(data):
+        os.utime(data / name, (time.time() - 48 * 3600,) * 2)
+    jobs.Jobs(settings.library, None, None, settings.results, settings.imports, None, None).clean()
+    assert sorted(unfinished(data)) == [".new.import-x", ".small day.import-x"]
+    for folder in (".new.import-x/dataset", ".small day.import-x/dataset", "small day"):
+        assert vz.open(data / folder).manifest["counts"]
 
 
 def real_server(data: Path, files: Path) -> tuple[subprocess.Popen, str]:
@@ -211,9 +252,8 @@ def test_an_inspection_that_nobody_waits_for_is_ended(data, files):
         stop_command(server)
 
 
-@not_on_windows
 def test_a_server_that_ends_or_is_killed_leaves_no_unfinished_import(data, files):
-    for how in (signal.SIGINT, signal.SIGKILL):
+    for how in (KILL,) if sys.platform == "win32" else (signal.SIGINT, KILL):
         server, address = real_server(data, files)
         try:
             with httpx.Client(base_url=address, headers=BEARER) as client:
@@ -283,11 +323,15 @@ def test_links_in_a_circle_in_older_versions_of_python(tree, monkeypatch):
 @pytest.mark.parametrize(
     ("path", "status"),
     [
-        *(("{home}/..", 403), ("{home}2", 403), ("/", 403), ("/etc", 403), ("/nothing/there", 403)),
+        *(("{home}/..", 403), ("{home}2", 403), (str(TOP), 403), (OUTSIDE, 403)),
+        (str(TOP / "nothing" / "there"), 403),
         *(("{home}/.ssh", 403), ("{home}/data/outside", 403), ("{home}/data/outside/key", 403)),
-        *(("{home}/data/secret", 403), ("{home}/data/../../home2", 403), ("~root", 403)),
+        *(("{home}/data/secret", 403), ("{home}/data/../../home2", 403)),
+        ("~nobody-has-this-name" if os.name == "nt" else "~root", 403),
         *(("{home}/data/none", 404), ("{home}/data/nowhere", 404), ("data", 422), ("..", 422)),
-        *(("{home}/a\0b", 422), ("~nobody-has-this-name", 422), ("{home}/data/circle", 404)),
+        *(("{home}/a\0b", 422), ("{home}/data/circle", 404)),
+        # Windows takes it for a folder beside that of the user.
+        pytest.param("~nobody-has-this-name", 422, marks=not_on_windows),
         ("{home}/data/b.csv", 422),
     ],
 )
@@ -297,6 +341,18 @@ def test_paths_that_are_refused(tree, path, status):
     # Before Python 3.13, links in a circle are an unusable path and not a missing one.
     assert refused.value.status == status or (path.endswith("circle") and refused.value.status == 422)
     assert "SECRET" not in str(refused.value)
+
+
+def test_links_behind_a_link_lead_nowhere_either(tree):
+    chosen, linked = tree / "chosen", tree / "data" / "day"
+    chosen.mkdir()
+    (chosen / "linked").symlink_to(linked)
+    (linked / "back").symlink_to(chosen)  # a circle must not be followed forever
+    allowed = Imports.allowed(tree, [], True, [tree])
+    assert allowed.files([str(chosen)]) == [chosen]
+    (linked / "out").symlink_to(tree.parent / "home2")
+    with pytest.raises(Refused, match="out is a link to a place"):
+        allowed.files([str(chosen)])
 
 
 def test_links_in_chosen_folders_and_wildcards_lead_nowhere(tree):
@@ -318,7 +374,7 @@ def test_large_folders_are_cut(tree, monkeypatch):
 
 
 def test_from_where_and_whereto(tree, data, monkeypatch):
-    monkeypatch.setenv("HOME", str(tree))
+    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tree))
     here = Imports.allowed(data, [data], True)
     assert here.folders == (tree, data) and here.reason is None
     others = Imports.allowed(data, [data], False)
@@ -344,7 +400,24 @@ def test_from_where_and_whereto(tree, data, monkeypatch):
 
 @pytest.mark.parametrize(
     "name",
-    ["", " ", ".", "..", ".x", "a/b", "../x", "a\\b", "/tmp/x", "a\0", "a\nb", "x" * 81, "c:", "~", "a?"],
+    [
+        "",
+        " ",
+        ".",
+        "..",
+        ".x",
+        "a/b",
+        "../x",
+        "a\\b",
+        "/tmp/x",
+        "a\0",
+        "a\nb",
+        "x" * 81,
+        "c:",
+        "~",
+        "a?",
+        "aux",
+    ],
 )
 def test_names_that_are_no_folders(client, files, data, name):
     before = sorted(data.parent.rglob("*"))
@@ -387,7 +460,7 @@ def test_files_that_nobody_can_read_are_explained(client, files):
     body = {"paths": [str(files / "text.csv")], "options": {}}
     answer = client.post("/api/imports/inspect", json=body)
     assert answer.status_code == 422 and "Traceback" not in answer.text
-    outside = client.post("/api/imports/inspect", json={"paths": ["/etc/passwd"], "options": {}})
+    outside = client.post("/api/imports/inspect", json={"paths": [SYSTEM_FILE], "options": {}})
     assert outside.status_code == 403
     assert client.post("/api/imports/inspect", json={"paths": [], "options": {}}).status_code == 422
 

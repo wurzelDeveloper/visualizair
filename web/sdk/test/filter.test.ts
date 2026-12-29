@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { facet, visibleFlights } from '../src/filter.ts';
 import type { FlightFilter, FlightTable } from '../src/types.ts';
 import { flightsOf } from './table.ts';
+import { atMost } from './speed';
 
 const flights = flightsOf({
   flight_id: [3, 7, 9, 20],
@@ -127,8 +128,8 @@ describe('visibleFlights', () => {
       return performance.now() - begin;
     });
     // 15 ms is the target on an idle machine; the limit leaves room for a busy one.
-    expect(Math.min(...times)).toBeLessThan(15);
-    expect(Math.max(...times)).toBeLessThan(60);
+    expect(Math.min(...times)).toBeLessThan(atMost(15));
+    expect(Math.max(...times)).toBeLessThan(atMost(60));
   });
 });
 

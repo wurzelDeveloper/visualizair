@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import zipfile
 
 import pytest
 from aixm import builder
@@ -582,3 +583,15 @@ def test_read_without_detect(tmp_path):
     path.write_text(message(airspace("a", SHAPE)), encoding="utf-8")
     (record,) = AixmReader().read([Document(path, path.name)], NoOptions())
     assert record.name == "A"
+
+
+def test_nothing_of_a_refused_archive_is_left_behind(tmp_path, monkeypatch):
+    """Windows deletes no file that is still open."""
+    for name in ("XDG_DATA_HOME", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(tmp_path / "data"))
+    first, rest = message(airspace("a", SHAPE)).split("\n", 1)
+    with zipfile.ZipFile(tmp_path / "a.zip", "w") as packed:
+        packed.writestr("a.xml", "\n".join([first, "<!DOCTYPE x>", rest]))
+    with pytest.raises(AeroError, match="document type definition"):
+        aero.add([tmp_path / "a.zip"])
+    assert not list((tmp_path / "data").rglob(".new-*"))

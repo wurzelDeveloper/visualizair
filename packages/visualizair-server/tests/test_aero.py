@@ -18,7 +18,7 @@ import httpx
 import pyarrow as pa
 import pytest
 from chart_office import CTR, TMA, write
-from conftest import BEARER, HOST, not_on_windows
+from conftest import BEARER, HOST, KILL, KILLED, SYSTEM_FILE, not_on_windows
 from test_analyses import DS, EVERYTHING, PLUGINS, change, is_alive, serve, start, until, wait_until
 from test_command import start as start_command
 from test_command import stop as stop_command
@@ -424,7 +424,6 @@ def test_every_country_can_be_chosen_for_own_files(client):
     assert {"code": "AS", "name": "American Samoa"} in countries
 
 
-@not_on_windows
 def test_a_process_that_has_looked_at_a_file_still_ends_with_the_server(own, files, tmp_path):
     """While it handles files it may finish its work; later, in an analysis, it must not."""
     code = f"""
@@ -441,10 +440,10 @@ with serve(settings) as client:
     wait_until(lambda: client.get(f"/api/jobs/{{job['id']}}").json()["progress"] == 0.25)
     time.sleep(0.5)
     print(pid, flush=True)
-    os.kill(os.getpid(), signal.SIGKILL)
+    os.kill(os.getpid(), {int(KILL)})
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    assert done.returncode == -signal.SIGKILL, done.stderr
+    assert done.returncode == KILLED, done.stderr
     wait_until(lambda: not is_alive(int(done.stdout)), 2)
 
 
@@ -466,7 +465,7 @@ def test_only_files_in_the_allowed_folders(client, files, office, address):
     (files / ".hidden.geojson").write_text("{}")
     more = {"set": FIELDS} if address.endswith("import") else {}
     for path, status in (
-        *((office / "DE.geojson", 403), ("/etc/passwd", 403), (files / ".." / "office" / "DE.geojson", 403)),
+        *((office / "DE.geojson", 403), (SYSTEM_FILE, 403), (files / ".." / "office" / "DE.geojson", 403)),
         *((files / "link.geojson", 403), (files / ".hidden.geojson", 403), (files / "none.xml", 404)),
         *(("areas.geojson", 422), ("https://evil.example/x.xml", 422), ("", 422)),
     ):

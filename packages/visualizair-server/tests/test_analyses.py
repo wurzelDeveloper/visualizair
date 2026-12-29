@@ -18,13 +18,14 @@ import urllib.request
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import visualizair as vz
-from conftest import BEARER, HOST, not_on_windows
+from conftest import BEARER, HOST, KILL, KILLED, not_on_windows
 from starlette.testclient import TestClient
 from test_command import start as start_command
 from test_command import stop as stop_command
@@ -37,6 +38,7 @@ from visualizair_server.catalog import Catalog
 from visualizair_server.library import Library
 from visualizair_server.results import Results
 from visualizair_server.worker import Connection
+from visualizair_server.workers import Worker, Workers
 
 PLUGINS = Path(__file__).parent / "plugins"
 DS = "small-day-342b42"
@@ -281,6 +283,27 @@ def test_no_name_leads_to_other_files(shared):
     assert shared.get(f"{result}/charts/0.png").status_code == 404  # that one is no image
 
 
+def test_a_file_of_a_plugin_is_never_on_another_disk_or_computer(own, monkeypatch):
+    """Windows would ask the computer for it, and offer it the login of the user."""
+    asked, resolve = [], Path.resolve
+    monkeypatch.setattr(
+        Path, "resolve", lambda path, *a, **k: asked.append(str(path)) or resolve(path, *a, **k)
+    )
+    with serve(own) as client:
+        simple = next(p for p in client.get("/api/plugins").json()["plugins"] if p["id"] == "simple")
+        for path in (
+            r"\\192.0.2.1\s\x.js",
+            "//192.0.2.1/s/x.js",
+            r"\??\UNC\192.0.2.1\s\x.js",
+            "C:/x.js",
+            "index.js::$DATA",
+        ):
+            address = simple["web"].replace("index.js", quote(path, safe=""))
+            assert client.get(address).status_code == 404
+        assert client.get(simple["web"]).status_code == 200
+    assert asked and not [path for path in asked if "192.0.2.1" in path or "$DATA" in path]
+
+
 def test_links_do_not_lead_out_of_the_web_folder(own, tmp_path):
     web = tmp_path / "plugins" / "simple" / "web"
     (tmp_path / "secret.js").write_text("SECRET")
@@ -309,8 +332,12 @@ def test_links_do_not_lead_out_of_the_web_folder(own, tmp_path):
     [
         ("mistake", "KeyError: 'missing' (plugin.py, line", ["in mistake", "before the mistake"]),
         ("leave", "The plugin ended its process (exit code 3)", ["last words"]),
-        ("crash", "crashed (SIGSEGV)", ["in crash"]),
-        ("killed", "probably because the computer ran out of memory", []),
+        (
+            "crash",
+            "crashed (access violation)" if sys.platform == "win32" else "crashed (SIGSEGV)",
+            ["in crash"],
+        ),
+        pytest.param("killed", "probably because the computer ran out of memory", [], marks=not_on_windows),
         ("sys-exit", "sys.exit('enough')", ["in sys_exit"]),
         ("no-memory", "not enough memory", []),
         ("raw-output", "ValueError: end", ['{"type": "done", "id": 1}', "from a child"]),
@@ -417,6 +444,84 @@ def test_what_a_plugin_leaves_behind_is_ended_with_its_process(shared):
     wait_until(lambda: not is_alive(found["pid"]))
     found = facts(shared, run(shared, "hazards.leaves-a-process"))
     wait_until(lambda: not is_alive(found["pid"]) and not is_alive(found["child"]))
+
+
+def test_a_process_knows_its_own_number_and_gives_way(data, tmp_path):
+    """What it leaves behind is found by the number. In a virtual environment of Windows, sys.executable starts another
+    process, which would have another one."""
+
+    async def story() -> tuple[Worker, bool]:
+        workers = Workers([str(PLUGINS)])
+        worker = await workers.take()
+        task = {
+            "task": "analysis",
+            "name": "hazards.process",
+            "params": {},
+            "scope": EVERYTHING,
+            "style": None,
+        }
+        task |= {"dataset": str(data / "small day"), "folder": str(tmp_path / "result"), "meta": {}}
+        outcome = await worker.run(task, lambda fraction, text: None)
+        reusable = worker.reusable
+        workers.close()
+        assert outcome.kind == "done", outcome
+        return worker, reusable
+
+    worker, reusable = asyncio.run(story())
+    assert reusable
+    found = json.loads((tmp_path / "result" / "result.json").read_bytes())["facts"]
+    found = {fact["label"]: fact["value"] for fact in found}
+    assert found["pid"] == worker.pid
+    expected = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else min(os.nice(0) + 10, 19)
+    assert found["gives way"] == expected
+
+
+ON_MACOS = """
+import os, subprocess, sys, time
+from visualizair_server import lifeline, worker
+if hasattr(os, "waitid"):
+    del os.waitid  # it came with Python 3.13
+lifeline._pipe = int(sys.argv[1])
+lifeline._watch()
+assert not worker._has_children()
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+assert worker._has_children()
+if sys.argv[2] == "stay":
+    lifeline._stop_watching()
+    lifeline._watch()
+    lifeline._stop_watching()
+print(os.getpid(), child.pid, flush=True)
+time.sleep(60)
+"""
+
+
+@not_on_windows
+@pytest.mark.parametrize("how", ["end", "stay"])
+def test_how_a_process_ends_with_its_server_on_macos(how):
+    """There a shell in the same group waits for the end of the server. It works on Linux, too."""
+    theirs, ours = os.pipe()
+    process = subprocess.Popen(
+        [sys.executable, "-c", ON_MACOS, str(theirs), how],
+        stdout=subprocess.PIPE,
+        pass_fds=[theirs],
+        start_new_session=True,
+    )
+    os.close(theirs)
+    pids = list(map(int, process.stdout.readline().split()))
+    try:
+        assert len(pids) == 2 and all(map(is_alive, pids))
+        time.sleep(0.3)
+        assert all(map(is_alive, pids))
+        os.close(ours)
+        if how == "stay":
+            time.sleep(0.5)
+            assert all(map(is_alive, pids))
+        else:
+            wait_until(lambda: not any(map(is_alive, pids)), 2)
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
 
 
 def test_what_was_printed_is_shown_in_the_terminal(own, capfd):
@@ -631,6 +736,7 @@ def test_the_style_of_the_user_reaches_the_analysis(own, tmp_path):
 
 def test_without_a_working_python_there_is_a_reason(own, monkeypatch):
     monkeypatch.setattr(sys, "executable", "/nothing/python")
+    monkeypatch.setattr(sys, "_base_executable", "/nothing/python")
     with serve(own) as client:
         (problem,) = client.get("/api/plugins").json()["problems"]
         assert "No process for plugins can be started" in problem["message"]
@@ -691,7 +797,6 @@ def test_a_large_dataset_has_many_flights(shared):
             assert "another version" in until(shared, answer.json())["error"]["message"]
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="looks at /proc")
 @pytest.mark.parametrize("name", ["waits-with-a-process", "busy", "stubborn", "regular-expression"])
 def test_no_process_survives_a_killed_server(own, tmp_path, name):
     code = f"""
@@ -707,10 +812,10 @@ with serve(settings) as client:
     time.sleep(0.5)
     text = client.get(f"/api/jobs/{{job['id']}}").json()["text"]
     print(pid, *(text.split() if "process" in {name!r} else []), flush=True)
-    os.kill(os.getpid(), signal.SIGKILL)
+    os.kill(os.getpid(), {int(KILL)})
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    assert done.returncode == -signal.SIGKILL, done.stderr
+    assert done.returncode == KILLED, done.stderr
     pids = list(map(int, done.stdout.split()))
     assert len(pids) == (3 if "process" in name else 1)
     wait_until(lambda: not any(map(is_alive, pids)), 2)
@@ -765,11 +870,10 @@ def test_a_notebook_shows_a_result_in_the_page(own, data, tmp_path, monkeypatch)
         wait_until(file.exists)
         if os.name == "posix":
             assert file.stat().st_mode & 0o777 == 0o600
-        assert json.loads(file.read_text()) == {
-            "address": f"http://127.0.0.1:{port}",
-            "token": token,
-            "pid": process.pid,
-        }
+        told = json.loads(file.read_text())
+        # In a virtual environment of Windows, python.exe only starts the real Python, which has another number.
+        assert told["pid"] == process.pid or (os.name == "nt" and is_alive(told["pid"]))
+        assert told == {"address": f"http://127.0.0.1:{port}", "token": token, "pid": told["pid"]}
         result.show()
         (id,) = [folder.name for folder in plugins.results_folder().iterdir()]
         request = urllib.request.Request(

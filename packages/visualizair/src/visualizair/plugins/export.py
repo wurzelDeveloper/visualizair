@@ -8,6 +8,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from ..disk import names_in
 from ..exports.terms import Terms
 from .errors import ParameterError
 from .result import Result
@@ -24,7 +25,7 @@ def export(result: Result, folder: Path, terms: Terms, overwrite: bool = False) 
     """
     if folder.exists() and not folder.is_dir():
         raise ParameterError(f"{folder} is a file. Choose a folder.")
-    if folder.is_dir() and any(folder.iterdir()) and not overwrite:
+    if folder.is_dir() and names_in(folder) and not overwrite:
         raise ParameterError(f"{folder} is not empty. Choose another folder, or add --overwrite.")
     folder.mkdir(parents=True, exist_ok=True)
     files = []

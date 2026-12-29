@@ -127,10 +127,12 @@ class Style:
 
 def default_path() -> Path:
     """Where ``load()`` looks for the user's file."""
-    if sys.platform == "win32":
+    if chosen := os.environ.get("XDG_CONFIG_HOME"):  # on every system
+        folder = Path(chosen)
+    elif sys.platform == "win32":
         folder = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
     else:
-        folder = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        folder = Path.home() / ".config"
     return folder / "visualizair" / "style.toml"
 
 

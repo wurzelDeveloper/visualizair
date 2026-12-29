@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pyarrow import dataset as arrow_dataset
 
+from visualizair.disk import files_in, is_hidden
 from visualizair.exports.about import about_of, positions_of
 from visualizair.sources.base import ReaderError
 
@@ -56,7 +57,7 @@ def list_files(inputs: Iterable[Path]) -> list[Path]:
     found: list[Path] = []
     for path in map(Path, inputs):
         if path.is_dir():
-            inside = sorted(p for p in path.rglob("*") if p.is_file())
+            inside = [p for p in files_in(path) if not is_hidden(p)]
             inside = [p for p in inside if not any(s.startswith(".") for s in p.relative_to(path).parts)]
             found += _without_companions(inside)
         elif path.is_file():
@@ -290,7 +291,7 @@ def check_rejects(con: duckdb.DuckDBPyConnection, rejects: str) -> tuple[int, st
         if is_encoding:
             raise ReaderError(
                 f"{file}, line {line}: the file is not saved as UTF-8. Convert it, for example with "
-                "iconv -f latin1 -t utf-8 old.csv > new.csv"
+                "pandas.read_csv('old.csv', encoding='cp1252', dtype=str).to_csv('new.csv', index=False)"
             )
         if swallows_lines:
             raise ReaderError(

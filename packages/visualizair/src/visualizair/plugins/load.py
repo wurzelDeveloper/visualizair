@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
-import shlex
 import threading
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -17,7 +16,9 @@ from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import Any
 
+from .. import shell
 from ..aero.model import AeroReader, AeroSource
+from ..disk import files_like, is_of_system
 from ..sources.base import ReaderError, TrajectoryReader
 from ..sources.profiles import load_profile
 from ..style import plugin_defaults
@@ -225,7 +226,7 @@ def _places(folders: Folders) -> tuple[list[Place], list[Problem]]:
             if folder.is_dir():
                 message = (
                     f"There is no plugin in {folder} yet."
-                    f" Begin one with: visualizair plugin new NAME --in {shlex.quote(str(folder))}"
+                    f" Begin one with: visualizair plugin new NAME --in {shell.quote(str(folder))}"
                 )
             problems.append(Problem(str(folder), message, hint=folder.is_dir()))
         places += [Place(str(inner), inner) for inner in found]
@@ -253,7 +254,7 @@ def _inside(folder: Path) -> list[Path]:
 def _is_plugin(folder: Path) -> bool:
     """A folder that must not be read counts as one: else somebody looks for a plugin that nobody mentions."""
     if _refusal(folder):
-        return folder.name != "lost+found"  # every disk with ext4 has one, and a volume can be a disk
+        return not is_of_system(folder)  # every disk has one, and a volume can be a disk
     return any(os.path.exists(folder / part) for part in _PARTS)
 
 
@@ -393,7 +394,7 @@ def _read_settings(plugin: Plugin) -> list[Problem]:
 
 def _broken_profiles(plugin: Plugin) -> list[Problem]:
     problems = []
-    for file in sorted((plugin.folder / "profiles").glob("*.toml")):
+    for file in files_like(plugin.folder / "profiles", "*.toml"):
         try:
             load_profile(file)
         except ReaderError as error:

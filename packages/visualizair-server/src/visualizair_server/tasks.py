@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-import shutil
-import signal
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import visualizair as vz
-from visualizair import aero, exports, limits, plugins, style
+from visualizair import aero, exports, limits, patient, plugins, style
 from visualizair.sources.base import Inspection
 from visualizair.sql import is_disk_full
 
+from .lifeline import stay_with_server
 from .models import AeroSourceInfo
 from .packing import disk_is_full_text, pack
 
@@ -137,7 +136,7 @@ def _questions(found: Inspection) -> list[dict[str, Any]]:
 
 def import_files(task: dict[str, Any], connection: Connection) -> None:
     """The same call as the command line makes."""
-    _tidy_up_first()
+    stay_with_server(True)
     out = Path(task["out"])
     before = _unfinished(out)
     told = False
@@ -157,14 +156,6 @@ def import_files(task: dict[str, Any], connection: Connection) -> None:
     except vz.OpenQuestions as error:  # its own message says how to answer in Python
         texts = " ".join(question.text for question in error.questions)
         raise vz.ReaderError(f"The import needs answers first. {texts}") from None
-
-
-def _tidy_up_first() -> Any:
-    """If the server is killed, this process first removes its files: see ``Connection._listen``.
-
-    Returns the setting before, for a process that goes on with other tasks.
-    """
-    return signal.signal(signal.SIGIO, signal.SIG_IGN) if hasattr(signal, "SIGIO") else None
 
 
 def _unfinished(out: Path) -> set[Path]:
@@ -202,7 +193,8 @@ def export_preview(task: dict[str, Any], connection: Connection) -> dict[str, An
 def export_files(task: dict[str, Any], connection: Connection) -> str:
     """Writes the files into ``task["folder"]`` and packs them there. Returns the path of the zip file."""
     folder, name = Path(task["folder"]), task["name"]
-    packed = folder / f"{name}.zip"
+    # Short names: Windows allows 260 characters for a path, and the name can have 100 of them.
+    files, packed = folder / "files", folder / "export.zip"
 
     def writing(fraction: float, text: str) -> None:
         connection.progress(WRITING_SHARE * fraction, text)
@@ -211,21 +203,28 @@ def export_files(task: dict[str, Any], connection: Connection) -> str:
         cancel.check()
         connection.progress(WRITING_SHARE + (1 - WRITING_SHARE) * fraction, "Packing")
 
-    try:
-        with _cancellable(connection) as cancel:
+    with _cancellable(connection) as cancel:
+        try:
             dataset, choice = _export_choice(task)
             dataset.sql(f"SET threads = {min(EXPORT_THREADS, limits.processors())}")
-            exports.export(
-                dataset, folder / name, **choice, filters=task["filters"], progress=writing, cancel=cancel
-            )
-            pack(folder / name, packed, name, packing)
-    except BaseException as error:
-        # The server does this too, but it may be gone.
-        shutil.rmtree(folder, ignore_errors=True)
-        if isinstance(error, OSError) and is_disk_full(error):
-            raise Failure(disk_is_full_text(folder.parent.parent), None) from None
-        raise
+            exports.export(dataset, files, **choice, filters=task["filters"], progress=writing, cancel=cancel)
+            pack(files, packed, name, packing)
+        except BaseException as error:
+            # In here, because without the server the system may end this process as soon as nothing is to be cancelled.
+            _remove(folder)
+            if isinstance(error, OSError) and is_disk_full(error):
+                raise Failure(disk_is_full_text(folder.parent.parent), None) from None
+            raise
     return str(packed)
+
+
+def _remove(folder: Path) -> None:
+    """The server does this too, but it may be gone."""
+    # The interruption of a cancel can come as late as now, and another one when the server ends after that.
+    for _ in range(3):
+        with suppress(plugins.Cancelled):
+            patient.remove_folder(folder)
+            return
 
 
 def _export_choice(task: dict[str, Any]) -> tuple[vz.Dataset, dict[str, Any]]:
@@ -261,15 +260,14 @@ def aero_import(task: dict[str, Any], connection: Connection) -> str:
 
 @contextmanager
 def _cancellable(connection: Connection) -> Iterator[plugins.Cancel]:
-    before = _tidy_up_first()
+    stay_with_server(True)
     cancel = plugins.Cancel()
     connection.on_cancel = cancel.cancel
     try:
         yield cancel
     finally:
         cancel.release()
-        if before is not None:  # the next task may be one that nothing else can stop
-            signal.signal(signal.SIGIO, before)
+        stay_with_server(False)  # the next task may be one that nothing else can stop
 
 
 TASKS = {

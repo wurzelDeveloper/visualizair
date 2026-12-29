@@ -30,7 +30,7 @@ export function NoDatasets({ settings, onImport }: { settings: ImportSettings; o
       {container && (
         <p>
           The page finds them in <code>/import</code>: start the container with the folder of your recordings
-          there, for example with <code>-v ~/recordings:/import:ro</code>.
+          there, for example with <code>{'-v "${HOME}/recordings:/import:ro"'}</code>.
         </p>
       )}
       {(settings.example || !container) && <Example command={settings.example} />}

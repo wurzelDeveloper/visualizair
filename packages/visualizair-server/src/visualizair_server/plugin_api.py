@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import mimetypes
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -29,6 +28,7 @@ from .models import (
     ResultInfo,
     ShowRequest,
 )
+from .pages import content_type
 from .results import Results
 
 ARROW = "application/vnd.apache.arrow.stream"
@@ -65,11 +65,8 @@ def plugin_routes(
             raise HTTPException(404, f"The plugin {plugin!r} has no file {path!r} in this version")
         file, is_this_version = found
         content = await asyncio.to_thread(file.read_bytes)
-        kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-        if file.suffix in (".js", ".mjs"):  # on Windows, other programs can change what mimetypes says
-            kind = "text/javascript"
         headers = {"cache-control": FIXED if is_this_version else "no-store"}
-        return Response(content, media_type=kind, headers=headers)
+        return Response(content, media_type=content_type(file.name), headers=headers)
 
     @api.post("/api/analyses/{plugin}/{analysis}", max_body_size=MAX_REQUEST)
     async def analyse(plugin: str, analysis: str, request: AnalysisRequest) -> Job:

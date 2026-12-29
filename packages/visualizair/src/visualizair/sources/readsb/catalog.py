@@ -10,6 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from visualizair.disk import walk
 from visualizair.sources.base import ReaderError
 from visualizair.sources.readsb.archives import BLOCK, ArchiveError, TarArchive, group_parts, is_tar_header
 
@@ -121,7 +122,9 @@ def _is_plain_tar(path: Path) -> bool:
     with path.open("rb") as file:
         head = file.read(BLOCK)
     if head[:2] == b"\x1f\x8b" and is_tar_header(_unpacked_start(path)):
-        raise ArchiveError(f"{path}: a compressed tar cannot be read in place. Decompress it first (gunzip).")
+        raise ArchiveError(
+            f"{path}: a compressed tar cannot be read in place. Decompress it first, for example with gunzip or 7-Zip."
+        )
     if path.suffix == ".tar" and not head.strip(b"\0"):
         raise ArchiveError(f"{path}: this archive is empty. Download it again.")
     return is_tar_header(head)
@@ -188,15 +191,14 @@ def _add_folder(catalog: Catalog, folder: Path, given: set[str]) -> None:
     """
     source = Source(folder, "folder")
     top_level = []
-    for directory, subfolders, names in os.walk(folder):
-        subfolders.sort()
-        for name in sorted(names):
-            path = Path(directory, name)
+    for directory, names in walk(folder):
+        for name in names:
+            path = directory / name
             if match := _TRACE_NAME.fullmatch(name):
                 source.members.append((match[1].lower(), Member(str(path), path.stat().st_size)))
             elif _ABOUT_NAME.search(name) and path.stat().st_size <= _MAX_ABOUT_BYTES:
                 source.from_adsb_lol |= bool(_ADSB_LOL.search(path.read_text("utf-8", "replace")))
-            elif directory == str(folder) and path.is_file() and not name.startswith("trace_recent_"):
+            elif directory == folder and path.is_file() and not name.startswith("trace_recent_"):
                 # A "recent" file repeats the end of the "full" file of the same aircraft.
                 top_level.append(path)
     if source.members:

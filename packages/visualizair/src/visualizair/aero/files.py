@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from zlib import error as zlib_error
 
 from .model import AeroError, Document
+from .store import suffix_of
 
 #: Far above any national file (the largest seen has 75 MB), far below what fills a disk.
 MAX_FILE_BYTES = 1 << 30
@@ -82,7 +83,7 @@ def _unpacked(archive: Path, folder: Path, check: Callable[[], None]) -> tuple[l
                     )
                     continue
                 # The name inside the archive is never used for a file here.
-                target = folder / f"{archive.stem[:40]}-{number}{name.suffix[:10]}"
+                target = folder / f"{archive.stem[:40]}-{number}{suffix_of(name)}"
                 total += _copy(opened, member, target, MAX_ZIP_BYTES - total, check)
                 documents.append(Document(target, _readable(f"{archive.name}/{name}")))
     except (zipfile.BadZipFile, zlib_error, EOFError, NotImplementedError) as error:

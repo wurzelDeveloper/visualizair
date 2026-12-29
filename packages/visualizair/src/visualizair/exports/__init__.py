@@ -21,11 +21,12 @@ import duckdb
 
 from .. import limits
 from ..dataset import Dataset, Level, version_of
+from ..disk import names_in
 from ..plugins.context import Cancel, Context, Progress
 from ..plugins.errors import ParameterError
 from ..plugins.run import prepared
 from ..plugins.scope import Scope, in_words
-from ..publish import publish, working_folder
+from ..publish import holds_one_of, publish, working_folder
 from ..sql import columns_of, ident, is_disk_full
 from . import columns as names
 from .about import FORMAT, FORMAT_VERSION, File, about_of, files_of, sheet_note, write_about
@@ -100,8 +101,9 @@ def export(
     _check_target(target, dataset, overwrite)
     cancel = cancel or Cancel()
     with (
-        _explained_failures(dataset, target),
         working_folder(target, "export") as work,
+        # Inside, because it looks at the disk before the files are deleted.
+        _explained_failures(dataset, target),
         _limited(dataset),
         prepared(dataset, cancel),
         chosen(dataset, scope, whole_flights, progress, cancel) as ctx,
@@ -127,7 +129,7 @@ def export(
         _check_recording(dataset)
         _check_target(target, dataset, overwrite)
         publish(finished, target, work, replace=target.exists())
-    return sorted(target.iterdir())
+    return sorted(target.iterdir(), key=lambda file: file.name)
 
 
 def preview(
@@ -182,7 +184,7 @@ def _check_target(target: Path, dataset: Dataset, overwrite: bool) -> None:
         return
     if not target.is_dir():
         raise ParameterError(f"{target} is a file. Choose a folder.")
-    if not any(target.iterdir()):
+    if not names_in(target):
         return
     about = about_of(target)
     if about is None:
@@ -191,11 +193,11 @@ def _check_target(target: Path, dataset: Dataset, overwrite: bool) -> None:
         )
     if not overwrite:
         raise ParameterError(f"{target} already exists. Choose another folder or allow overwriting.")
-    if dataset.path.resolve().is_relative_to(target.resolve()):
+    if holds_one_of(target, [dataset.path]):
         raise ParameterError(
             f"The dataset lies inside {target}, which would be replaced. Choose another folder."
         )
-    if others := sorted(path.name for path in target.iterdir() if path.name not in files_of(about)):
+    if others := [name for name in names_in(target) if name not in files_of(about)]:
         named = ", ".join(others[:5]) + (f" and {len(others) - 5:,} more" if len(others) > 5 else "")
         raise ParameterError(
             f"{target} holds more than the older export and will not be replaced, because this would be lost: {named}."
@@ -232,7 +234,7 @@ def _explained_failures(dataset: Dataset, target: Path) -> Iterator[None]:
         _check_recording(dataset)
         if not isinstance(error, duckdb.IOException | OSError):
             raise
-        if not is_disk_full(error):
+        if not is_disk_full(error, target.parent):
             if isinstance(error, OSError):
                 raise
             raise OSError(f"Reading or writing a file failed: {error}") from error

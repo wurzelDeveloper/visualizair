@@ -7,8 +7,8 @@ import { entryName, importMap, pluginTypes, sharedEntries } from './shared.ts';
 const server = '../../packages/visualizair-server/src/visualizair_server/';
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-// `npm run dev` shows the data of a running server: start `visualizair serve --no-open` and pass on what it prints,
-// VISUALIZAIR_SERVER=http://127.0.0.1:8765 VISUALIZAIR_TOKEN=... npm run dev
+// `npm run dev` shows the data of a running server: start `visualizair serve --no-open` and pass on what it prints in the
+// variables VISUALIZAIR_SERVER, such as http://127.0.0.1:8765, and VISUALIZAIR_TOKEN. web/README.md has the commands.
 const target = process.env.VISUALIZAIR_SERVER ?? 'http://127.0.0.1:8765';
 const token = process.env.VISUALIZAIR_TOKEN;
 const proxy = {

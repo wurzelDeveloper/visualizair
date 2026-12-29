@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { addPlugin, expect, startServer, test as base, ViewerPage, type Server } from './fixtures';
+import { addPlugin, expect, startServer, tabKey, test as base, ViewerPage, type Server } from './fixtures';
 import { WORK } from './paths';
 
 /** The recording "days" and the plugin "moves": both say what is in them. */
@@ -258,7 +258,7 @@ test('works with the keyboard alone', async ({ page, days }) => {
   await section(page, 'Runway use').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('checkbox', { name: /^landing/ })).toBeVisible({ timeout: 20_000 });
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(page.getByRole('checkbox', { name: /^EDDH/ })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(chips(page)).toHaveCount(2);

@@ -11,14 +11,16 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 import threading
 import time
 import zlib
+from functools import partial
 from pathlib import Path
 
 import duckdb
-from visualizair import plugins
+from visualizair import patient, plugins
 
 from .models import ResultInfo
 
@@ -46,9 +48,10 @@ class Results:
         if not _ID.fullmatch(id) or not (self._folder / id).exists():
             return None
         try:
-            info = self._read(self._folder / id, id)
-        except (OSError, ValueError, RecursionError):
-            self._remove(self._folder / id)
+            info = patient.patiently(lambda: self._read(self._folder / id, id))
+        except (OSError, ValueError, RecursionError) as error:
+            if not _is_busy(error):
+                self._remove(self._folder / id)
             return None
         with contextlib.suppress(OSError):
             os.utime(self._folder / id / "result.json")  # the time of the last use, see tidy
@@ -61,11 +64,12 @@ class Results:
             return False
         folder = self._folder / id
         try:
-            sums = json.loads((folder / _SUMS).read_bytes())
-            if all(_sum(folder / name) == number for name, number in sums.items()):
+            sums = json.loads(patient.patiently((folder / _SUMS).read_bytes))
+            if all(patient.patiently(partial(_sum, folder / name)) == sums[name] for name in sums):
                 return True
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as error:
+            if _is_busy(error):
+                return False
         self._remove(folder)
         return False
 
@@ -90,14 +94,14 @@ class Results:
             return None
         file = self._folder / id / f"{name}.{kind}"
         if kind == "csv" and not file.exists():
-            with tempfile.TemporaryDirectory(prefix=_WORK, dir=self._folder) as work:
+            with self._place_for_one_file() as work:
                 made = Path(work) / file.name
                 try:
                     plugins.write_csv(file.with_suffix(".parquet"), made)
                 except duckdb.Error:
                     self._remove(self._folder / id)
                     return None
-                made.replace(file)
+                patient.replace(made, file)
         return file
 
     def chart(self, id: str, number: int) -> Path | None:
@@ -109,11 +113,15 @@ class Results:
     def adopt(self, id: str, dataset: str, version: str) -> None:
         """A notebook knows only the folder of the dataset, not its name in this server."""
         file = self._folder / id / "result.json"
-        info = json.loads(file.read_bytes())
-        with tempfile.TemporaryDirectory(prefix=_WORK, dir=self._folder) as work:
+        info = json.loads(patient.patiently(file.read_bytes))
+        with self._place_for_one_file() as work:
             new = Path(work) / file.name
             new.write_text(json.dumps({**info, "dataset": dataset, "datasetVersion": version}), "utf-8")
-            new.replace(file)
+            patient.replace(new, file)
+
+    def _place_for_one_file(self) -> tempfile.TemporaryDirectory[str]:
+        # If something in it is in use at the end, ``clean`` removes it later.
+        return tempfile.TemporaryDirectory(prefix=_WORK, dir=self._folder, ignore_cleanup_errors=True)
 
     # --- Writing ------------------------------------------------------------------------------------------------
 
@@ -134,14 +142,14 @@ class Results:
         (work / "result" / _SUMS).write_text(json.dumps(sums), "utf-8")
         if self.find(id) is None:  # otherwise another server was faster
             try:
-                (work / "result").rename(self._folder / id)
+                patient.rename(work / "result", self._folder / id)
             except OSError:
                 if self.find(id) is None:
                     raise
         self.tidy(keep=id)
 
     def discard(self, work: Path) -> None:
-        shutil.rmtree(work, ignore_errors=True)
+        patient.remove_folder(work)
 
     def clean(self) -> None:
         """Remove what servers that were killed have left. Another one may be working now, so only what is old."""
@@ -162,16 +170,28 @@ class Results:
             for _, size, folder in sorted(found):
                 if total <= self._max_bytes:
                     return
-                if folder.name != keep:
-                    self._remove(folder)
+                if folder.name != keep and self._remove(folder, patience_s=0):
                     total -= size
 
-    def _remove(self, folder: Path) -> None:
-        """In one step for everybody else, so nobody finds half a result."""
-        with contextlib.suppress(OSError):
+    def _remove(self, folder: Path, patience_s: float | None = None) -> bool:
+        """In one step for everybody else, so nobody finds half a result. False if it is still there: Windows does not move
+        what somebody reads."""
+        try:
             trash = Path(tempfile.mkdtemp(prefix=_TRASH, dir=self._folder))
-            folder.rename(trash / "result")
+        except OSError:
+            return False
+        try:
+            patient.patiently(lambda: folder.rename(trash / "result"), patience_s)
+        except OSError:
+            return not folder.exists()
+        finally:
             shutil.rmtree(trash, ignore_errors=True)
+        return True
+
+
+def _is_busy(error: Exception) -> bool:
+    """Windows says so of a file that another program has open. That is no damage."""
+    return sys.platform == "win32" and isinstance(error, PermissionError)
 
 
 def _sum(file: Path) -> int:

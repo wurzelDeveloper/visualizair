@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from visualizair import shell
 from visualizair.plugins import (
     PluginError,
     Problem,
@@ -87,7 +88,7 @@ def test_a_folder_that_holds_no_plugin_is_named(tmp_path):
     assert [(problem.message, problem.hint) for problem in loaded.problems] == [
         # Somebody who has just made the folder has made no mistake.
         (
-            f"There is no plugin in {empty} yet. Begin one with: visualizair plugin new NAME --in {empty}",
+            f"There is no plugin in {empty} yet. Begin one with: visualizair plugin new NAME --in {shell.quote(str(empty))}",
             True,
         ),
         (f"{tmp_path / 'missing'} is not a folder", False),
@@ -99,7 +100,8 @@ def test_a_plugin_that_must_not_be_read_is_named_and_the_others_work(tmp_path):
     """So it is with a folder of another user, and with the SELinux label of another container."""
     write(tmp_path / "good", {"plugin.py": HEAD.format(id="good")})
     closed = write(tmp_path / "closed", {"plugin.py": HEAD.format(id="closed")})
-    (tmp_path / "lost+found").mkdir(0)
+    for name in ("lost+found", "System Volume Information"):
+        (tmp_path / name).mkdir(0)
     closed.chmod(0)
     try:
         loaded = load([tmp_path])
@@ -394,3 +396,8 @@ def test_importing_visualizair_loads_no_optional_package_and_no_plugin():
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert done.stdout.strip() in ("[]", "['numpy']"), done.stderr
+
+
+def test_companions_of_macos_are_no_profiles(tmp_path):
+    write(tmp_path / "a", {"plugin.py": HEAD.format(id="a"), "profiles/._x.toml": "\0"})
+    assert not load([tmp_path / "a"]).problems

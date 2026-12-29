@@ -10,7 +10,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from conftest import DEGREE, T0, SyntheticReader, table, track, write_points
+from conftest import DEGREE, T0, SyntheticReader, possible, table, track, write_points
 
 import visualizair as vz
 from visualizair.ingest import run
@@ -951,8 +951,8 @@ def test_the_result_does_not_depend_on_batches_or_file_order(tmp_path, monkeypat
 
 
 def test_odd_paths(tmp_path):
-    folder = tmp_path / "it's [a] *folder?"
-    file = write_points(folder / 'day "1" [x].synthetic', track())
+    folder = tmp_path / possible("it's [a] *folder?")
+    file = write_points(folder / possible('day "1" [x].synthetic'), track())
     write_points(folder / "day x.synthetic", track("other"))
     ds = vz.import_tracks(file, folder / "out [1]")
     assert [f["track_key"] for f in flights(ds)] == ["aa0001"]
@@ -1036,7 +1036,12 @@ def test_the_old_dataset_comes_back_if_the_new_one_cannot_take_its_place(tmp_pat
     with pytest.raises(type(failure)):
         vz.import_tracks(file, tmp_path / "out", overwrite=True)
     assert len(flights(vz.open(tmp_path / "out"))) == 1
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["in", "out"]
+    rest = {p.name for p in tmp_path.iterdir()} - {"in", "out"}
+    if isinstance(failure, KeyboardInterrupt):
+        assert not rest
+    else:  # nothing could be moved, so the finished one is where it was made
+        (place,) = rest
+        assert vz.open(tmp_path / place / "dataset").version
 
 
 @pytest.mark.parametrize(

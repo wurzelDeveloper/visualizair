@@ -17,6 +17,7 @@ import duckdb
 import pyarrow as pa
 
 from ..dataset import RESERVED_COLUMNS
+from ..disk import files_like
 from ..model import AIRCRAFT_SCHEMA, POINT_SCHEMA, REQUIRED, SOURCE_FLIGHT_SCHEMA
 from ..sources.base import ImportOptions, Inspection, ReaderError, TrackData
 from ..sql import columns_of, ident, in_area, is_disk_full, literal, parquet
@@ -89,7 +90,7 @@ class Stage:
         except duckdb.Error as error:
             if failures:
                 raise failures[0] from None
-            if isinstance(error, _NOT_THE_INPUT) or is_disk_full(error):
+            if isinstance(error, _NOT_THE_INPUT) or is_disk_full(error, self.folder):
                 raise
             raise ReaderError(f"Reading the input failed: {error}") from error
         for tables, table, schema in (
@@ -116,14 +117,14 @@ class Stage:
         return column
 
     def bucket_files(self, bucket: int) -> list[Path]:
-        return sorted(self.folder.glob(f"group=*/bucket={bucket}/*.parquet"))
+        return files_like(self.folder, f"group=*/bucket={bucket}/*.parquet")
 
     def usable_rows(self) -> int:
         return self._rows_per_rule().get(None, 0)
 
     def _rows_per_rule(self) -> dict[int | None, int]:
         """Rows by the number of the rule that removes them; the usable ones under None."""
-        if not any(self.folder.glob("group=*/bucket=*/*.parquet")):
+        if not files_like(self.folder, "group=*/bucket=*/*.parquet"):
             return {}
         return dict(
             self.con.execute(f"SELECT removed_by, count(*) FROM {self.files()} GROUP BY ALL").fetchall()
@@ -131,7 +132,7 @@ class Stage:
 
     def files(self) -> str:
         """All staged rows, as a table function call; there must be some."""
-        return parquet(sorted(self.folder.glob("group=*/bucket=*/*.parquet")), union_by_name=True)
+        return parquet(files_like(self.folder, "group=*/bucket=*/*.parquet"), union_by_name=True)
 
     def extras(self) -> list[Extra]:
         """Further columns with the type that fits all groups and a name that is free in the dataset."""
@@ -148,7 +149,7 @@ class Stage:
 
     def _check_types(self) -> None:
         """Numbers and text can be stored together as text, but not, for example, numbers and lists."""
-        files = [sorted(group.glob("bucket=*/*.parquet")) for group in sorted(self.folder.glob("group=*"))]
+        files = [files_like(group, "bucket=*/*.parquet") for group in sorted(self.folder.glob("group=*"))]
         first_files = [of_group[0] for of_group in files if of_group]
         types = [columns_of(self.con, parquet([file])) for file in first_files]
         for column, name in self.labels.items():

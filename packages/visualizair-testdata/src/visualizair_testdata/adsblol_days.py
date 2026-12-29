@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import visualizair as vz
+from visualizair import patient
 from visualizair.ingest.run import check_target
 from visualizair.sources.readsb import ADSB_LOL_LICENCE
 
@@ -89,7 +90,7 @@ def adsblol(
             )
         except vz.ReaderError:
             # Perhaps a part of the archive was not published yet. The next run asks GitHub again.
-            (folder / _NOTES).unlink(missing_ok=True)
+            patient.unlink(folder / _NOTES)
             raise
         if not keep:
             _tidy(folder, found)
@@ -202,7 +203,7 @@ def _current(day: dt.date, folder: Path, say: Callable[[str], None]) -> Day:
     if known and (old := set(known.files) - set(found.files)):
         for file in old:
             for name in (file.name, f"{file.name}.part"):
-                (folder / name).unlink(missing_ok=True)
+                patient.unlink(folder / name)
         say(
             "The files of this day on GitHub are others than at the last try. They are downloaded from the beginning."
         )
@@ -267,4 +268,4 @@ def _announcement(day: Day, folder: Path, area: vz.Area | None) -> str:
 def _tidy(folder: Path, day: Day) -> None:
     """Delete what this download wrote."""
     for name in (*(file.name for file in day.files), _NOTES):
-        (folder / name).unlink(missing_ok=True)
+        patient.unlink(folder / name)

@@ -5,6 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { type AreaColors, AreaTool } from './areaTool.ts';
 import { basemapStyle } from './basemap.ts';
+import { pinchAsWheel } from './pinch.ts';
 import { PixelRatio } from './pixelRatio.ts';
 import { type Box, cameraFor } from './state.ts';
 import type { Camera, ResolvedStyle } from './types.ts';
@@ -127,6 +128,7 @@ export class Stage {
       },
     });
     this.pixelRatio = new PixelRatio(map);
+    pinchAsWheel(map.getCanvasContainer());
 
     map.on('move', () => options.onCamera(this.camera));
     map.on('mousemove', ({ point }) => options.onPointer(point.x, point.y));

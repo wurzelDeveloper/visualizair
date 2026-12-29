@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import shlex
 import sys
 import threading
 import time
@@ -14,7 +13,9 @@ from concurrent.futures import Future, wait
 from pathlib import Path
 from typing import Any
 
+from .. import shell
 from ..dataset import Dataset, open_dataset
+from ..disk import files_like
 from ..exports.terms import terms
 from ..model import FT
 from .check import check_plugin
@@ -269,15 +270,13 @@ def _other_parts(plugin: Plugin) -> list[str]:
     if plugin.web_folder:
         parts.append("layers and panels for the page")
     if plugin.folder:
-        parts += [
-            f"table profile {file.stem}" for file in sorted((plugin.folder / "profiles").glob("*.toml"))
-        ]
+        parts += [f"table profile {file.stem}" for file in files_like(plugin.folder / "profiles", "*.toml")]
     return parts
 
 
 def _new(args: argparse.Namespace) -> int:
-    folder = create_plugin(args.name, args.folder, args.typescript)
-    path = shlex.quote(str(folder))
+    folder = _as_others_see_it(create_plugin(args.name, args.folder, args.typescript))
+    path = shell.quote(str(folder))
     own = "" if args.folder is None else f" --plugins {path}"
     print(f"Created {folder}")
     print("\nTry it:")
@@ -289,8 +288,19 @@ def _new(args: argparse.Namespace) -> int:
         " Save a file and the page reloads it."
     )
     if args.typescript:
-        print(f"The web part is built from src/index.ts: cd {path} && npm install && npm run watch")
+        # Without cd and &&, which not every terminal of Windows understands. And "npm" alone is a script that it often refuses.
+        npm = "npm.cmd" if sys.platform == "win32" else "npm"
+        print("The web part is built from src/index.ts:")
+        print(f"  {npm} --prefix {path} install")
+        print(f"  {npm} --prefix {path} run watch")
     return 0
+
+
+def _as_others_see_it(folder: Path) -> Path:
+    """Python from the Microsoft Store writes into a folder of its own what should be below AppData. Only there an editor
+    finds it."""
+    real = Path(os.path.realpath(folder)) if sys.platform == "win32" else folder
+    return real if "LocalCache" in real.parts else folder
 
 
 def _check(args: argparse.Namespace) -> int:

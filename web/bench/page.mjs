@@ -4,7 +4,7 @@
  *   npm run build
  *   visualizair serve FOLDER... --no-open        (prints the address with the token)
  *   node web/bench/page.mjs ADDRESS DATASET [--gpu intel|nvidia] [--runs 3] [--scenes still,pan,...]
- *        [--density KM] [--plain] [--state JSON] [--shot FOLDER]
+ *        [--density KM] [--plain] [--state JSON-or-FILE] [--shot FOLDER]
  *
  * Frame rates count finished frames: after each one a pixel is read back, which waits for the graphics card. So they are
  * lower than what the browser reaches when it works on two frames at once, never higher. Each run is a new browser.
@@ -12,9 +12,11 @@
  * its speed; "wake" is the first second of a movement without it. In "pan" and "wake" the page may draw with fewer pixels
  * while it is slow, as for a user; the smallest share it used is printed. --plain leaves out the selected flight and with
  * it the details panel. --density opens a density map with cells of about that width first, which hides the tracks.
- * --state sets a part of the state first, for example '{"recurring": {"days": null, "from": 21600, "to": 32400, "zone": "UTC"}}'.
+ * --state sets a part of the state first, for example '{"recurring": {"days": null, "from": 21600, "to": 32400, "zone": "UTC"}}',
+ * or the name of a file with it: Windows PowerShell 5.1 would take the quotation marks away.
  * --shot saves one picture per scene.
  */
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { launch, median, quiet } from './browser.mjs';
 
@@ -226,7 +228,8 @@ for (let run = 0; run < Number(values.runs); run++) {
     await page.getByRole('group', { name: /Altitude and ground speed/ }).waitFor();
   }
   if (values.state) {
-    await page.evaluate((state) => window.bench.viewer.store.set(state), JSON.parse(values.state));
+    const text = values.state.startsWith('{') ? values.state : readFileSync(values.state, 'utf8');
+    await page.evaluate((state) => window.bench.viewer.store.set(state), JSON.parse(text));
   }
   if (values.density) {
     const cells = await page.evaluate(async (width) => {

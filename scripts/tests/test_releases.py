@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import build_wheels  # noqa: E402
 import check_wheels  # noqa: E402
 
 # --- Packages ---------------------------------------------------------------------------------------------------
@@ -64,6 +65,33 @@ def test_a_stray_file_in_a_wheel(tmp_path, capsys, file):
     build(tmp_path, wheel={"visualizair_server": [f"visualizair_server/{file}"]})
     assert check_wheels.main(tmp_path) == 1
     assert f"any.whl contains visualizair_server/{file}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("system", "npm"), [("linux", "npm"), ("darwin", "npm"), ("win32", "npm.cmd")])
+def test_the_build_on_each_system(tmp_path, monkeypatch, system, npm):
+    """The steps in their order, and that the first failure ends them."""
+    ran = []
+
+    def run(command, cwd):
+        ran.append(" ".join(command))
+        return subprocess.CompletedProcess(command, 7 if ran[-1].endswith("visualizair-server") else 0)
+
+    monkeypatch.setattr(build_wheels, "ROOT", tmp_path)
+    monkeypatch.setattr(build_wheels.sys, "platform", system)
+    monkeypatch.setattr(build_wheels.shutil, "which", lambda name: name)
+    monkeypatch.setattr(build_wheels.subprocess, "run", run)
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist/old.whl").touch()
+    with pytest.raises(SystemExit, match="7"):
+        build_wheels.main(["v0.1.0"])
+    assert not (tmp_path / "dist").exists()
+    assert ran == [
+        f"{sys.executable} scripts/check_versions.py v0.1.0",
+        f"{npm} ci --ignore-scripts --no-audit --no-fund",
+        f"{npm} run build",
+        "uv build --out-dir dist packages/visualizair",
+        "uv build --out-dir dist packages/visualizair-server",
+    ]
 
 
 def test_a_file_that_is_missing(tmp_path, capsys):

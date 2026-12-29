@@ -32,7 +32,14 @@ def process(ctx: vz.Context):
     """Tells which process this is, and for how many analyses it has been used."""
     global runs
     runs += 1
-    return vz.Result(facts={"pid": os.getpid(), "runs": runs, "cwd": os.getcwd()})
+    return vz.Result(facts={"pid": os.getpid(), "runs": runs, "cwd": os.getcwd(), "gives way": _gives_way()})
+
+
+def _gives_way() -> int:
+    if sys.platform != "win32":
+        return os.nice(0)
+    this = ctypes.c_void_p(-1)
+    return ctypes.windll.kernel32.GetPriorityClass(this)
 
 
 @analysis
@@ -92,6 +99,10 @@ def leave(ctx: vz.Context):
 
 @analysis
 def crash(ctx: vz.Context):
+    if sys.platform == "win32":  # there ctypes makes an error of a crash, but not in a thread of the system
+        system = ctypes.WinDLL("kernel32")
+        system.CreateThread(None, 0, ctypes.c_void_p(16), None, 0, None)
+        time.sleep(60)
     ctypes.string_at(0)
 
 
@@ -134,7 +145,7 @@ def much_progress(ctx: vz.Context):
 def raw_output(ctx: vz.Context):
     """What would break the messages to the server if they shared the standard output."""
     os.write(1, b'{"type": "done", "id": 1}\n')
-    subprocess.run(["echo", "from a child"], check=True)
+    subprocess.run([sys.executable, "-c", "print('from a child')"], check=True)
     sys.stdin.read()
     raise ValueError("end")
 
@@ -147,12 +158,12 @@ def leaves_a_thread(ctx: vz.Context):
 
 @analysis
 def leaves_a_process(ctx: vz.Context):
-    child = subprocess.Popen(["sleep", "60"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     return vz.Result(facts={"pid": os.getpid(), "child": child.pid})
 
 
 @analysis
 def waits_with_a_process(ctx: vz.Context, p: Params):
-    child = subprocess.Popen(["sleep", "60"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     ctx.progress(0.25, f"{os.getpid()} {child.pid}")
     time.sleep(p.seconds)

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import type { InspectionAnswer, Job } from '@visualizair/sdk';
+import { ApiError, type InspectionAnswer, type Job } from '@visualizair/sdk';
 import { ServicesContext } from '../src/hooks';
 import { type ImportProcess, useImport } from '../src/imports/useImport';
 
@@ -71,4 +71,44 @@ it('looks at the files once more after a column got a meaning, and shows what it
   );
   await step(({ begin }) => begin(false));
   expect(onDone).toHaveBeenCalledWith('mine');
+});
+
+it('remembers the name that the server refuses, so that the form can offer to replace it', async () => {
+  const { step, state, imports, onDone } = await setup(() =>
+    Promise.resolve({ ...job, state: 'done', result: 'Hamburg' }),
+  );
+  imports.start.mockRejectedValueOnce(new ApiError('There is already something called Hamburg.', 409));
+  await step(({ rename }) => rename('Hamburg'));
+  await step(({ begin }) => begin(false));
+  expect(state()).toMatchObject({ step: 'form', taken: 'Hamburg', busy: false });
+  await step(({ begin }) => begin(true));
+  expect(imports.start).toHaveBeenLastCalledWith(expect.objectContaining({ overwrite: true }));
+  expect(onDone).toHaveBeenCalledWith('Hamburg');
+});
+
+it('does not offer to replace what another tab is still importing', async () => {
+  const { step, state, imports, onDone } = await setup(() =>
+    Promise.resolve({ ...job, state: 'done', result: 'hamburg' }),
+  );
+  imports.start.mockRejectedValueOnce(new ApiError('hamburg is being imported already.', 423));
+  await step(({ rename }) => rename('hamburg'));
+  await step(({ begin }) => begin(false));
+  expect(state()).toMatchObject({
+    ...{ step: 'form', taken: null, busy: false },
+    mistake: { message: 'hamburg is being imported already.' },
+  });
+  await step(({ begin }) => begin(false));
+  expect(onDone).toHaveBeenCalledWith('hamburg');
+});
+
+it('forgets that a name was refused as soon as the server accepts it', async () => {
+  // Somebody has removed the folder. Now this import fails for a reason of its own.
+  const error = { message: 'The file is damaged', detail: null };
+  const { step, state, imports } = await setup(() => Promise.resolve({ ...job, state: 'failed', error }));
+  imports.start.mockRejectedValueOnce(new ApiError('There is already something called hamburg.', 409));
+  await step(({ rename }) => rename('hamburg'));
+  await step(({ begin }) => begin(false));
+  expect(state().taken).toBe('hamburg');
+  await step(({ begin }) => begin(false));
+  expect(state()).toMatchObject({ step: 'form', taken: null, mistake: { message: 'The file is damaged' } });
 });

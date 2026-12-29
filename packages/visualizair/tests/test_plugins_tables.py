@@ -282,3 +282,8 @@ def test_frames_of_pandas_and_polars():
     assert table_of("t", lazy.collect()).head(2) == [{"s": "x", "n": 1}, {"s": None, "n": 2}]
     with pytest.raises(PluginError, match="collect"):
         table_of("t", lazy)
+
+
+def test_a_table_named_like_a_device_of_windows():
+    with pytest.raises(PluginError, match="Windows allows no file with this name"):
+        table_of("Aux", pa.table({"n": [1]}))

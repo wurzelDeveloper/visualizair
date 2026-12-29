@@ -8,7 +8,9 @@ import os
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
+from visualizair import patient
 from visualizair.plugins import servers_folder
 
 
@@ -20,9 +22,13 @@ def announced(address: str, token: str, port: int) -> Iterator[None]:
     try:
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, new = tempfile.mkstemp(dir=file.parent)  # with the rights 600 from the beginning
-        with os.fdopen(handle, "w") as stream:
-            stream.write(content)
-        os.replace(new, file)
+        try:
+            with os.fdopen(handle, "w") as stream:
+                stream.write(content)
+            patient.replace(Path(new), file)
+        except OSError:
+            patient.unlink(Path(new))  # it holds the token
+            raise
     except OSError:  # a read-only home folder is no reason not to show the map
         yield
         return
@@ -31,4 +37,4 @@ def announced(address: str, token: str, port: int) -> Iterator[None]:
     finally:
         with contextlib.suppress(OSError):
             if file.read_text() == content:
-                file.unlink()
+                patient.unlink(file)

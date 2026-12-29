@@ -10,12 +10,21 @@ This is the reference for notebooks and the command line. If you are new, start 
 ## Install
 
 [Getting started](../../docs/getting-started.md#3-with-python) installs the engine together with the page. For notebooks alone the
-engine is enough. In the root of the repository, with Python 3.11 or newer:
+engine is enough. In the root of the repository, with Python 3.11 to 3.14:
 
 ```sh
-python3 -m venv ~/visualizair-env
+python3 -m venv "${HOME}/visualizair-env"
 . ~/visualizair-env/bin/activate
 pip install ./packages/visualizair
+```
+
+On Windows, type this in PowerShell instead of the first two lines. The second line allows the third one, in this window only.
+If `py --version` shows a Python newer than 3.14, write `py -3.14`:
+
+```powershell
+py -m venv "$HOME\visualizair-env"
+Set-ExecutionPolicy -Scope Process RemoteSigned -Force
+& "$HOME\visualizair-env\Scripts\Activate.ps1"
 ```
 
 With Docker, every command below works behind `docker run --rm -v vz-data:/data visualizair`, see
@@ -146,8 +155,7 @@ The filters of the page are there as well: `scope=vz.Scope(...)` in Python, flag
 runway 23 of Hamburg on a weekday morning:
 
 ```sh
-visualizair run density.map eddh --days Mon-Fri --time 06:00-09:00 --zone Europe/Berlin \
-    --attributes airports.runways "movement = 'landing' AND airport = 'EDDH' AND runway = '23'"
+visualizair run density.map eddh --days Mon-Fri --time 06:00-09:00 --zone Europe/Berlin --attributes airports.runways "movement = 'landing' AND airport = 'EDDH' AND runway = '23'"
 ```
 
 `airports.runways` is an **attribute of flights**: a table with one row for each landing and take-off, that a plugin
@@ -202,9 +210,13 @@ Real days with 6 million positions take 3 seconds as Parquet and 6 as CSV.
 
 ## Airspaces and navaids
 
+`fetch` downloads from openAIP, by country. It is the only command that uses the internet. `add` takes files with AIXM 5.1 or GeoJSON, and `inspect`
+shows what is in one:
+
 ```sh
-visualizair aero fetch DE AT                                  # openAIP, by country; the only command that uses the internet
-visualizair aero add airspaces.xml --title "My country"       # AIXM 5.1 or GeoJSON; 'inspect' shows what is in a file
+visualizair aero fetch DE AT
+visualizair aero inspect airspaces.xml
+visualizair aero add airspaces.xml --title "My country"
 visualizair aero list
 ```
 
@@ -341,7 +353,8 @@ In this folder:
 ```sh
 uv sync
 uv run pytest
-uv run ruff check && uv run ruff format --check
+uv run ruff check
+uv run ruff format --check
 ```
 
 Tests use small synthetic tracks and made-up airspaces only. Never add recorded data: most of it may not be passed on,

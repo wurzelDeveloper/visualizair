@@ -29,6 +29,12 @@ def export(dataset, out, *, filters=(), progress=None, cancel=None, **choice):
             time.sleep(0.02)
         (out / "points.csv").unlink()
         out.rmdir()
+    if how == "pack slowly":  # half a second for each of 12 MB
+        out.mkdir(parents=True)
+        (out / "points.csv").write_bytes(bytes(12 << 20))
+        check = cancel.check
+        cancel.check = lambda: time.sleep(0.5) or check()
+        return None
     if how == "stubborn":
         out.mkdir(parents=True)
         (out / "points.csv").write_text("half")

@@ -118,6 +118,8 @@ def parse_all(
 ) -> Iterator[GroupResult]:
     """Results in the order of ``groups``. Closing the iterator, or an error, ends the worker processes."""
     processes = min(processes, len(groups))
+    if sys.platform == "win32":
+        processes = min(processes, 61)  # more are not possible there
     if processes <= 1:
         try:
             for group in groups:

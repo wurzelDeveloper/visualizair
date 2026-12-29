@@ -7,6 +7,7 @@ import sys
 import time
 
 import visualizair as vz
+from visualizair.terminal import LiveLine
 
 from .adsblol_days import adsblol, download_folder
 from .example_day import example
@@ -109,7 +110,7 @@ class _ProgressLine:
     """Progress on standard error: one line that is rewritten in a terminal, a line per step elsewhere."""
 
     def __init__(self) -> None:
-        self._live = sys.stderr.isatty()
+        self._live = LiveLine() if sys.stderr.isatty() else None
         self._start = time.monotonic()
         self._last = ""
         self._next = 0.0
@@ -125,12 +126,7 @@ class _ProgressLine:
         now = time.monotonic()
         step = text.split()[0]
         if self._live:
-            print(
-                f"\r\033[K{fraction:4.0%} {now - self._start:5.0f} s  {text[:100]}",
-                end="",
-                file=sys.stderr,
-                flush=True,
-            )
+            self._live.show(f"{fraction:4.0%} {now - self._start:5.0f} s  {text[:100]}")
         elif step != self._last or now > self._next:  # in a log a download still shows that it is alive
             self._next = now + 30
             print(f"{fraction:4.0%}  {text}", file=sys.stderr, flush=True)

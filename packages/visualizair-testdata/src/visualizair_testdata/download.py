@@ -12,13 +12,14 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from visualizair import ReaderError
+from visualizair import ReaderError, patient
+from visualizair.secure import certificate_problem, https_handler
 
 if os.name == "nt":
     import msvcrt
@@ -80,7 +81,8 @@ def ask(url: str) -> Any:
         raise _refused(error) from None
     except _BROKEN as error:
         raise DownloadError(
-            f"GitHub cannot be reached ({_reason(error)}). Is this computer online?"
+            certificate_problem(error, "GitHub")
+            or f"GitHub cannot be reached ({_reason(error)}). Is this computer online?"
         ) from None
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise DownloadError(_NO_SENSE) from None
@@ -118,9 +120,10 @@ def alone(folder: Path) -> Iterator[None]:
         yield
     finally:
         opened.close()
-        file.unlink(missing_ok=True)
-        if not any(folder.iterdir()):
-            folder.rmdir()
+        with suppress(OSError):  # what stays does no harm
+            patient.unlink(file)
+            if not any(folder.iterdir()):
+                patient.patiently(folder.rmdir)
 
 
 def fetch(file: RemoteFile, folder: Path, progress: Progress) -> Path:
@@ -133,7 +136,7 @@ def fetch(file: RemoteFile, folder: Path, progress: Progress) -> Path:
     part = folder / f"{file.name}.part"
     have = part.stat().st_size if part.exists() else 0
     if have > file.size:
-        part.unlink()
+        patient.unlink(part)
         have = 0
     pauses = iter(PAUSES_S)
     while have < file.size:
@@ -146,6 +149,8 @@ def fetch(file: RemoteFile, folder: Path, progress: Progress) -> Path:
         except _BROKEN as error:
             if isinstance(error, OSError) and error.errno == errno.ENOSPC:
                 raise _disk_full(folder, file.size - part.stat().st_size) from None
+            if problem := certificate_problem(error, "GitHub"):
+                raise DownloadError(problem) from None
             size = part.stat().st_size if part.exists() else 0
             if size > have:
                 pauses = iter(PAUSES_S)
@@ -161,11 +166,11 @@ def fetch(file: RemoteFile, folder: Path, progress: Progress) -> Path:
     if file.sha256:
         progress(1.0, f"Checking {file.name}")
         if _sha256(part) != file.sha256:
-            part.unlink()
+            patient.unlink(part)
             raise DownloadError(
                 f"{file.name} was damaged on its way and has been deleted. Run the same command again."
             )
-    part.replace(target)
+    patient.replace(part, target)
     return target
 
 
@@ -212,7 +217,7 @@ class _Followed(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_Followed)
+_OPENER = urllib.request.build_opener(https_handler(), _Followed)
 
 
 def _open(url: str, headers: dict[str, str] | None = None) -> http.client.HTTPResponse:

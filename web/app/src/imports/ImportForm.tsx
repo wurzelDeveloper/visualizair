@@ -20,6 +20,11 @@ interface ImportFormProps {
   onName: (name: string) => void;
   /** Names that are taken. */
   datasets: string[];
+  /**
+   * One more, by the word of the server. Windows and macOS take "Hamburg" and "hamburg" for the same folder. It may be
+   * free again in the meantime, so another attempt without replacing is allowed: the server decides.
+   */
+  taken: string | null;
   busy: boolean;
   /** What the server said to the last attempt. */
   mistake: string | null;
@@ -31,14 +36,15 @@ const SIDES = ['West', 'South', 'East', 'North'];
 
 /** What was found in the files, what is unclear, and what the dataset shall be called. */
 export function ImportForm(props: ImportFormProps) {
-  const { found, answers, onAnswers, name, onName, datasets, busy, mistake, onBack, onImport } = props;
+  const { found, answers, onAnswers, name, onName, datasets, taken, busy, mistake, onBack, onImport } = props;
   const id = useId();
   const [tried, setTried] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
-  const exists = datasets.includes(name);
+  const isListed = datasets.includes(name);
+  const exists = isListed || name === taken;
   const open = found.questions.filter((question) => !answers.questions[questionKey(question)]?.trim());
   const wrongName =
-    nameMistake(name) ?? (exists && !overwrite ? 'There is a dataset with this name already.' : null);
+    nameMistake(name) ?? (isListed && !overwrite ? 'There is a dataset with this name already.' : null);
   const wrongArea = areaMistake(answers.area);
   const set = (patch: Partial<Answers>) => onAnswers({ ...answers, ...patch });
   return (

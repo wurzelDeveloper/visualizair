@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import threading
 from collections.abc import Iterable, Sequence
 from functools import cached_property
@@ -21,6 +22,7 @@ from visualizair.sources.base import ReaderError
 
 from . import __version__
 from .models import ChunkInfo, DatasetDetail, DatasetSummary, SourceInfo
+from .places import is_elsewhere, is_same, no_folder
 
 #: Threads of DuckDB per dataset. More make a chunk only a little faster, and the browser needs processors too.
 QUERY_THREADS = 8
@@ -93,7 +95,7 @@ class Library:
         self._roots = [Path(path).expanduser().absolute() for path in paths]
         for root in self._roots:
             if not root.is_dir():
-                raise ReaderError(f"{root} is not a folder")
+                raise ReaderError(no_folder(root))
         #: Datasets and folders that cannot be shown, and why.
         self.problems: list[str] = []
         self._entries: dict[str, Entry] = {}
@@ -111,8 +113,11 @@ class Library:
     def at(self, path: str | Path) -> Entry | None:
         """The dataset in this folder, whichever way leads there."""
         try:
-            wanted = Path(path).resolve()
-            return next((entry for entry in self.entries() if entry.path.resolve() == wanted), None)
+            wanted = Path(path)
+            places = [entry.path for entry in self.entries()]
+            if not wanted.is_absolute() or is_elsewhere(wanted, (*places, *(p.resolve() for p in places))):
+                return None
+            return next((entry for entry in self.entries() if is_same(entry.path, wanted)), None)
         except (OSError, ValueError, RuntimeError):
             return None
 
@@ -161,7 +166,7 @@ class Library:
             if MANIFEST in names:
                 yield root
             else:
-                yield from (root / name for name in sorted(names) if not name.startswith("."))
+                yield from (root / name for name in sorted(names) if not _is_of_the_system(name))
 
     def _id_of(self, path: Path) -> str:
         """The name of the folder if it can stand in an address, otherwise what is left of it and a hash of the name.
@@ -176,6 +181,12 @@ class Library:
                 id = f"{id}-{_digest(str(path))}"
             self._ids[path] = id
         return self._ids[path]
+
+
+def _is_of_the_system(name: str) -> bool:
+    """Hidden, or on Windows one of the folders at the top of a disk that nobody may open."""
+    names = (".", "$", "System Volume Information") if sys.platform == "win32" else (".",)
+    return name.startswith(names)
 
 
 def _check_readable(folder: Path) -> None:

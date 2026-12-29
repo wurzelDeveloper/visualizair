@@ -1,12 +1,12 @@
 """What differs in a container. The image itself is checked in ``docker/``."""
 
 import platform
-import shlex
 from dataclasses import replace
 from importlib.metadata import EntryPoint
 
 import pytest
-from conftest import HOST, TOKEN
+from conftest import HOST, OUTSIDE, TOKEN
+from conftest import words as split_words
 from starlette.testclient import TestClient
 from test_command import start, stop
 
@@ -45,7 +45,7 @@ def test_the_page_learns_how_to_get_an_example(settings, tmp_path, has_example):
     if not has_example:
         assert told["example"] is None
         return
-    words = shlex.split(told["example"])  # copied into a terminal, the folder has to stay one word
+    words = split_words(told["example"])  # copied into a terminal, the folder has to stay one word
     assert words == ["visualizair", "testdata", "example", "--out", str(folder / "example-day")]
 
 
@@ -60,10 +60,10 @@ def test_in_a_container_the_command_goes_into_it(settings, tmp_path, monkeypatch
 def test_a_forbidden_folder_names_the_way_that_exists(tmp_path, monkeypatch):
     here = Imports.allowed(tmp_path, [tmp_path], False, [tmp_path])
     with pytest.raises(Refused, match="--import-from"):
-        here.listing("/usr")
+        here.listing(OUTSIDE)
     monkeypatch.setenv(container.VARIABLE, "1")
     with pytest.raises(Refused, match="Mount the folder with your files at /import"):
-        here.listing("/usr")
+        here.listing(OUTSIDE)
 
 
 def test_the_terminal_warns_of_other_computers_only_outside(tmp_path):

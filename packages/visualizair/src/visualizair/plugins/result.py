@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime as dt
 import html
 import json
 import math
 import numbers
 import os
-import shutil
 import sys
 import tempfile
-import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,11 +19,13 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from .. import patient
 from ..style.colors import suggest
 from .chart_check import check_chart
 from .errors import PluginError
 from .layers import Hexagons, Layer, Look, layer_of, specifications
 from .page import MAX_ROWS, page_table, write_arrow
+from .recurring import clock_at
 from .scope import Scope, in_words
 from .tables import Column, Table, plain_value
 
@@ -137,7 +138,7 @@ class Result:
             info = self._write(unfinished, meta or {})
             _replace(folder, unfinished)
         except BaseException:
-            shutil.rmtree(unfinished, ignore_errors=True)
+            patient.remove_folder(unfinished)
             raise
         return info
 
@@ -355,12 +356,17 @@ def _vega_lite(spec: Any) -> dict[str, Any]:
 
 def _replace(folder: Path, new: Path) -> None:
     if not folder.exists():
-        new.rename(folder)
+        patient.rename(new, folder)
         return
-    old = Path(tempfile.mkdtemp(prefix=".unfinished-", dir=folder.parent))
-    folder.rename(old / "old")
-    new.rename(folder)
-    shutil.rmtree(old, ignore_errors=True)
+    aside = Path(tempfile.mkdtemp(prefix=".unfinished-", dir=folder.parent))
+    old = aside / "old"
+    try:
+        patient.rename(folder, old)
+        patient.rename(new, folder)
+    finally:
+        if old.exists() and not folder.exists():
+            patient.rename(old, folder)
+        patient.remove_folder(aside)
 
 
 # --- Text -------------------------------------------------------------------------------------------------------
@@ -398,7 +404,8 @@ def _cell(value: Any, table: Table, name: str) -> str:
         utc = value.astimezone(dt.UTC) if value.tzinfo else value
         return f"{utc:%Y-%m-%d %H:%M:%S}"
     if column.kind == "time" and isinstance(value, (int, float)) and math.isfinite(value):
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(value))
+        with contextlib.suppress(OverflowError):  # a number that is no time
+            return f"{clock_at(math.floor(value)):%Y-%m-%d %H:%M:%S}"
     # Ids are names, not amounts: without commas.
     text = str(value) if name.endswith("_id") and value is not None else format_value(value, column.decimals)
     return text if len(text) <= 40 else f"{text[:39]}…"

@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-import shutil
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -15,9 +14,10 @@ from typing import Any
 
 import duckdb
 
-from .. import __version__, limits
+from .. import __version__, limits, patient
 from ..dataset import FORMAT, FORMAT_VERSION, MANIFEST, Dataset, is_dataset
-from ..publish import publish, working_folder
+from ..disk import files_in
+from ..publish import holds_one_of, publish, working_folder
 from ..sources.base import ImportOptions, Inspection, Licence, Question, ReadContext, ReaderError, find_reader
 from ..sql import MACROS, is_disk_full, literal, switch_off_progress_bar
 from . import write
@@ -112,7 +112,7 @@ def check_target(target: Path, inputs: Sequence[Path], overwrite: bool) -> None:
         raise ReaderError(
             f"{target} is not a visualizair dataset and will not be replaced. Choose another folder."
         )
-    if any(path.resolve().is_relative_to(target) for path in inputs):
+    if holds_one_of(target, inputs):
         raise ReaderError(f"The input lies inside {target}, which would be replaced. Choose another folder.")
 
 
@@ -126,7 +126,7 @@ def _explained_failures(options: ImportOptions, target: Path) -> Iterator[None]:
             f"The import ran out of memory at {options.memory_limit or f'{_memory(options) / 1e9:.2g}GB'}. Raise memory_limit or lower threads. ({error})"
         ) from error
     except duckdb.IOException as error:
-        if is_disk_full(error):
+        if is_disk_full(error, target.parent):
             raise OSError(
                 f"The disk with {target.parent} is full. An import needs free space of three to six times the size of the "
                 f"finished dataset. ({error})"
@@ -200,14 +200,14 @@ def _import(
             group.inspection.notes.append,
         )
         stage.add(number, reader.read(group.inspection, options, context))
-        shutil.rmtree(scratch)
+        patient.remove_folder(scratch)
 
     _require_rows(stage, reported)
     extras = stage.extras()
     slot = _days_per_slot(con, stage, options)
     counts = _process(con, stage, extras, options, work / "points", slot, _part(progress, 0.2, 0.55))
     edges = find_edges(con, stage.files(), options, len(groups))
-    shutil.rmtree(stage.folder)  # a third of the disk space needed from here on
+    patient.remove_folder(stage.folder)  # a third of the disk space needed from here on
     of_flights = constant_extras(con, extras)
     areas = {number: group.inspection.area for number, group in enumerate(groups)}
     reasons = (reason_sql("first", edges, options, areas), reason_sql("last", edges, options, areas))
@@ -374,7 +374,7 @@ def _source(group: Group, options: ImportOptions, edges: Edges | None) -> dict[s
 def _size(path: Path) -> int:
     """Bytes of a file, or of all files in a folder: readers name an unpacked archive by its folder."""
     if path.is_dir():
-        return sum(file.stat().st_size for file in path.rglob("*") if file.is_file())
+        return sum(file.stat().st_size for file in files_in(path))
     return path.stat().st_size
 
 

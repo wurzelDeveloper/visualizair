@@ -6,6 +6,8 @@ import datetime as dt
 import errno
 import os
 import re
+import shutil
+import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -88,7 +90,19 @@ def drop_tables(con: duckdb.DuckDBPyConnection, names: Iterable[str]) -> None:
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
 
 
-def is_disk_full(error: duckdb.Error | OSError) -> bool:
+#: With less than this a disk counts as full where the error alone does not say it: one write of DuckDB can be that large.
+_NEARLY_FULL = 100_000_000
+
+
+def is_disk_full(error: duckdb.Error | OSError, folder: Path | None = None) -> bool:
+    """``folder`` is where DuckDB was writing. Its message is no help on Windows, which speaks the language of the user."""
     if isinstance(error, OSError):
         return error.errno in _FULL
-    return any(text in str(error) for text in (os.strerror(errno.ENOSPC), "not enough space on the disk"))
+    if any(text in str(error) for text in (os.strerror(errno.ENOSPC), "not enough space on the disk")):
+        return True
+    if sys.platform != "win32" or folder is None or not isinstance(error, duckdb.IOException):
+        return False
+    try:
+        return shutil.disk_usage(folder).free < _NEARLY_FULL
+    except OSError:
+        return False

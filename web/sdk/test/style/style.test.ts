@@ -11,6 +11,7 @@ import {
 import type { StyleProblem } from '../../src/types.ts';
 import { flightsOf } from '../table.ts';
 import { builtIn, columnTable, styleWith, tableOf } from './table.ts';
+import { atMost } from '../speed';
 
 const FT = 0.3048;
 const { dark, light } = builtIn;
@@ -340,5 +341,5 @@ test('a year of flights with three rules is coloured in a moment', () => {
   console.log(
     `157,684 flights, three rules: ${times[7]!.toFixed(1)} ms median, ${times[14]!.toFixed(1)} ms slowest`,
   );
-  expect(times[7]).toBeLessThan(30);
+  expect(times[7]).toBeLessThan(atMost(30));
 });

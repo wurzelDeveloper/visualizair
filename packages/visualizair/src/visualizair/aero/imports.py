@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import shlex
-import shutil
 import warnings
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -14,7 +12,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import __version__
+from .. import __version__, patient, shell
 from ..plugins.errors import ParameterError
 from ..plugins.parameters import check_parameters, plain_parameters, schema_of
 from . import files, registry, store
@@ -111,7 +109,7 @@ def add(
             raise AeroError(
                 "Please confirm first: "
                 + ", ".join(f"{name} ({proposed[name].get('title', name)})" for name in open_ones)
-                + f". The file does not say it. The proposal is: {shlex.join(settings)}"
+                + f". The file does not say it. The proposal is: {shell.join(settings)}"
             )
         wanted = _fields(match.fields, given)
         _apply(documents, match.fields, wanted)
@@ -195,7 +193,7 @@ def _workplace():
     try:
         yield folder
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        patient.remove_folder(folder)
 
 
 def _recognise(documents: list[Document], options: Mapping[str, Any]) -> tuple[AeroReader, Match]:
@@ -312,7 +310,7 @@ def _free(title: str, date: dt.date, documents: Sequence[Document]) -> tuple[str
     name, number = store.part(title), 1
     while True:
         end = (f"-{number}", f" ({number})") if number > 1 else ("", "")
-        free, called = name + end[0], title + end[1]
+        free, called = store.as_stored(store.aero_folder() / ADDED, name + end[0]), title + end[1]
         folder = store.aero_folder() / ADDED / free / date.isoformat()
         same = known.get(f"{ADDED}/{free}/{date.isoformat()}")
         if same and same.title == called:

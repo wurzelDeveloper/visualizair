@@ -6,6 +6,7 @@ is sent: no key, no address, no name.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -22,6 +23,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from .. import patient
+from ..secure import certificate_problem, https_handler
 from .model import AeroError, AeroSource, Document, Progress
 from .store import unfinished_name
 
@@ -104,13 +107,16 @@ class Downloads:
                     "modified": headers["Last-Modified"],
                     "sha256": transfer.sha256,
                 }
-                part.replace(file)
+                patient.replace(part, file)
             facts = {**facts, "retrieved": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}
             beside.write_text(json.dumps(facts), encoding="utf-8")
             return facts
         finally:
             transfer.stop()
-            part.unlink(missing_ok=True)
+            with contextlib.suppress(
+                PermissionError
+            ):  # Windows, while the thread still has it open: it will do this
+                part.unlink(missing_ok=True)
 
     def _follow(self, transfer: _Transfer, name: str) -> Message | None:
         """Waits for the transfer, and in between looks whether the user has cancelled or it takes too long."""
@@ -155,9 +161,13 @@ class _Transfer:
 
     def _run(self) -> None:
         try:
-            self.outcome.put(self._transfer())
+            outcome = self._transfer()
         except BaseException as error:
-            self.outcome.put(error)
+            outcome = error
+        if self._stopped:  # nobody waits any more, and the file may already be asked for again
+            with contextlib.suppress(OSError):
+                patient.unlink(self._target)
+        self.outcome.put(outcome)
 
     def _transfer(self) -> Message | None:
         request = urllib.request.Request(
@@ -191,9 +201,7 @@ class _Transfer:
                         raise _TooLarge
                     digest.update(piece)
                     file.write(piece)
-            if self._stopped:  # nobody waits any more, and the file may already be asked for again
-                self._target.unlink(missing_ok=True)
-            elif self.total is not None and self.size != self.total:
+            if not self._stopped and self.total is not None and self.size != self.total:
                 raise _CutOff
             self.sha256 = digest.hexdigest()
             return answer.headers
@@ -214,7 +222,7 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirects)
+_OPENER = urllib.request.build_opener(https_handler(), _NoRedirects)
 
 
 def _mirrored(url: str) -> str:
@@ -257,10 +265,11 @@ def _explained(error: BaseException, name: str, host: str) -> BaseException:
     if isinstance(error, _CutOff):
         return DownloadError(f"The download of {name} ended too early. Try again.")
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if problem := certificate_problem(error, host):
+        return DownloadError(problem)
     if isinstance(reason, ssl.SSLError):
-        return DownloadError(
-            f"The connection to {host} is not safe ({reason.reason or reason}). Nothing was downloaded."
-        )
+        why = getattr(reason, "reason", None) or reason
+        return DownloadError(f"The connection to {host} is not safe ({why}). Nothing was downloaded.")
     if isinstance(reason, socket.gaierror):
         return DownloadError(f"{host} cannot be found. Is this computer online?")
     if isinstance(reason, TimeoutError):

@@ -75,15 +75,19 @@ Picking returns the flight index as `info.index`, for lines and arrows.
 
 ## Development
 
+The first line tests arrows and the alpha of flights, the second one compares pixels and needs a graphics card:
+
 ```sh
-npx vitest run web/tracks     # arrows and the alpha of flights
-npm run test:gpu              # pixels, needs a graphics card
+npx vitest run web/tracks
+npm run test:gpu
 ```
 
 The benchmark needs chunks as files. `convert.py` makes them from a dataset of visualizAIR (needs pyarrow and numpy):
 
+Then `run.mjs` measures frame rates, with `--gpu nvidia` on the other card, or takes pictures:
+
 ```sh
 python web/tracks/bench/convert.py DATASET raw CHUNKS
-node web/tracks/bench/run.mjs CHUNKS                                  # frame rates, --gpu nvidia for the other card
+node web/tracks/bench/run.mjs CHUNKS
 node web/tracks/bench/run.mjs CHUNKS --shot FOLDER "by=altitude&pitch=55&scale=10"
 ```

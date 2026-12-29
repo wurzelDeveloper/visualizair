@@ -6,7 +6,6 @@ import datetime as dt
 import json
 import math
 import re
-import shlex
 import tomllib
 from collections import Counter
 from dataclasses import dataclass
@@ -14,7 +13,7 @@ from pathlib import Path
 
 import aero_files
 import pytest
-from conftest import DEGREE, T0
+from conftest import DEGREE, T0, words
 
 import visualizair as vz
 from visualizair import cli, hexagons, sql
@@ -115,7 +114,7 @@ def test_every_example_works(desk, monkeypatch, capsys):
             assert found[found.index(block) - 1].language == "python", f"{where}: the output of what?"
         elif block.language == "sh":
             for command in block.code.splitlines():
-                program, *arguments = shlex.split(command)
+                program, *arguments = words(command)
                 assert program == "visualizair", where
                 if arguments[0] == "serve":  # belongs to another package
                     assert Path(arguments[1]).is_dir() and Path(arguments[3]).is_dir(), where
@@ -292,8 +291,8 @@ def test_the_guide_lists_all_views_and_columns(desk):
     assert columns_of("coverage") == {"hour", "input_group", "rows"}
     assert named_in(r"^`runways` has (.*?)\.\n", text) - {"25R", "07L"} == columns_of("runways")
     for view in ("airspaces", "airspace_volumes", "navaids", "aero_points"):
-        words = named_in(rf"^- `{view}` has (.*?)(?=\n- |\n\n)", text)
-        assert words == columns_of(view)
+        named = named_in(rf"^- `{view}` has (.*?)(?=\n- |\n\n)", text)
+        assert named == columns_of(view)
 
 
 # --- The bundled plugins use only the public interface -----------------------------------------------------------

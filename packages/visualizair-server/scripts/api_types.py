@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,8 @@ from visualizair_server.library import Library
 
 ROOT = Path(__file__).parents[3]
 TARGET = ROOT / "web" / "sdk" / "src" / "api.gen.ts"
+#: The full name, because Windows starts only programs that end in .exe without it.
+NPX = shutil.which("npx.cmd" if sys.platform == "win32" else "npx") or "npx"
 GENERATOR = ("openapi-typescript@7.13.0", "typescript@5.9.3")
 
 
@@ -53,11 +56,11 @@ def generate(text: str) -> None:
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "api.json").write_text(text, encoding="utf-8")
         packages = [part for name in GENERATOR for part in ("--package", name)]
-        command = ["npx", "--yes", *packages, "--", "openapi-typescript", "api.json", "--output", "api.ts"]
+        command = [NPX, "--yes", *packages, "--", "openapi-typescript", "api.json", "--output", "api.ts"]
         subprocess.run(command, cwd=folder, check=True, stdout=sys.stderr)
         types = (Path(folder) / "api.ts").read_text(encoding="utf-8")
     TARGET.write_text(first_line(text) + types, encoding="utf-8")
-    subprocess.run(["npx", "prettier", "--write", str(TARGET)], cwd=ROOT, check=True, stdout=sys.stderr)
+    subprocess.run([NPX, "prettier", "--write", str(TARGET)], cwd=ROOT, check=True, stdout=sys.stderr)
 
 
 def main(arguments: list[str]) -> int:
@@ -71,7 +74,7 @@ def main(arguments: list[str]) -> int:
     else:
         generate(text)
     # Compares the generated types with the ones the page is written against.
-    return subprocess.run(["npx", "tsc", "-p", str(Path(__file__).parent)], cwd=ROOT).returncode
+    return subprocess.run([NPX, "tsc", "-p", str(Path(__file__).parent)], cwd=ROOT).returncode
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { addPlugin, expect, startServer, test, ViewerPage } from './fixtures';
-import { PYTHON, WORK } from './paths';
+import { PYTHON, remove, REPOSITORY, WORK } from './paths';
 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search flights' });
 const change = (file: string, from: string, to: string) => {
@@ -198,7 +198,8 @@ test('checks the parameters of a plugin before it runs', async ({ page, viewer, 
   await viewer.form('High flights');
   const height = page.getByRole('textbox', { name: /^Highest altitude/ });
   await height.fill('70000');
-  await viewer.run();
+  // Slowly, as a person does it: nothing may move the button away from under the pointer.
+  await page.getByRole('button', { name: 'Run', exact: true }).click({ delay: 150 });
   await expect(page.getByText('Has to be 0 to 60000.')).toBeVisible();
   await expect(height).toBeFocused();
   await height.fill('0,5');
@@ -414,13 +415,18 @@ test('imports a file from the page, with a question about a unit', async ({ page
     await page.getByRole('button', { name: 'Choose files…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Import a recording' });
     const path = dialog.getByRole('textbox', { name: 'Path of a folder or file' });
-    await path.fill('/etc');
+    await path.fill(REPOSITORY);
     await path.press('Enter');
-    await expect(dialog.getByRole('alert')).toContainText('/etc cannot be used');
+    await expect(dialog.getByRole('alert')).toContainText(`${REPOSITORY} cannot be used`);
     problems.length = 0; // the refusal, which the browser reports as well
     await path.fill(incoming);
     await path.press('Enter');
-    await dialog.getByRole('checkbox', { name: /receiver\.csv/ }).check();
+    await expect(dialog.getByRole('checkbox', { name: /receiver\.csv/ })).not.toBeChecked();
+    // "Copy as path" in the Explorer of Windows adds the quotation marks.
+    await path.fill(`"${join(incoming, 'receiver.csv')}"`);
+    await path.press('Enter');
+    await expect(dialog.getByRole('checkbox', { name: /receiver\.csv/ })).toBeChecked();
+    problems.length = 0; // it is no folder, which the page only learns by asking
     await dialog.getByRole('button', { name: 'Continue' }).click();
 
     await expect(dialog).toContainText("Which unit has 'alt'?");
@@ -468,7 +474,7 @@ test('imports a file from the page, with a question about a unit', async ({ page
     await expect(viewer.row('IMP0')).toContainText('3,980');
   } finally {
     await server.stop();
-    rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   }
 });
 

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { Downloads, FILES } from './downloads';
-import { expect, startServer, test as base, ViewerPage, type Server } from './fixtures';
+import { expect, startServer, tabKey, test as base, ViewerPage, type Server } from './fixtures';
 import { WORK } from './paths';
 
 interface Office {
@@ -142,6 +142,8 @@ test('adds an AIXM file and says what it does not know about it', async ({ page,
   await expect(added).toContainText('The licence is not known.');
   await expect(page.locator('.attribution')).toContainText('Airspaces: Chart office (licence not stated)');
 
+  // Only then are they drawn, and can be asked for.
+  await expect(page.getByText('2 airspaces on the map')).toBeVisible();
   await map.click(11.15, 49.7);
   await expect(names(page)).toHaveText(['POWER STATION']);
   await expect(card(page)).toContainText('Prohibited');
@@ -347,7 +349,7 @@ test('finds airspaces and airports with the keyboard', async ({ page, map }) => 
   await expect(found).toBeVisible();
   await find.fill('hohes feld');
   await expect(found).toBeVisible();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(found).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(names(page)).toHaveText(['ED-R 990 HOHES FELD']);

@@ -5,6 +5,8 @@ from __future__ import annotations
 import errno
 import hashlib
 import socket
+import ssl
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -188,6 +190,21 @@ def test_offline(monkeypatch):
     monkeypatch.setenv("VISUALIZAIR_TEST_DOWNLOADS", "http://127.0.0.1:1")
     with pytest.raises(DownloadError, match="GitHub cannot be reached .* online"):
         ask("https://api.github.com/anything")
+
+
+def test_a_certificate_that_the_system_does_not_trust(day, tmp_path, monkeypatch):
+    """The computer is online, and trying again would not help."""
+    asked = []
+
+    def refuse(*_, **__):
+        asked.append(1)
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("expired"))
+
+    monkeypatch.setattr(download._OPENER, "open", refuse)
+    for call in (lambda: ask("https://api.github.com/x"), lambda: fetch(day, tmp_path, quiet)):
+        with pytest.raises(DownloadError, match=r"does not trust the certificate of GitHub \(expired\)"):
+            call()
+    assert len(asked) == 2
 
 
 def test_answer_without_sense(github):

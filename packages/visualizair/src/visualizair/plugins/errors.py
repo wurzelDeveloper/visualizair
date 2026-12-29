@@ -10,6 +10,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
+from .. import shell
+
 #: More of a traceback does not help, and endless recursion would make it very long.
 _MAX_DETAIL = 20_000
 
@@ -88,7 +90,7 @@ def message_of(error: BaseException) -> str:
         # The Python in the terminal is often another one than that of visualizair.
         return (
             f"No module named '{package}'. If it is a package, install it into the Python of visualizAIR:"
-            f" uv pip install --python {sys.executable} {package}"
+            f" uv pip install --python {shell.quote(sys.executable)} {package}"
         )
     return f"{type(error).__name__}: {text}" if text else type(error).__name__
 

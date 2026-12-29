@@ -19,6 +19,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 import pytest
+from conftest import possible
 
 from visualizair.model import AIRCRAFT_SCHEMA, POINT_SCHEMA
 from visualizair.sources.base import Area, ImportOptions, ReadContext, ReaderError, TrajectoryReader
@@ -326,7 +327,7 @@ def in_order(table: pa.Table) -> pa.Table:
 
 
 def test_all_forms_of_an_archive_give_the_same_rows(tmp_path, day):
-    odd = tmp_path / 'it\'s [a] "folder"'
+    odd = tmp_path / possible('it\'s [a] "folder"')
     parts = split(day, odd / "parts")
     expected = Import(write(odd / "no-extension", day)).table
     with tarfile.open(fileobj=io.BytesIO(day)) as tar:
@@ -334,7 +335,7 @@ def test_all_forms_of_an_archive_give_the_same_rows(tmp_path, day):
             write(odd / "tree" / info.name, tar.extractfile(info).read())
     assert Import(*reversed(parts)).table == expected
     assert Import(odd / "parts").table == expected
-    assert Import(tmp_path / 'it\'s [[]a] "folder"' / "parts" / "day.tar.a?").table == expected
+    assert Import(tmp_path / possible('it\'s [[]a] "folder"') / "parts" / "day.tar.a?").table == expected
     assert in_order(Import(odd / "tree").table) == in_order(expected)
 
 

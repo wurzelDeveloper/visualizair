@@ -20,7 +20,7 @@ first of these folders that is not a dataset itself.
 |---|---|
 | `--port 8765` | without it, the next free port from 8765 on |
 | `--no-open` | do not open the browser |
-| `--style FILE` | style file; default: `visualizair/style.toml` in your configuration folder (`~/.config` on Linux) |
+| `--style FILE` | style file; default: `visualizair/style.toml` in your configuration folder (`~/.config`, on Windows `%APPDATA%`) |
 | `--basemap URL-or-FILE` | a MapLibre style instead of the bundled map |
 | `--plugins FOLDER` | a plugin or a folder with several, in addition to your own plugin folder; can be given more than once |
 | `--import-from FOLDER` | only files in this folder can be imported from the page; can be given more than once. Default: your home folder and the served folders, without hidden files |
@@ -31,8 +31,8 @@ first of these folders that is not a dataset itself.
 Nothing is loaded from the internet unless you use `--basemap` or ask for a download of aeronautical data. If that map
 cannot be reached, the page says so and shows the bundled one.
 
-**Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share` on Linux), one folder per
-dataset and place. They survive a new import, but not a move of the dataset to another folder.
+**Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share`, on Windows `%LOCALAPPDATA%`), one
+folder per dataset and place. They survive a new import, but not a move of the dataset to another folder.
 
 ## Plugins and analyses
 
@@ -47,8 +47,8 @@ and end with the server. A plugin that crashes, hangs or prints without end stop
 Attributes of flights, such as the runways that were used, are calculated once for the whole recording. The page gets
 the complete table and filters by itself.
 
-Results are kept in `visualizair/results` in your cache folder (`~/.cache` on Linux), up to 2 GB, the longest unused
-go first. The same analysis with the same filters is then there at once. The folder can be deleted at any time.
+Results are kept in `~/.cache/visualizair/results`, on Windows in `%LOCALAPPDATA%\visualizair\cache\results`, up to 2 GB,
+the longest unused go first. The same analysis with the same filters is then there at once. The folder can be deleted at any time.
 
 ## Exports
 
@@ -57,8 +57,9 @@ go first. The same analysis with the same filters is then there at once. The fol
 map stays smooth. A day with 6 million positions takes 4 seconds as Parquet (162 MB) and 18 as CSV (162 MB, 850 MB
 unpacked, and both need room for a moment).
 
-Finished files wait for their download in `visualizair/exports` in your cache folder, readable by you only: at most 10 GB, at most 24
-hours, and not longer than the server runs.
+Finished files wait for their download in `~/.cache/visualizair/exports`, on Windows in
+`%LOCALAPPDATA%\visualizair\cache\exports`, readable by you only: at most 10 GB, at most 24 hours, and not longer than the
+server runs.
 
 ## Aeronautical data
 
@@ -70,7 +71,7 @@ users.
   the program, or in a plugin with an `aero_source`. If one country fails, the others are still loaded, and the message
   names it.
 - **Files** can be chosen in the same folders as recordings. This also works if the server shows only single datasets.
-- **Sets** are kept in `visualizair/aero` in your data folder (`~/.local/share` on Linux), one per source, country and
+- **Sets** are kept in `visualizair/aero` in your data folder, one per source, country and
   date. An update adds a new one; the old one stays until you remove it. All servers and notebooks share them. One that is
   damaged is listed with the reason under `damaged` in `GET /api/aero`, and can only be removed.
 
@@ -132,12 +133,15 @@ In this folder:
 ```sh
 uv sync
 uv run pytest
-uv run ruff check && uv run ruff format --check
-uv run python scripts/api_types.py            # after a change of the interface: web/sdk/src/api.gen.ts
-uv run python scripts/api_types.py --check    # is it current, and does it agree with the types of the page?
+uv run ruff check
+uv run ruff format --check
+uv run python scripts/api_types.py --check
 ```
 
-The page is built with `npm ci --ignore-scripts && npm run build` in the root of the repository. Without it, the server says that the
+The last line says whether `web/sdk/src/api.gen.ts` is current and agrees with the types of the page. After a change of the interface, run it
+without `--check`: it writes this file.
+
+The page is built with `npm ci --ignore-scripts` and `npm run build` in the root of the repository. Without it, the server says that the
 page is not built, and a package cannot be made. This also writes `THIRD-PARTY-NOTICES.txt`, the
 licences of all programs, fonts and map data in the page; it is part of the wheel and linked in the help. For work on
 the page, start the server with a fixed token and run `npm run dev`; [`vite.config.ts`](../../web/app/vite.config.ts)

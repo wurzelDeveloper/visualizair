@@ -12,6 +12,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from .. import patient
 from ..plugins.tables import plain_value
 from ..sql import columns_of, ident, literal
 from .geometry import geometry_sql
@@ -80,7 +81,7 @@ class CsvFile:
         self._check()
         with self._part.open("rb") as part:
             shutil.copyfileobj(part, self._stream, 1 << 22)
-        self._part.unlink()
+        patient.unlink(self._part)
 
     def close(self) -> None:
         self._stream.close()

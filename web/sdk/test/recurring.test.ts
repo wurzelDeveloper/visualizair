@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { effective, isInPeriods, recurringPeriods, zoneName } from '../src/recurring.ts';
 import type { RecurringTime } from '../src/types.ts';
+import { atMost } from './speed';
 
 /** The tests of the engine read the same file. */
 const file = `${import.meta.dirname}/../../../packages/visualizair/tests/recurring_cases.json`;
@@ -26,7 +27,7 @@ describe('recurringPeriods', () => {
     const mornings = { days: [0, 1, 2, 3, 4], from: 6 * 3600, to: 9 * 3600, zone: 'Europe/Berlin' };
     const periods = recurringPeriods(mornings, 1.4e9, 1.4e9 + 3650 * 86400);
     expect(periods.length / 2).toBeGreaterThan(2600);
-    expect(performance.now() - begin).toBeLessThan(150);
+    expect(performance.now() - begin).toBeLessThan(atMost(150));
   });
 });
 

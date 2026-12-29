@@ -7,19 +7,19 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 import zipfile
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pyarrow.parquet as pq
 import pytest
 import visualizair as vz
-from conftest import HOST, TOKEN, not_on_windows, write_csv
+from conftest import HOST, KILL, KILLED, TOKEN, not_on_windows, write_csv
 from starlette.testclient import TestClient
 from test_analyses import DS, EVERYTHING, is_alive, serve, until, wait_until
 from test_command import start as start_command
@@ -27,6 +27,7 @@ from test_command import stop as stop_command
 from test_guard import TRICKS, raw_request
 from visualizair import plugins
 
+from visualizair_server import tasks
 from visualizair_server.app import Settings
 from visualizair_server.exports import SILENT_SECONDS, ExportFiles
 from visualizair_server.library import Library
@@ -466,6 +467,19 @@ def test_nothing_is_left_when_the_server_ends(own, tmp_path):
     assert not (tmp_path / "exports").exists()
 
 
+def test_the_name_of_a_recording_does_not_make_paths_long(own, data, tmp_path):
+    """Windows allows 260 characters, and the folder for the cache already takes many of them."""
+    name = "a" * 80
+    (data / "small day").rename(data / name)
+    own.library.refresh()
+    with serve(own) as client:
+        ask = body(client, dataset=name, filters=["wait:/never"])
+        job = client.post(f"/api/datasets/{name}/exports", json=ask).json()
+        wait_until(lambda: client.get(f"/api/jobs/{job['id']}").json()["progress"] > 0)
+        written = [file for file in (tmp_path / "exports").rglob("*") if file.is_file()]
+        assert written and max(len(str(file.relative_to(tmp_path / "exports"))) for file in written) < 80
+
+
 @not_on_windows
 def test_ctrl_c_during_an_export(data, tmp_path):
     process, printed = start_command(data, "--plugins", SLOW, XDG_CACHE_HOME=str(tmp_path / "cache"))
@@ -480,24 +494,49 @@ def test_ctrl_c_during_an_export(data, tmp_path):
     assert time.monotonic() - began < 3 and not folder.exists()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="looks at /proc")
-def test_a_killed_server_leaves_no_half_export(own, tmp_path):
+@pytest.mark.parametrize(("how", "text"), [("wait:/never", "Writing"), ("pack slowly", "Packing")])
+def test_a_killed_server_leaves_no_half_export(own, tmp_path, how, text):
     code = f"""
-import sys; sys.path.insert(0, {str(Path(__file__).parent)!r})
+import gc, sys; sys.path.insert(0, {str(Path(__file__).parent)!r})
 from test_exports import *
+from visualizair_server.workers import Worker
 settings = Settings(library=Library([{str(tmp_path / "data")!r}]), token=TOKEN, plugins=(SLOW,),
     results=Results(Path({str(tmp_path / "results")!r})), exports=ExportFiles(Path({str(tmp_path / "exports")!r})))
 with serve(settings) as client:
-    job = start(client, filters=["wait:/never"])
-    wait_until(lambda: client.get(f"/api/jobs/{{job['id']}}").json()["progress"] > 0)
-    children = subprocess.run(["pgrep", "-P", str(os.getpid())], capture_output=True, text=True).stdout.split()
-    print(*children, flush=True)
-    os.kill(os.getpid(), signal.SIGKILL)
+    job = start(client, filters=[{how!r}])
+    wait_until(lambda: {text!r} in client.get(f"/api/jobs/{{job['id']}}").json()["text"])
+    print(*(worker.pid for worker in gc.get_objects() if isinstance(worker, Worker)), flush=True)
+    os.kill(os.getpid(), {int(KILL)})
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    assert done.returncode == -signal.SIGKILL, done.stderr
-    wait_until(lambda: not left_over(tmp_path / "exports"), 5)
-    wait_until(lambda: not any(is_alive(int(pid)) for pid in done.stdout.split()))
+    assert done.returncode == KILLED, done.stderr
+    pids = list(map(int, done.stdout.split()))
+    assert pids
+    wait_until(lambda: not any(map(is_alive, pids)))
+    assert not [names for _, _, names in os.walk(tmp_path / "exports") if names]
+
+
+def test_a_failed_export_is_removed_before_the_process_may_end(tmp_path, monkeypatch):
+    """On Windows and macOS it ends the moment it no longer stays, if the server has gone."""
+    folder, there = tmp_path / "work", []
+    interruptions = [plugins.Cancelled(), plugins.Cancelled()]
+    remove = shutil.rmtree
+
+    def fail(task):
+        (folder / "files").mkdir(parents=True)
+        raise plugins.Cancelled
+
+    def interrupted(*arguments, **options):
+        if interruptions:
+            raise interruptions.pop()
+        remove(*arguments, **options)
+
+    monkeypatch.setattr(tasks, "stay_with_server", lambda stay: there.append((stay, folder.exists())))
+    monkeypatch.setattr(tasks, "_export_choice", fail)
+    monkeypatch.setattr(shutil, "rmtree", interrupted)
+    with pytest.raises(plugins.Cancelled):
+        tasks.export_files({"folder": str(folder), "name": "x"}, SimpleNamespace())
+    assert there == [(True, False), (False, False)] and not interruptions
 
 
 def test_the_words_of_a_filter_are_no_way_out(shared):

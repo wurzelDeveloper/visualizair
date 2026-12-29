@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   areaMistake,
+  fileCalled,
   hasRoles,
   importOptions,
   nameMistake,
@@ -10,6 +11,7 @@ import {
   sizeText,
   splitPath,
   suggestedName,
+  typedPath,
   withRole,
 } from '../src/imports/request';
 
@@ -68,16 +70,22 @@ describe('the name of a dataset', () => {
     expect(suggestedName(['/data/München day 1.csv.gz', '/data/b.csv'])).toBe('Munchen-day-1');
     expect(suggestedName(['C:\\data\\recordings'])).toBe('recordings');
     expect(suggestedName(['/data/***.csv'])).toBe('');
+    expect(suggestedName(['/data/aux.csv'])).toBe('aux-data');
+    expect(suggestedName(['/data/Con.2025.csv'])).toBe('Con-data.2025');
+    expect(suggestedName(['/data/auxiliary.csv'])).toBe('auxiliary');
   });
   it('has to work as a folder', () => {
     expect(nameMistake('germany-day.2')).toBeNull();
-    for (const name of ['', '.hidden', 'a/b', 'a b', '-x']) expect(nameMistake(name)).not.toBeNull();
+    for (const name of ['', '.hidden', 'a/b', 'a b', '-x', 'aux', 'NUL', 'com1.2025'])
+      expect(nameMistake(name)).not.toBeNull();
+    for (const name of ['auxiliary', 'com0', 'my.aux', 'nul-1']) expect(nameMistake(name)).toBeNull();
   });
 });
 
 it('reads paths of both kinds, and writes sizes', () => {
   expect(splitPath('/data/a.csv')).toEqual({ folder: '/data', name: 'a.csv' });
   expect(splitPath('C:\\data\\a.csv')).toEqual({ folder: 'C:\\data', name: 'a.csv' });
+  expect(splitPath('D:\\a.csv')).toEqual({ folder: 'D:\\', name: 'a.csv' });
   expect(splitPath('/a.csv')).toEqual({ folder: '/', name: 'a.csv' });
   expect([0, 999, 1000, 999_700, 12_345_678].map(sizeText)).toEqual([
     '0 B',
@@ -86,4 +94,18 @@ it('reads paths of both kinds, and writes sizes', () => {
     '1.0 MB',
     '12 MB',
   ]);
+});
+
+it('takes a path as the Explorer of Windows copies it', () => {
+  expect(typedPath(' "C:\\My data\\a.csv" ')).toBe('C:\\My data\\a.csv');
+  expect(typedPath('/data/a "b".csv')).toBe('/data/a "b".csv');
+});
+
+it('finds a file under another spelling, but only if it can be no other', () => {
+  const files = ['states.csv', 'Day.csv', 'day.csv', 'Flu\u0308ge.csv'].map((name) => ({ name }));
+  expect(fileCalled(files, 'States.CSV')?.name).toBe('states.csv');
+  expect(fileCalled(files, 'day.csv')?.name).toBe('day.csv');
+  expect(fileCalled(files, 'DAY.csv')).toBeUndefined();
+  expect(fileCalled(files, 'Fl\u00fcge.csv')?.name).toBe('Flu\u0308ge.csv');
+  expect(fileCalled(files, 'other.csv')).toBeUndefined();
 });

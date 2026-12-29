@@ -124,10 +124,10 @@ def about_of(folder: Path) -> dict[str, Any] | None:
 
 
 def files_of(about: Mapping[str, Any]) -> set[str]:
-    """Names of what the export has written, and of what systems put into every folder that is looked at."""
+    """Names of what the export has written."""
     names = (entry.get("name") for entry in _list(about.get("files")) if isinstance(entry, dict))
     written = {name for name in names if isinstance(name, str)}
-    return {ABOUT, README, *written, ".DS_Store", "Thumbs.db", "desktop.ini"}
+    return {ABOUT, README, *written}
 
 
 def positions_of(folder: Path) -> Path | None:

@@ -13,11 +13,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from visualizair.disk import is_device
 from visualizair.ingest.inputs import make_options
 from visualizair.sources.base import ReaderError
 
 from .container import in_container
 from .models import FileEntry, FolderAnswer, FolderEntry
+from .places import (
+    can_write,
+    is_elsewhere,
+    is_hidden,
+    is_junction,
+    is_link,
+    no_folder,
+    way_down,
+)
 
 #: More files or folders than this are not listed.
 MAX_ENTRIES = 2000
@@ -65,7 +75,7 @@ class Imports:
         folders = [Path(folder).expanduser().resolve() for folder in given]
         for folder in folders:
             if not folder.is_dir():
-                raise ReaderError(f"--import-from: {folder} is not a folder")
+                raise ReaderError(f"--import-from: {no_folder(folder)}")
         reason = None
         if not folders and only_here:
             folders = [*_home(), *(folder.resolve() for folder in served)]
@@ -74,7 +84,7 @@ class Imports:
                 "The server shows single datasets and has no folder for new ones. Start it with a folder that contains "
                 "datasets: visualizair serve FOLDER"
             )
-        elif not os.access(target, os.W_OK):
+        elif not can_write(target):
             reason = f"The folder for new datasets, {target}, cannot be written to."
         elif not folders:
             reason = _NO_FOLDERS
@@ -94,13 +104,15 @@ class Imports:
         """The real place of a file or folder that the page has named, if it may be used."""
         self._check_folders()
         try:
+            if "\0" in text:  # Windows does not mind before the file is opened
+                raise ValueError
             given = Path(text).expanduser()
-            path = given.resolve()
+            if not given.is_absolute():
+                raise Refused(422, f"{text!r} is not a complete path. It has to begin at the top, or with ~")
+            path = None if is_elsewhere(given, self.folders) else given.resolve()
         except (OSError, ValueError, RuntimeError):  # a null character, an unknown ~user, links in a circle
             raise Refused(422, f"{text!r} is not a usable path") from None
-        if not given.is_absolute():
-            raise Refused(422, f"{text!r} is not a complete path. It has to begin at the top, or with ~")
-        if not self._is_allowed(path):  # the same answer whether it exists or not
+        if path is None or not self._is_allowed(path):  # the same answer whether it exists or not
             raise Refused(
                 403,
                 f"{text} cannot be used. Files can be imported from {_list(self.folders)}, but not from hidden folders. "
@@ -113,14 +125,28 @@ class Imports:
     def files(self, texts: Sequence[str]) -> list[Path]:
         """The same for everything that is to be imported, also for what lies in chosen folders."""
         paths = list(dict.fromkeys(self.file(text) for text in texts))
-        for path in paths:
-            for here, folders, names in os.walk(path):  # nothing if it is a file
-                for name in (*folders, *names):
+        places, seen = list(paths), set()
+        while places:
+            place = places.pop()
+            if place in seen:
+                continue
+            seen.add(place)
+            for here, folders, names in os.walk(place):  # nothing if it is a file
+                links = [name for name in (*folders, *names) if os.path.islink(os.path.join(here, name))]
+                for name in [name for name in folders if is_junction(os.path.join(here, name))]:
+                    folders.remove(name)  # Python would go in there. The engine does not.
+                    # Windows has hidden ones of its own, such as "My Music" in the documents of every user.
+                    if not is_hidden(Path(here, name)):
+                        links.append(name)
+                for name in links:
                     inside = os.path.join(here, name)
-                    if os.path.islink(inside) and self._follow(inside) is None:
+                    target = self._follow(inside)
+                    if target is None:
                         raise Refused(
                             403, f"{inside} is a link to a place from which files cannot be imported."
                         )
+                    if os.path.islink(inside):  # the engine may follow it, and there may be more links in it
+                        places.append(target)
         return paths
 
     def listing(self, text: str | None) -> FolderAnswer:
@@ -133,7 +159,7 @@ class Imports:
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
-                    if entry.name.startswith(".") or not self._is_shown(entry):
+                    if is_hidden(entry) or not self._is_shown(entry):
                         continue
                     (folders if entry.is_dir() else files).append(entry)
             folders.sort(key=_order)
@@ -154,7 +180,7 @@ class Imports:
             raise Refused(403, f"{folder} cannot be opened: you have no permission to read it") from None
 
     def _is_shown(self, entry: os.DirEntry[str]) -> bool:
-        if entry.is_symlink():
+        if is_link(entry):
             path = self._follow(entry.path)
             return path is not None and path.exists()
         return entry.is_dir() or entry.is_file()  # no sockets, pipes and devices
@@ -168,11 +194,8 @@ class Imports:
         return path if self._is_allowed(path) else None
 
     def _is_allowed(self, path: Path) -> bool:
-        return any(
-            path.is_relative_to(folder)
-            and not any(part.startswith(".") for part in path.relative_to(folder).parts)
-            for folder in self.folders
-        )
+        ways = (way_down(folder, path) for folder in self.folders)
+        return any(way is not None and not any(map(is_hidden, way)) for way in ways)
 
     # --- Name and options ---------------------------------------------------------------------------------------
 
@@ -180,7 +203,7 @@ class Imports:
         """Where a dataset with this name goes."""
         self.check_enabled()
         folder = self.target / _checked(name)
-        if folder.is_symlink():
+        if is_link(folder):
             raise Refused(422, f"{folder.name} is a link to another folder. Choose another name.")
         if folder.exists() and not overwrite:
             raise Refused(
@@ -222,6 +245,8 @@ def _checked(name: str) -> str:
         raise Refused(422, 'The name of a dataset cannot contain / \\ : * ? " < > |')
     if name.startswith((".", "~")) or name.endswith("."):
         raise Refused(422, "The name of a dataset cannot begin or end with a dot, or begin with ~")
+    if is_device(name):
+        raise Refused(422, f"Windows keeps the name {name} for itself. Choose another one.")
     return name
 
 

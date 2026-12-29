@@ -15,6 +15,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from ..disk import is_device
 from ..sql import literal
 from ..style.colors import suggest
 from .errors import PluginError
@@ -183,6 +184,8 @@ def table_of(name: str, data: Any) -> Table:
             f"{name!r} cannot be the name of a table: use letters, digits, - and _, and begin with a letter."
             " For any other text use .describe(title=...)"
         )
+    if is_device(name):
+        raise PluginError(f"{name!r} cannot be the name of a table: Windows allows no file with this name")
     try:
         arrow = _to_arrow(data)
         _check_names(arrow)

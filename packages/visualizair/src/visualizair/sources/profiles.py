@@ -18,6 +18,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, model_validator
 
+from visualizair.disk import files_like
 from visualizair.model import UNITS
 from visualizair.sources.base import Licence, ReaderError
 
@@ -147,11 +148,15 @@ def map_roles(
 
 def load_profile(path: Path) -> Profile:
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
         return Profile.model_validate({**data, "name": path.stem})
     except OSError as error:
         raise ReaderError(f"Cannot read the profile {path}: {error.strerror}") from error
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+    except UnicodeDecodeError as error:
+        raise ReaderError(
+            f"The profile {path} is not saved as UTF-8. Choose UTF-8 in your editor."
+        ) from error
+    except tomllib.TOMLDecodeError as error:
         raise ReaderError(f"The profile {path} is not valid TOML: {error}") from error
     except ValidationError as error:
         problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
@@ -170,7 +175,7 @@ def available_profiles() -> dict[str, Profile]:
     from visualizair.plugins import profile_folders  # not above: plugins need this module
 
     found = dict(bundled_profiles())
-    for path in (path for folder in profile_folders() for path in sorted(folder.glob("*.toml"))):
+    for path in (path for folder in profile_folders() for path in files_like(folder, "*.toml")):
         try:
             profile = load_profile(path)
         except ReaderError:

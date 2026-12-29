@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.feather as feather
 import pyarrow.parquet as pq
 import pytest
+from conftest import possible
 
 import visualizair as vz
 from visualizair.model import FT, FT_MIN, KT, POINT_SCHEMA
@@ -103,7 +104,9 @@ def write(path: Path, rows: list[dict]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix in (".csv", ".gz"):
         with (
-            gzip.open(path, "wt", newline="") if path.suffix == ".gz" else path.open("w", newline="") as file
+            gzip.open(path, "wt", newline="", encoding="utf-8")
+            if path.suffix == ".gz"
+            else path.open("w", newline="", encoding="utf-8") as file
         ):
             writer = csv.DictWriter(file, names)
             writer.writeheader()
@@ -285,6 +288,19 @@ def test_own_profile_by_path(tmp_path, read, inspect):
     inspection = inspect(file, profile=str(profile))
     assert (inspection.variant, inspection.source_name) == ("radar", "My radar")
     assert read(file, profile=str(profile))[0][0]["altitude_m"] == pytest.approx(3000 * FT)
+
+    for encoding, message in (
+        ("utf-8-sig", None),
+        ("utf-16", "is not saved as UTF-8"),
+    ):  # as editors of Windows do
+        other = tmp_path / encoding / "radar.toml"
+        other.parent.mkdir()
+        other.write_text(profile.read_text(encoding="utf-8"), encoding=encoding)
+        if message is None:
+            assert inspect(file, profile=str(other)).variant == "radar"
+        else:
+            with pytest.raises(ReaderError, match=message):
+                inspect(file, profile=str(other))
 
     with profile.open("a", encoding="utf-8") as out:
         out.write('callsign = ["Rufzeichn", "cs"]\n')
@@ -827,7 +843,7 @@ def test_other_files(tmp_path, inspect):
 
 def test_folder_with_differing_files(tmp_path, read, inspect):
     """Files with fewer, more or differently typed columns fit together; others are named."""
-    folder = tmp_path / "it's [a] *day*?"
+    folder = tmp_path / possible("it's [a] *day*?")
     day = renamed(flights(), TRAFFIC)
     write(
         folder / "a [1].parquet",

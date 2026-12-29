@@ -1,11 +1,13 @@
+import io
+import os
 import subprocess
 import sys
 
 import pytest
-from conftest import T0, track, write_points
+from conftest import T0, track, words, write_points
 
 import visualizair as vz
-from visualizair import cli
+from visualizair import cli, shell, terminal
 from visualizair.sources.base import ImportOptions, Question
 
 
@@ -53,8 +55,49 @@ def test_questions_name_the_flag_that_answers_them(tmp_path, capsys):
 
 def test_answers_with_spaces_can_be_pasted_into_a_shell():
     question = Question("source_name", None, "Which lab?", ("Lab A", "B"))
-    assert cli._answer(question) == "--source-name 'Lab A' or --source-name B"
-    assert cli._answer(Question("columns", "time", "Which?", ("my time",))) == "--column 'time=my time'"
+    assert cli._answer(question) == f"--source-name {shell.quote('Lab A')} or --source-name B"
+    answer = cli._answer(Question("columns", "time", "Which?", ("my time",)))
+    assert words(answer) == ["--column", "time=my time"]
+
+
+def test_names_in_every_script_can_be_written_into_a_pipe(file, tmp_path):
+    out = tmp_path / "Łódź Ωμέγα"
+    vz.import_tracks(file, out)
+    usual = {
+        name: value for name, value in os.environ.items() if name not in ("PYTHONUTF8", "PYTHONIOENCODING")
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "visualizair.cli", "info", str(out)], capture_output=True, env=usual
+    )
+    assert result.returncode == 0, result.stderr
+    assert str(out) in result.stdout.decode("utf-8")
+
+
+@pytest.mark.parametrize("system", ["linux", "win32"])
+def test_what_an_old_encoding_lacks_does_not_end_a_command(monkeypatch, system):
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    monkeypatch.setattr(sys, "platform", system)
+    pipe = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(pipe, encoding="cp1252", newline=""))
+    terminal.prepare_output()
+    print("Ł", end="", flush=True)
+    assert pipe.getvalue() == ("Ł".encode() if system == "win32" else b"\\u0141")
+
+
+def test_progress_is_one_line_without_escape_codes(monkeypatch):
+    class Window(io.StringIO):
+        def isatty(self):
+            return True
+
+    monkeypatch.setattr(sys, "stderr", Window())
+    progress = cli._ProgressLine()
+    progress(0.1, "Reading " + "x" * 200)
+    progress(0.2, "Done")
+    _, first, second = sys.stderr.getvalue().split("\r")
+    assert (
+        len(first) == len(second) == 79
+    )  # no window tells its size, so 80; nothing of the first line is left
+    assert "\x1b" not in first + second and second.rstrip().endswith("Done")
 
 
 def test_warnings_are_notes_for_the_user(file, tmp_path, capsys):

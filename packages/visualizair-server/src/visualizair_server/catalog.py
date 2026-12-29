@@ -7,7 +7,7 @@ import re
 import sys
 import time
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from visualizair import plugins
@@ -65,6 +65,10 @@ class Catalog:
             return None
         folder = self._web.get(plugin)
         if folder is None:
+            return None
+
+        # Windows would look at another disk or computer, or at a second content of a file, before it is refused below.
+        if PureWindowsPath(path).anchor or ":" in path:
             return None
 
         def find() -> tuple[Path, bool] | None:

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from visualizair import plugins
+from visualizair import patient, plugins
 from visualizair.sql import is_disk_full
 
 from . import models
@@ -85,7 +85,7 @@ class ExportFiles:
     def publish(self, file: Path, name: str) -> str:
         id = secrets.token_hex(16)
         size = file.stat().st_size
-        path = file.rename(self._own / f"{id}.zip")
+        path = patient.rename(file, self._own / f"{id}.zip")
         with self._lock:
             self._finished[id] = Finished(path, name, size, time.time())
         self.tidy()
@@ -112,7 +112,7 @@ class ExportFiles:
                     shutil.rmtree(other, ignore_errors=True)
 
     def close(self) -> None:
-        shutil.rmtree(self._own, ignore_errors=True)
+        patient.remove_folder(self._own)
         with contextlib.suppress(OSError):
             self._all.rmdir()  # only if no other server uses it
 
@@ -183,7 +183,7 @@ class Exports:
                 worker.end()  # it may have used a lot of memory
                 self._workers.give_back(worker)
                 if work:
-                    await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
+                    await asyncio.to_thread(patient.remove_folder, work)
 
     def _entry(self, dataset: str, request: models.ExportRequest) -> Entry:
         found = self._library.get(dataset)

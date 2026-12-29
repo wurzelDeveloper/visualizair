@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { isAbort, type InspectionAnswer, type Job } from '@visualizair/sdk';
+import { ApiError, isAbort, type InspectionAnswer, type Job } from '@visualizair/sdk';
 import { useServices } from '../hooks';
 import { hasRoles, importOptions, NO_ANSWERS, suggestedName, type Answers } from './request';
 
@@ -9,6 +9,8 @@ export interface ImportState {
   found: InspectionAnswer | null;
   answers: Answers;
   name: string;
+  /** The name that the server refused because something is called so already. */
+  taken: string | null;
   job: Job | null;
   busy: boolean;
   mistake: { message: string; detail: string | null } | null;
@@ -20,6 +22,7 @@ const BEGINNING: ImportState = {
   found: null,
   answers: NO_ANSWERS,
   name: '',
+  taken: null,
   job: null,
   busy: false,
   mistake: null,
@@ -51,8 +54,14 @@ export function useImport(onDone: (dataset: string) => void) {
 
   const run = async (overwrite: boolean) => {
     const { paths, answers, name } = state;
-    const first = await imports.start({ paths, options: importOptions(answers), name, overwrite });
-    patch({ step: 'running', job: first, busy: false });
+    const first = await imports
+      .start({ paths, options: importOptions(answers), name, overwrite })
+      .catch((error: unknown) => {
+        // While another tab is importing a dataset with this name, the status is 423: there is nothing to replace yet.
+        if (error instanceof ApiError && error.status === 409) patch({ taken: name });
+        throw error;
+      });
+    patch({ step: 'running', job: first, busy: false, taken: null });
     const job = await viewer.jobs.follow(first, (next) => patch({ job: next }));
     if (job.state === 'done') {
       setState(BEGINNING);

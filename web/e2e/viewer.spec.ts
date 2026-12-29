@@ -1,8 +1,9 @@
-import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, startServer, test, ViewerPage } from './fixtures';
-import { WORK } from './paths';
+import { PYTHON, remove, WORK } from './paths';
 
 /** Places at which only one flight can be, see make_dataset.py. */
 const ACROSS = [9, 51] as const;
@@ -193,9 +194,17 @@ test('selects on the map and shows the details', async ({ page, viewer }) => {
   await page.keyboard.press('End');
   await expect(details.locator('.chart-readout')).toHaveText(/^07:00:00 UTC +0 ft/);
 
+  // Safari lets no program read the clipboard, so this notes what the page puts there.
+  await page.evaluate(() => {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text) => {
+      document.body.dataset.copied = text;
+      return write(text);
+    };
+  });
   await details.getByRole('button', { name: 'Copy CSV' }).click();
   await expect(page.getByText('Copied 361 points as CSV.')).toBeVisible();
-  const lines = (await page.evaluate(() => navigator.clipboard.readText())).split('\n');
+  const lines = (await page.evaluate(() => document.body.dataset.copied!)).split('\n');
   expect(lines[0]).toMatch(/^flight_id,timestamp,/);
   expect(lines[1]).toMatch(/^\d+,2026-05-01T06:00:00\.000Z,/);
   expect(lines).toHaveLength(363);
@@ -211,7 +220,7 @@ test('selects on the map and shows the details', async ({ page, viewer }) => {
 
 test('selects several flights, on the map and in the list', async ({ page, viewer }) => {
   await viewer.click(...ACROSS);
-  await viewer.click(...LOW, 'Control');
+  await viewer.click(...LOW, 'ControlOrMeta');
   const details = viewer.details();
   await expect(details).toContainText('2 of 2 selected');
   await expect(details.getByRole('heading', { level: 2 })).toHaveText('LOW2');
@@ -332,6 +341,29 @@ test('switches to 3D and back', async ({ page, viewer }) => {
   await page.getByRole('button', { name: '2D' }).click();
   await expect(exaggeration).toBeHidden();
   await page.waitForTimeout(1200);
+  expect(await viewer.flightAt(...ACROSS)).toBe('ACR1');
+});
+
+test('zooms the map, and not the page, when two fingers pinch in Safari', async ({ page, viewer }) => {
+  const { x, y } = await viewer.at(...ACROSS);
+  // Only Safari on a Mac sends these events, but they do the same everywhere.
+  const kept = await page.evaluate(
+    async ([clientX, clientY]) => {
+      const canvas = document.querySelector('.maplibregl-canvas')!;
+      const kept: boolean[] = [];
+      for (const scale of [1, 1.02, 1.2, 1.5, 2, 3, 4]) {
+        const type = scale === 1 ? 'gesturestart' : 'gesturechange';
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        kept.push(!canvas.dispatchEvent(Object.assign(event, { scale, clientX, clientY })));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return kept;
+    },
+    [x, y] as const,
+  );
+  expect(kept).not.toContain(false);
+  // The place between the fingers stays where it is, and all others move away.
+  await expect.poll(() => viewer.flightAt(...LOW)).toBeNull();
   expect(await viewer.flightAt(...ACROSS)).toBe('ACR1');
 });
 
@@ -599,10 +631,13 @@ test('shows a recording that was replaced, also while a filter changes', async (
     await viewer.loaded();
     const search = page.getByRole('searchbox', { name: 'Search flights' });
     await search.fill('acr1');
-    // As the import does it: the new folder takes the place of the old one in one step.
-    cpSync(join(WORK, 'datasets', 'evening'), join(folder, '.new'), { recursive: true });
-    renameSync(target, join(folder, '.old'));
-    renameSync(join(folder, '.new'), target);
+    // As the import does it: the new folder takes the place of the old one, also on Windows while somebody reads it.
+    const work = join(folder, '.work');
+    cpSync(join(WORK, 'datasets', 'evening'), join(work, 'new'), { recursive: true });
+    const publish =
+      'import sys; from pathlib import Path; from visualizair.publish import publish; ' +
+      'publish(*map(Path, sys.argv[1:]), True)';
+    execFileSync(PYTHON, ['-c', publish, join(work, 'new'), target, work], { stdio: 'inherit' });
     for (const text of ['tst', 'low2', 'b738', '']) {
       await search.fill(text);
       await page.waitForTimeout(300);
@@ -611,7 +646,7 @@ test('shows a recording that was replaced, also while a filter changes', async (
     problems.length = 0; // the browser reports the refused requests for the old points
   } finally {
     await server.stop();
-    rmSync(folder, { recursive: true, force: true });
+    remove(folder);
   }
 });
 
@@ -640,6 +675,12 @@ test('refuses a visitor without the token, and explains it', async ({ page, serv
   const answer = await page.goto(server.origin);
   expect(answer!.status()).toBe(401);
   await expect(page.locator('body')).toContainText('visualizair serve');
+});
+
+test('says that a browser is too old', async ({ page, server }) => {
+  await page.addInitScript(() => delete (HTMLElement.prototype as Partial<HTMLElement>).popover);
+  await page.goto(server.address);
+  await expect(page.getByRole('heading', { name: 'This browser is too old for the map' })).toBeVisible();
 });
 
 test('explains a session that has ended', async ({ page, viewer, problems }) => {

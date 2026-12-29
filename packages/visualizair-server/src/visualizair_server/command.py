@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import os
 import re
 import secrets
+import signal
 import socket
 import sys
 import threading
@@ -22,6 +24,7 @@ from .basemap import hosts_in
 from .container import in_container
 from .imports import Imports
 from .library import Library
+from .places import no_folder
 
 PORT = 8765
 #: How many further ports are tried if nobody asked for a certain one.
@@ -126,6 +129,9 @@ def run(args: argparse.Namespace) -> int:
     )
     origin = f"http://{_shown_host(args.host)}:{port}"
     address = f"{origin}/?token={token}"
+    if sys.platform == "win32" and threading.current_thread() is threading.main_thread():
+        # Ctrl+Break does what Ctrl+C does. Otherwise it would end the process before anything is cleaned up.
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
         _print_start(library, address, args.host)
         if not args.no_open:
@@ -142,13 +148,14 @@ def run(args: argparse.Namespace) -> int:
 def _folder(option: str, given: str) -> Path:
     folder = Path(given).expanduser().absolute()
     if not folder.is_dir():
-        raise ReaderError(f"{option}: {folder} is not a folder")
+        raise ReaderError(f"{option}: {no_folder(folder)}")
     return folder
 
 
 def _run_server(settings: Settings, listener: socket.socket) -> None:
     config = uvicorn.Config(
         create_app(settings),
+        loop=_loop(),
         log_level="warning",
         access_log=False,  # it would show the token
         server_header=False,
@@ -157,6 +164,13 @@ def _run_server(settings: Settings, listener: socket.socket) -> None:
         timeout_graceful_shutdown=2,
     )
     uvicorn.Server(config).run(sockets=[listener])
+
+
+def _loop() -> str:
+    """On Windows, Python before 3.14.11 closes the port for good if a browser gives up a connection before it is accepted
+    ("WinError 64"), which happens when the map is dragged. Its other event loop does not."""
+    affected = sys.platform == "win32" and sys.version_info < (3, 14, 11)
+    return "asyncio:SelectorEventLoop" if affected else "auto"
 
 
 def _basemap(given: str | None, allowed: list[str]) -> tuple[str | Path | None, tuple[str, ...]]:
@@ -196,10 +210,16 @@ def _listen(host: str, port: int | None) -> socket.socket:
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     candidates = [port] if port else range(PORT, PORT + MORE_PORTS)
     for candidate in candidates:
+        if sys.platform == "darwin" and _is_answered(family, candidate):
+            continue
         listener = socket.socket(family, socket.SOCK_STREAM)
-        if os.name != "nt":  # there it would allow two servers on one port
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
+            if sys.platform == "win32":  # there the other option would allow two servers on one port
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if host == "::":  # also for IPv4, which is not usual on Windows: the printed address is 127.0.0.1
+                listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
             listener.bind((host, candidate))
             listener.listen(128)
             return listener
@@ -210,6 +230,15 @@ def _listen(host: str, port: int | None) -> socket.socket:
     if port:
         raise ReaderError(f"Port {port} is in use. Choose another one with --port, or leave the option out.")
     raise ReaderError(f"The ports {PORT} to {PORT + MORE_PORTS - 1} are in use. Choose one with --port.")
+
+
+def _is_answered(family: socket.AddressFamily, port: int) -> bool:
+    """Whether a server on this computer has the port. macOS gives 127.0.0.1 and 0.0.0.0 to two servers at the same port, and
+    the address that one of them prints leads to the other. A closed port answers at once there."""
+    for host in ("127.0.0.1", "::1") if family == socket.AF_INET6 else ("127.0.0.1",):
+        with contextlib.suppress(OSError), socket.create_connection((host, port), timeout=0.5):
+            return True
+    return False
 
 
 def _shown_host(host: str) -> str:

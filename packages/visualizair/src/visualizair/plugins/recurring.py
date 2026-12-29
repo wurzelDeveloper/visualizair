@@ -122,6 +122,11 @@ class Recurring:
         return f"({' AND '.join(conditions) or 'true'})"
 
 
+def clock_at(seconds: float, zone: dt.tzinfo = dt.UTC) -> dt.datetime:
+    """Seconds since 1970 as a date. ``fromtimestamp`` refuses those before 1970 on Windows."""
+    return (dt.datetime(1970, 1, 1, tzinfo=dt.UTC) + dt.timedelta(seconds=seconds)).astimezone(zone)
+
+
 def _joined(spans: list[tuple[int, int, int]], may: Callable[[int, int], bool]) -> list[tuple[int, int, int]]:
     """Spans of which one ends where the next begins as one, if ``may`` says so for their days."""
     joined: list[tuple[int, int, int]] = []
@@ -137,7 +142,7 @@ def _offsets(zone: str, first: float, last: float) -> list[tuple[int, int, int]]
     clock = ZoneInfo(zone)
 
     def offset(moment: int) -> int:
-        return round(dt.datetime.fromtimestamp(moment, clock).utcoffset().total_seconds())
+        return round(clock_at(moment, clock).utcoffset().total_seconds())
 
     begin, last = int(first), int(last) + 1
     found, now, current = [], begin, offset(begin)

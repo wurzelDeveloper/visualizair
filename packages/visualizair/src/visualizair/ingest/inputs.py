@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..dataset import MANIFEST, is_dataset
+from ..disk import is_companion, is_hidden, is_of_system, is_passed_over, walk
 from ..sources.base import ImportOptions, ReaderError
 
 PathLike = str | os.PathLike
@@ -57,6 +58,7 @@ def _matches(path: Path) -> list[Path]:
     if path.exists():
         return [path]
     matches = sorted(map(Path, glob.glob(str(path), recursive=True)))
+    matches = [match for match in matches if not (is_hidden(match) or is_of_system(match))]
     if not matches:
         raise ReaderError(f"{path} does not exist")
     return matches
@@ -66,16 +68,21 @@ def _without_datasets(path: Path) -> list[Path]:
     """The path itself, or if it is a folder with datasets inside, all of its content but these."""
     if not path.is_dir():
         return [path]
-    datasets = [
-        Path(here)
-        for here, _, names in os.walk(path, onerror=_refuse)
-        if MANIFEST in names and is_dataset(Path(here))
-    ]
+    datasets = [here for here, names in walk(path, _refuse) if MANIFEST in names and is_dataset(here)]
     if not datasets:
         return [path]
     if path in datasets:
         return []
-    return [kept for child in sorted(path.iterdir()) for kept in _without_datasets(child)]
+    children = [child for child in sorted(path.iterdir()) if not is_companion(child.name)]
+    children = [child for child in children if not (child.is_dir() and _is_left_out(child))]
+    return [kept for child in children for kept in _without_datasets(child)]
+
+
+def _is_left_out(folder: Path) -> bool:
+    """Links are followed here, because they may lead to recordings on another disk. One that leads back would never end."""
+    if folder.is_symlink():
+        return folder.resolve() in {above.resolve() for above in folder.parents}
+    return is_passed_over(folder)
 
 
 def _refuse(error: OSError) -> None:
@@ -91,15 +98,19 @@ def group_by_folder(files: Sequence[Path]) -> dict[str, list[Path]]:
     folders = defaultdict(list)
     for file in files:
         folders[file.parent].append(file)
-    if not 1 < len(folders) <= MAX_GROUPS:
-        return {_common_folder(folders).name or "/": list(files)}
     common = _common_folder(folders)
-    return {_relative_name(folder, common): members for folder, members in folders.items()}
+    if not 1 < len(folders) <= MAX_GROUPS:
+        return {(common.name or "/") if common else "several disks": list(files)}
+    return {_name(folder, common): members for folder, members in folders.items()}
 
 
-def _common_folder(folders: Iterable[Path]) -> Path:
-    return Path(os.path.commonpath(list(folders)))
+def _common_folder(folders: Iterable[Path]) -> Path | None:
+    try:
+        return Path(os.path.commonpath(list(folders)))
+    except ValueError:  # on several disks of Windows
+        return None
 
 
-def _relative_name(folder: Path, common: Path) -> str:
-    return str(folder.relative_to(common))  # "." for the common folder itself
+def _name(folder: Path, common: Path | None) -> str:
+    """The same on every system. It is "." for the common folder itself."""
+    return (folder.relative_to(common) if common else folder).as_posix()

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 import platform
-import shlex
 from importlib.metadata import entry_points
 from pathlib import Path
+
+from visualizair import shell
 
 #: Set in the image, see ``docker/Dockerfile``.
 VARIABLE = "VISUALIZAIR_CONTAINER"
@@ -23,7 +24,7 @@ def example_command(target: Path | None) -> str | None:
     """
     if target is None or not entry_points(group="visualizair.commands", name="testdata"):
         return None
-    out = shlex.quote(str(target / "example-day"))
+    out = shell.quote(str(target / "example-day"))
     command = f"visualizair testdata example --out {out}"
     # The name of the computer is the number of the container, unless the user has set another one.
     return f"docker exec {platform.node()} {command}" if in_container() else command

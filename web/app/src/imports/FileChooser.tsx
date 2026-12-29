@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FolderAnswer } from '@visualizair/sdk';
 import { useServices } from '../hooks';
 import { Icon } from '../ui/Icon';
-import { chosenText, sizeText, splitPath } from './request';
+import { chosenText, fileCalled, sizeText, splitPath, typedPath } from './request';
 
 interface FileChooserProps {
   /** What can be chosen, and what becomes of it. */
@@ -25,18 +25,21 @@ export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoo
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const latest = useRef(0);
+  /** Since the last look at a folder. Its answer must not take away what somebody is typing. */
+  const typed = useRef(false);
   const list = useRef<HTMLUListElement>(null);
 
   const show = (answer: FolderAnswer, files: string[] = []) => {
     if (folder) onChange();
     setFolder(answer);
-    setPath(answer.path);
+    if (!typed.current) setPath(answer.path);
     setChosen(new Set(files));
     setProblem(null);
     if (list.current) list.current.scrollTop = 0;
   };
   const go = async (wanted?: string) => {
     const mine = ++latest.current;
+    typed.current = false;
     try {
       const answer = await imports.files(wanted);
       if (mine === latest.current) show(answer);
@@ -45,7 +48,7 @@ export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoo
       const { folder: around, name } = splitPath(wanted ?? '');
       const answer = name ? await imports.files(around).catch(() => null) : null;
       if (mine !== latest.current) return;
-      const file = answer?.files.find((entry) => entry.name === name);
+      const file = answer && fileCalled(answer.files, name);
       if (answer && file) show(answer, [file.path]);
       else setProblem(error instanceof Error ? error.message : String(error));
     }
@@ -66,7 +69,7 @@ export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoo
         className="path-line"
         onSubmit={(event) => {
           event.preventDefault();
-          void go(path.trim());
+          void go(typedPath(path));
         }}
       >
         <input
@@ -75,7 +78,10 @@ export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoo
           spellCheck={false}
           autoComplete="off"
           value={path}
-          onChange={(event) => setPath(event.target.value)}
+          onChange={(event) => {
+            typed.current = true;
+            setPath(event.target.value);
+          }}
         />
         <button type="submit">Go there</button>
       </form>

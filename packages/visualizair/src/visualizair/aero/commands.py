@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import sys
 import textwrap
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import aero
@@ -89,6 +91,15 @@ def _setting(text: str) -> tuple[str, str]:
     return name, value
 
 
+def _expanded(files: Sequence[str]) -> list[str]:
+    """With wildcards resolved, which the terminals of Windows leave to the programs."""
+    found = []
+    for file in files:
+        path = Path(file).expanduser()
+        found += ([] if path.exists() else sorted(glob.glob(str(path)))) or [file]
+    return found
+
+
 def _list(args: argparse.Namespace) -> int:
     found = aero.sets()
     for one in found:
@@ -154,7 +165,7 @@ def _fetch(args: argparse.Namespace) -> int:
 
 def _inspect(args: argparse.Namespace) -> int:
     use_folders(args)
-    found = aero.inspect(args.files, dict(args.set))
+    found = aero.inspect(_expanded(args.files), dict(args.set))
     print(found)
     options = found.options["properties"]
     if options:
@@ -172,7 +183,7 @@ def _add(args: argparse.Namespace) -> int:
     fields = {name: value for name in names if (value := getattr(args, name)) is not None}
     progress = args.make_progress()
     try:
-        found = aero.add(args.files, dict(args.set), fields, progress=progress)
+        found = aero.add(_expanded(args.files), dict(args.set), fields, progress=progress)
     finally:
         progress.close()
     print(found)

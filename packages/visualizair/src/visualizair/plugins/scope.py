@@ -18,7 +18,7 @@ from ..dataset import PLAUSIBLE_ALTITUDES, VIEWS, Moment, moment
 from ..model import FT
 from ..sql import ident, literal
 from .errors import ParameterError
-from .recurring import Recurring
+from .recurring import Recurring, clock_at
 
 if TYPE_CHECKING:
     from ..dataset import Dataset
@@ -129,7 +129,7 @@ def in_words(answer: Mapping[str, Any]) -> str:
     parts = []
     for name, word in (("start", "from"), ("end", "until")):
         if answer.get(name) is not None:
-            moment = dt.datetime.fromtimestamp(answer[name], dt.UTC)
+            moment = clock_at(answer[name])
             parts.append(f"{word} {moment:%Y-%m-%d %H:%M:%S}".removesuffix(":00") + " UTC")
     if answer.get("recurring"):
         parts.append(str(Recurring.from_page(answer["recurring"])))

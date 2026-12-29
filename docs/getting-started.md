@@ -20,7 +20,7 @@ to do if you do not.
 | Good for | looking at recordings, trying it out | notebooks, your own plugins, large archives |
 | Room on the disk | about 2 GB | about 1 GB |
 
-You can do both. If you are not sure, take Docker.
+You can do both. If you are not sure, take Docker. For the page you need Chrome or Edge 116, Firefox 125, Safari 17.4, or a newer version of them.
 
 **You also need this repository as a folder on your computer.** Clone it with [Git](https://git-scm.com/downloads):
 
@@ -106,7 +106,7 @@ Open http://127.0.0.1:8765/?token=...
 Ctrl+C ends the server.
 ```
 
-Open the whole address in your browser, with everything behind `token=`. In many terminals a click with Ctrl held down is enough. Leave the
+Open the whole address in your browser, with everything behind `token=`. In many terminals a click with Ctrl held down is enough, on a Mac with Cmd. Leave the
 terminal open as long as you use the page. The address is a new one at every start.
 
 Go on with [Look around](#4-look-around).
@@ -123,7 +123,12 @@ python3 --version
 node --version
 ```
 
-On Windows write `py` instead of `python3`, here and below.
+On Windows write `py` instead of `python3`, here and below, or `py -3.14` if it finds a newer Python than that. Windows also refuses `npm` and the
+environment below until you allow them. This holds for one window, so type it again in every new one:
+
+```powershell
+Set-ExecutionPolicy -Scope Process RemoteSigned -Force
+```
 
 In the folder of the repository, build the page:
 
@@ -154,7 +159,8 @@ visualizair --version
 ```
 
 **You see** the version, such as `0.1.0`. If the message is `The page is not built`, the two commands with `npm` did not run through. If it is
-`command not found`, the environment is not switched on. You have to do that in every new terminal, with the line that ends with `activate`.
+`command not found`, the environment is not switched on. You have to do that in every new terminal, with the line that ends with `activate`, on
+Windows with the ones that begin with `Set-ExecutionPolicy` and `&`.
 
 ### Make the example day
 
@@ -190,7 +196,7 @@ Five things to try. [The guide](guide.md) explains all others.
 2. **Play.** Press the space bar, and the day runs 60 times as fast as it was. Click into the timeline below to jump to another time. The small
    square beside the play button ends it.
 3. **Filter.** Open **Runways** on the left. Tick *landing*, then *EDDH*. 146 flights stay: those that landed in Hamburg.
-4. **3D.** Click **3D** in the upper right. Hold the right mouse button and drag to turn the map.
+4. **3D.** Click **3D** in the upper right. Hold the right mouse button, or Ctrl, and drag to turn the map.
 5. **Analyse.** Remove the filter with the small cross on it. Choose **Analyses**, **Density map**, **Run**.
 
 If the map stays empty, dark or slow, see [below](#if-something-goes-wrong).
@@ -370,7 +376,7 @@ docker cp visualizair:/data/example-day example-day
 | `The container name "/visualizair" is already in use` | It runs already, maybe in another terminal. `docker stop visualizair` ends it |
 | *This page needs its key* | The address is from an earlier start, or without the part behind `token=`. Take the one that the terminal shows now. If the terminal is gone: `docker logs visualizair` |
 | `The virtual environment was not created successfully` | `sudo apt install python3-venv`, and then the same command again |
-| `running scripts is disabled on this system` (Windows) | Type `Set-ExecutionPolicy -Scope Process RemoteSigned`, and then the line with `activate` again |
+| `running scripts is disabled on this system` (Windows) | Type `Set-ExecutionPolicy -Scope Process RemoteSigned -Force`, and then the same command again. It is needed in every new window |
 | The browser cannot reach the page | The server has ended, or you opened another address. Use `http`, not `https` |
 | *No recording here yet* | The dataset is somewhere else. With Docker, `-v vz-data:/data` has to be in both commands. With Python, start `visualizair serve` in the folder that contains `example-day` |
 | `/import` is empty, or cannot be read | The folder behind `-v` does not exist, or has another name. On Fedora and RHEL add `--security-opt label=disable`, see [SELinux](docker.md#selinux) |

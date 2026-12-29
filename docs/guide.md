@@ -32,6 +32,9 @@ pictures show the example day.
 
 **?** shows all keys and what the mouse can do. **H** hides all panels, for a presentation. A reload of the browser changes nothing.
 
+The page can be used with the keyboard alone. In Safari, Tab only reaches the buttons if *Press Tab to highlight each item on a webpage* is
+switched on in its settings, under *Advanced*. Otherwise press Option and Tab.
+
 All times are UTC. Altitudes are in feet, and are [pressure altitudes](#how-far-to-trust-the-numbers).
 
 ## Open or import a recording
@@ -58,7 +61,7 @@ Hatching on the timeline means that the source has no data for this time. That i
 Type a callsign, address, registration or type into the search. Several words have to match together, and `*` stands for any text: `DLH*` or
 `A320 DLH*`. The tab **Flights** lists what is left. Click a column title to sort, and the button in its lower right corner to choose columns.
 
-Click a flight in the list or on the map to select it. With Ctrl or Shift you select several. **Go to** moves the map there, **Its time** sets the time
+Click a flight in the list or on the map to select it. With Shift, Ctrl or on a Mac Cmd you select several. **Go to** moves the map there, **Its time** sets the time
 window to it, and **Copy CSV** copies all of its points for a spreadsheet.
 
 ![A selected flight with its altitude and speed](images/flight.webp)
@@ -90,7 +93,7 @@ Filters of your own, such as "was in a holding", come from [a plugin](plugins.md
 
 ## 3D
 
-Click **3D**, or press 3. Hold the right mouse button and drag to tilt and turn. The slider beside it says how much heights are stretched: with ×1
+Click **3D**, or press 3. Hold the right mouse button, or Ctrl, and drag to tilt and turn. The slider beside it says how much heights are stretched: with ×1
 a country is as flat as it really is.
 
 ![Departures and approaches of Berlin in 3D](images/3d.webp)
@@ -160,7 +163,7 @@ ask for. Leave it on for papers and slides.
 without a word. In Excel do not double-click the file, but use *Data*, *From Text/CSV*, *Transform Data*, and choose the type *Text* for these columns.
 `README.txt` has the lines for Python and R. Parquet does not have this problem.
 
-You get one ZIP file. `README.txt` in it explains every column with its unit, the filters, the source and its licence. `about.json` says the
+You get one ZIP file, which Safari may unpack by itself. `README.txt` in it explains every column with its unit, the filters, the source and its licence. `about.json` says the
 same for programs. Positions that no aircraft can have had are left out, and their number is in `README.txt`.
 
 ### Import an export again

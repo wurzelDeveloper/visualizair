@@ -81,11 +81,15 @@ export function areaMistake([west, south, east, north]: AreaLimits): string | nu
   return south! < north! ? null : 'South has to be smaller than north.';
 }
 
+/** Windows keeps these names for devices, also with an ending. The dataset may be carried there later. */
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i;
+
 /** The name becomes a folder and a part of addresses. The server checks it again. */
 export function nameMistake(name: string): string | null {
   if (name === '') return 'Give the dataset a name.';
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name))
     return 'Use letters, digits, dash, underscore and dot, and begin with a letter or digit.';
+  if (DEVICE.test(name)) return 'Windows keeps this name for itself. Choose another one.';
   return name.length > 80 ? 'The name is too long.' : null;
 }
 
@@ -99,13 +103,29 @@ export function suggestedName(paths: string[]): string {
     .replace(/\p{M}+/gu, '')
     .replace(/[^A-Za-z0-9._-]+/g, '-')
     .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')
-    .slice(0, 60);
+    .slice(0, 60)
+    .replace(DEVICE, '$1-data');
 }
 
 /** The folder of a file and the name in it. */
 export function splitPath(path: string): { folder: string; name: string } {
   const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return { folder: path.slice(0, Math.max(at, 1)), name: path.slice(at + 1) };
+  const folder = path.slice(0, Math.max(at, 1));
+  // "D:" alone would be the folder that a program last used there.
+  return { folder: /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder, name: path.slice(at + 1) };
+}
+
+/** What was typed or pasted. "Copy as path" of Windows puts quotation marks around it. */
+export const typedPath = (text: string): string => text.trim().replace(/^"(.*)"$/, '$1');
+
+/**
+ * The file with this name. Windows and macOS also open it by other capitals, and a Mac may write "ü" as two characters,
+ * but on Linux these can be several files.
+ */
+export function fileCalled<File extends { name: string }>(files: File[], name: string): File | undefined {
+  const plain = (text: string) => text.normalize('NFC').toLowerCase();
+  const similar = files.filter((file) => plain(file.name) === plain(name));
+  return files.find((file) => file.name === name) ?? (similar.length === 1 ? similar[0] : undefined);
 }
 
 export function sizeText(bytes: number): string {

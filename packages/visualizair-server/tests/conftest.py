@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import shlex
 import shutil
+import signal
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,7 +25,21 @@ T0 = dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)
 TOKEN = "a-token-for-the-tests"
 HOST = "127.0.0.1:8765"
 BEARER = {"authorization": f"Bearer {TOKEN}"}
+#: Files that every computer has, and nobody may choose. The folder above them, and the top.
+TOP = Path(Path(sys.executable).anchor)
+OUTSIDE = str(TOP / ("Windows" if sys.platform == "win32" else "etc"))
+SYSTEM_FILE = str(Path(OUTSIDE) / ("win.ini" if sys.platform == "win32" else "passwd"))
+#: How a process ends that is killed, and its exit code.
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+KILLED = KILL if sys.platform == "win32" else -KILL
 not_on_windows = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals and rights")
+
+
+def words(command: str) -> list[str]:
+    """A command from a message as the terminal of this system takes it apart."""
+    if sys.platform != "win32":
+        return shlex.split(command)
+    return [word.strip('"') for word in shlex.split(command, posix=False)]
 
 
 @pytest.fixture(scope="session", autouse=True)

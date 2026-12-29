@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
+import shlex
+import sys
 from pathlib import Path
 
 import pyarrow as pa
@@ -11,6 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import visualizair as vz
+from visualizair import disk
 from visualizair.model import AIRCRAFT_SCHEMA, POINT_SCHEMA, SOURCE_FLIGHT_SCHEMA
 from visualizair.sources.base import InputColumn, Inspection, Licence, Question, TrackData, register
 
@@ -35,7 +39,7 @@ class SyntheticReader:
     title = "Synthetic test tracks"
 
     def inspect(self, con, inputs, options):
-        inside = [sorted(path.rglob("*")) if path.is_dir() else [path] for path in inputs]
+        inside = [disk.files_in(path) if path.is_dir() else [path] for path in inputs]
         files = [path for paths in inside for path in paths if path.suffix == ".synthetic"]
         if not files:
             return None
@@ -83,6 +87,18 @@ def _side_table(metadata: list[dict], key: bytes, schema: pa.Schema) -> pa.Table
             if name in row:
                 row[name] = dt.datetime.fromisoformat(row[name])
     return pa.Table.from_pylist(rows, schema=schema) if rows else None
+
+
+def possible(name: str) -> str:
+    """The name without the signs that Windows does not allow in one."""
+    return re.sub(r'[<>:"|?*]', "", name) if sys.platform == "win32" else name
+
+
+def words(command: str) -> list[str]:
+    """A command from a message as the terminal of this system takes it apart."""
+    if sys.platform != "win32":
+        return shlex.split(command)
+    return [word.strip('"') for word in shlex.split(command, posix=False)]
 
 
 def write_points(path: Path, rows: list[dict], *, aircraft=None, flights=None, **flags) -> Path:

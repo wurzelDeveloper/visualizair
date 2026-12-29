@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { launch } from '../../bench/browser.mjs';
 
@@ -18,8 +19,10 @@ const words = process.argv.slice(2);
 const only = words[0] === '--only' ? words.splice(0, 2)[1] : null;
 const [DATASET, OTHER] = words;
 const PORT = 8773;
-const SERVER = new URL('../../../packages/visualizair-server/.venv/bin/visualizair', import.meta.url)
-  .pathname;
+const PROGRAMS = process.platform === 'win32' ? 'Scripts' : 'bin';
+const SERVER = fileURLToPath(
+  new URL(`../../../packages/visualizair-server/.venv/${PROGRAMS}/visualizair`, import.meta.url),
+);
 
 /** web/index.js of plugins that cannot be used. They are texts, because no tool could read some of them as files. */
 const BROKEN = {
@@ -81,7 +84,7 @@ Object.assign(process.env, {
   VISUALIZAIR_TOKEN: token,
 });
 const vite = await createServer({
-  configFile: new URL('vite.config.ts', import.meta.url).pathname,
+  configFile: fileURLToPath(new URL('vite.config.ts', import.meta.url)),
   logLevel: 'silent',
   server: { hmr: false, watch: null },
 });

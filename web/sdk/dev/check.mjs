@@ -6,6 +6,7 @@
  *
  * DAY: a dataset that fits the budget at every point. MONTH: any other one. DENSE: a day with more points than fit.
  */
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { launch } from '../../bench/browser.mjs';
 
@@ -63,7 +64,7 @@ function instrument() {
 }
 
 const vite = await createServer({
-  configFile: new URL('vite.config.ts', import.meta.url).pathname,
+  configFile: fileURLToPath(new URL('vite.config.ts', import.meta.url)),
   logLevel: 'silent',
   // Somebody may be working on the files meanwhile.
   server: { hmr: false, watch: null },

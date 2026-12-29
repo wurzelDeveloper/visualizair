@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
-import shutil
 import time
 import traceback
 from collections.abc import Awaitable, Callable, Coroutine
@@ -13,7 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from visualizair import aero, plugins, style
+from visualizair import aero, patient, plugins, style
+from visualizair.dataset import is_dataset
 
 from . import models
 from .catalog import Catalog
@@ -236,7 +236,8 @@ class Jobs:
         options, paths = await self._checked(request)
         target = await asyncio.to_thread(self._imports.folder_of, request.name, overwrite)
         if any(job.key == str(target) and not job.ended for job in self._jobs.values()):
-            raise Refused(409, f"{target.name} is being imported already.")
+            # Not 409: after that the page offers to replace a dataset, and there may be none.
+            raise Refused(423, f"{target.name} is being imported already.")
         job = Job("import", f"Import {target.name}", str(target))
         task = {
             "task": "import",
@@ -429,10 +430,12 @@ async def clean_up_after(worker: Worker) -> None:
 
 
 def _clean_up(unfinished: Path, target: Path) -> None:
-    """After an import whose process had to be ended. The dataset that it was about to replace comes back."""
+    """After an import whose process has ended. The dataset that it was about to replace comes back, and a new one that is
+    complete stays: it could not take its place, and the user was told where it is."""
     replaced = unfinished / "replaced"
     if replaced.exists() and not target.exists():
         with contextlib.suppress(OSError):
-            replaced.rename(target)
-    if not replaced.exists():
-        shutil.rmtree(unfinished, ignore_errors=True)
+            patient.rename(replaced, target)
+    # The manifest is written last, so a folder with one is a complete dataset.
+    if not replaced.exists() and not is_dataset(unfinished / "dataset"):
+        patient.remove_folder(unfinished)

@@ -56,7 +56,7 @@ def test_what_the_file_leaves_open_must_be_confirmed(file):
     path = file(feature(name="A", floor=1000, ceiling=2000))
     assert aero.inspect([path]).confirm == ["unit", "reference"]
     with pytest.raises(
-        aero.AeroError, match=r"confirm first: unit \(.*--set unit=ft --set 'reference=not known'"
+        aero.AeroError, match=r"confirm first: unit \(.*--set unit=ft --set ['\"]reference=not known['\"]"
     ):
         aero.add([path])
     found = aero.add([path], {"unit": "m", "reference": "AGL"})

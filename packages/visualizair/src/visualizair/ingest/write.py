@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import platform
 from collections.abc import Callable, Sequence
@@ -12,7 +13,9 @@ import duckdb
 import pyarrow
 import pydantic
 
+from .. import patient
 from ..dataset import FLIGHT_COLUMNS, LEVEL_COLUMNS, PLAUSIBLE_ALTITUDES, RAW_COLUMNS, day_folder
+from ..disk import files_like
 from ..sql import ident, literal, parquet
 from .stage import Extra
 
@@ -53,7 +56,7 @@ def write_points(
     ]
     done = 0
     for slot, slot_days in groupby(days, key=lambda day: day // days_per_slot):
-        files = sorted(staged.glob(f"batch=*/slot={slot}/*.parquet"))
+        files = files_like(staged, f"batch=*/slot={slot}/*.parquet")
         rows = con.execute(f"SELECT count(*) FROM {parquet(files)}").fetchall()[0][0]
         kind = "TABLE" if rows <= max_rows else "VIEW"
         con.execute(f"""
@@ -66,7 +69,8 @@ def write_points(
             done += 1
         con.execute(f"DROP {kind} slot")
         for file in files:  # so that points are not on the disk twice
-            file.unlink()
+            with contextlib.suppress(PermissionError):  # it goes with the work folder
+                patient.unlink(file)
 
 
 def _write_day(con: duckdb.DuckDBPyConnection, day: int, folder: Path, extras: Sequence[Extra]) -> None:
@@ -87,7 +91,7 @@ def check_points(con: duckdb.DuckDBPyConnection, dataset: Path) -> None:
     and rows that are missing. It cannot find a wrong value in a readable file.
     """
     for level in _MIN_LEVEL:
-        files = parquet(sorted(dataset.glob(f"points/day=*/{level}.parquet")))
+        files = parquet(files_like(dataset, f"points/day=*/{level}.parquet"))
         expected = con.execute(f"SELECT sum(n_points_{level}) FROM flights").fetchall()[0][0]
         try:  # the hash makes DuckDB unpack every column
             found = con.execute(f"SELECT count(*), bit_xor(hash(p)) FROM {files} p").fetchall()[0][0]
@@ -145,5 +149,5 @@ def library_versions() -> dict[str, str]:
 
 
 def file_list(dataset: Path) -> list[dict[str, str | int]]:
-    files = sorted(path for path in dataset.rglob("*") if path.is_file())
+    files = [path for path in files_like(dataset, "**/*") if path.is_file()]
     return [{"path": path.relative_to(dataset).as_posix(), "bytes": path.stat().st_size} for path in files]

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import mimetypes
 import re
 from pathlib import Path
 
 from starlette.exceptions import HTTPException
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
@@ -32,9 +33,27 @@ and changes with every start of the server. For a container, <code>docker logs</
 MISSING_PAGE = _page(
     "The page is not built",
     """<p>The server works, but this copy of it does not contain the page. In the source folder, run:</p>
-<pre>npm install\nnpm run build</pre>
+<pre>npm ci\nnpm run build</pre>
 <p>Then reload. The data is available already, for example at <a href="/api/datasets">/api/datasets</a>.</p>""",
 )
+
+
+#: Only what Python itself brings, and what a page needs besides. On Windows other programs can change what
+#: ``mimetypes.guess_type`` says, and a browser refuses a script that is called a text.
+_TYPES = mimetypes.MimeTypes()
+for _ending, _type in {
+    **{".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json"},
+    **{".map": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml"},
+    **{".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon"},
+    **{".woff": "font/woff", ".woff2": "font/woff2", ".geojson": "application/geo+json", ".ts": "text/plain"},
+}.items():
+    _TYPES.add_type(_type, _ending)
+
+
+def content_type(name: str) -> str:
+    """Of a file of the page or of a plugin."""
+    found = _TYPES.guess_type(name)[0] or "application/octet-stream"
+    return f"{found}; charset=utf-8" if found.startswith("text/") else found
 
 
 #: The only script inside the page: where the shared modules are that the page and all plugins use.
@@ -68,8 +87,10 @@ class Page(StaticFiles):
                 return HTMLResponse(MISSING_PAGE)
             raise HTTPException(404)
         response = await super().get_response(path, scope)
+        if isinstance(response, FileResponse):
+            response.headers["content-type"] = content_type(Path(response.path).name)
         # The build gives these files a new name whenever they change.
-        fixed = path.startswith("assets/")
+        fixed = Path(path).parts[:1] == ("assets",)  # on Windows it comes with backslashes
         response.headers["cache-control"] = "public, max-age=31536000, immutable" if fixed else "no-cache"
         return response
 

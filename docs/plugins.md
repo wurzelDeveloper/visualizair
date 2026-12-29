@@ -1130,7 +1130,8 @@ With TypeScript your editor knows all this and finds mistakes early. The folder 
 visualizair plugin new my-layer --typescript --in my-plugins
 ```
 
-`npm install` and `npm run watch` in that folder write `web/index.js` whenever you save.
+Then type `npm --prefix my-plugins/my-layer install` once. `npm --prefix my-plugins/my-layer run watch` keeps running and
+writes `web/index.js` whenever you save. On Windows write `npm.cmd` instead of `npm`.
 
 To pass a plugin on, pass on its folder. A Python package can bring one as well, with an entry point:
 

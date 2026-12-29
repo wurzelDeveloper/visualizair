@@ -57,6 +57,7 @@ export function ImportDialog({ open, onClose, process, datasets }: ImportDialogP
                 name={state.name}
                 onName={process.rename}
                 datasets={datasets}
+                taken={state.taken}
                 busy={state.busy}
                 mistake={state.mistake?.message ?? null}
                 onBack={process.back}

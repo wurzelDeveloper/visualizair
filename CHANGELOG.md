@@ -34,7 +34,7 @@ The first version.
 
 **To run it**
 
-- As a container, or as three Python packages for Python 3.11 to 3.14.
+- As a container, or as three Python packages for Python 3.11 to 3.14 on Linux, Windows and macOS.
 - `visualizair testdata` makes an invented example day and downloads real days of adsb.lol.
 
 Known limits are in the [README](README.md#know-before-you-rely-on-it), and with details in

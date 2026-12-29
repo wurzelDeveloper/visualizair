@@ -15,7 +15,9 @@ export function useShortcuts(keys: Shortcuts): void {
   });
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+      // Many keyboards of a Mac have the brackets behind Option.
+      if (event.altKey && !['[', ']'].includes(event.key)) return;
       const target = event.target as Element;
       if (target.closest?.(TEXT) || (event.key === ' ' && target.closest?.(OWN_KEYS))) return;
       // An open menu or dialog comes first; Escape closes it.

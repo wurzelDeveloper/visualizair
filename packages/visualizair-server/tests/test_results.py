@@ -1,14 +1,18 @@
 """The folder with the stored results, without any plugin."""
 
 import os
+import shutil
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pytest
 from conftest import not_on_windows
-from visualizair import plugins
+from visualizair import patient, plugins
 
+from visualizair_server import results as store
 from visualizair_server.results import Results
 
 IDS = [f"{i:064x}" for i in range(6)]
@@ -148,3 +152,68 @@ def test_csv_is_made_once(results):
     assert results.table(IDS[0], "t", "csv").stat().st_mtime_ns == made
     assert results.chart(IDS[0], 0) is None
     assert [path.name for path in results._folder.iterdir()] == [IDS[0]]
+
+
+# --- Files that another program has open ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def busy(monkeypatch):
+    """Makes the next moves or reads fail, as Windows does while a file is open."""
+    for module in (patient, store):
+        monkeypatch.setattr(module, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(patient, "PATIENCE_S", 0.3)
+
+    def fail(method: str, times: float) -> None:
+        real, left = getattr(Path, method), [times]
+
+        def work(path, *arguments):
+            left[0] -= 1
+            if left[0] >= 0:
+                raise PermissionError(13, "in use", str(path))
+            return real(path, *arguments)
+
+        monkeypatch.setattr(Path, method, work)
+
+    return fail
+
+
+def test_a_file_in_use_delays_a_result(results, busy):
+    busy("rename", 2)
+    save(results, IDS[0])
+    busy("replace", 2)
+    results.adopt(IDS[0], "day", "1")
+    assert results.find(IDS[0]).dataset == "day"
+    busy("replace", 2)
+    assert results.table(IDS[0], "t", "csv").exists()
+    busy("read_bytes", 2)
+    assert results.is_intact(IDS[0])
+    assert [path.name for path in results._folder.iterdir()] == [IDS[0]]
+
+
+def test_a_result_that_is_in_use_is_not_damaged(results, busy):
+    save(results, IDS[0])
+    busy("read_bytes", float("inf"))
+    assert results.find(IDS[0]) is None and not results.is_intact(IDS[0])
+    assert (results._folder / IDS[0] / "result.json").exists()
+
+
+def test_what_is_in_use_stays_and_leaves_no_empty_folders(results, busy):
+    for id in IDS[:3]:
+        save(results, id)
+        time.sleep(0.01)
+    results._max_bytes = 10
+    busy("rename", 1)
+    results.tidy(keep=IDS[2])
+    assert sorted(path.name for path in results._folder.iterdir()) == [IDS[0], IDS[2]]
+
+
+def test_a_file_that_is_really_open(results):
+    """On Windows it cannot be replaced meanwhile, elsewhere it makes no difference."""
+    file = save(results, IDS[0]) / "result.json"
+    opened = file.open("rb")
+    threading.Timer(0.5, opened.close).start()
+    results.adopt(IDS[0], "day", "1")
+    opened.close()
+    assert results.find(IDS[0]).dataset == "day"
+    shutil.rmtree(results._folder / IDS[0])

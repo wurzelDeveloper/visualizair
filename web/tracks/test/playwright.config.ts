@@ -20,7 +20,11 @@ export default defineConfig({
     channel: 'chromium',
     viewport: { width: 400, height: 300 },
     launchOptions: {
-      args: ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'],
+      // Windows and macOS have interfaces of their own for the graphics card, and Chromium chooses them itself.
+      args: [
+        ...(process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=gl-egl'] : []),
+        ...['--enable-gpu', '--ignore-gpu-blocklist'],
+      ],
     },
   },
 });

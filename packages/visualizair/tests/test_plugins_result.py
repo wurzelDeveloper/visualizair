@@ -418,7 +418,7 @@ def test_a_result_on_the_disk(result, tmp_path):
     meta = {"id": "abc", "dataset": "day", "datasetVersion": "7"}
     result.origin = {"analysis": "test.it", "title": "It", "path": "/secret/day"}
     info = result.save(folder, meta)
-    text = (folder / "result.json").read_text()
+    text = (folder / "result.json").read_text("utf-8")
     assert json.loads(text, parse_constant=pytest.fail) == info
     assert "secret" not in text
     assert (
@@ -571,3 +571,16 @@ def test_show_says_what_is_missing(load):
     result.origin = {"path": "/x"}
     with pytest.raises(PluginError, match="visualizair serve"):
         result.show()
+
+
+def test_times_before_1970_and_numbers_that_are_no_time():
+    seen = table_of("t", pa.table({"seen": [-1, 0, 10**15]})).describe(seen=vz.Column("Seen", kind="time"))
+    result = vz.Result([seen])
+    text = str(result)
+    assert "1969-12-31 23:59:59" in text and "1970-01-01 00:00:00" in text and "1,000,000,000,000,000" in text
+
+
+def test_a_folder_that_somebody_has_only_looked_at_is_empty(result, tmp_path):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / ".DS_Store").touch()
+    assert export(result, tmp_path / "out", Terms(None, (), ()))

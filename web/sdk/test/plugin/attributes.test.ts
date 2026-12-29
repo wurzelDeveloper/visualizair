@@ -8,6 +8,7 @@ import { initialState } from '../../src/state.ts';
 import type { ColumnCondition, FlightFilter, FlightTable, Moments, OpenDataset } from '../../src/types.ts';
 import { arrowBytes, flightsOf } from '../table.ts';
 import { job, resultInfo, resultTable, tableInfo } from './results.ts';
+import { atMost } from '../speed';
 
 type Columns = Record<string, (string | number | boolean | null)[]>;
 
@@ -213,9 +214,9 @@ describe('the table of attributes', () => {
     if (process.env.MEASURE)
       process.stdout.write(`filtering ${filtering} ms, counting ${counting} ms, dragging ${dragging} ms\n`);
     // The goal, reached on an idle computer several times over.
-    expect(filtering).toBeLessThan(5);
-    expect(counting).toBeLessThan(5);
-    expect(dragging).toBeLessThan(8);
+    expect(filtering).toBeLessThan(atMost(5));
+    expect(counting).toBeLessThan(atMost(5));
+    expect(dragging).toBeLessThan(atMost(8));
   });
 });
 

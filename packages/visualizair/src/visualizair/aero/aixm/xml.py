@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from lxml import etree
 
@@ -140,8 +141,21 @@ def read_features(
     """
     if path.stat().st_size > MAX_BYTES:
         raise AeroError(f"{name} is larger than {MAX_BYTES >> 20} MB. Divide it into several files.")
+    # Opened here, so that it is closed when somebody stops in the middle: Windows deletes no file that is open.
+    with path.open("rb") as file:
+        _read_features(path, file, name, feature, metadata, check)
+
+
+def _read_features(
+    path: Path,
+    file: BinaryIO,
+    name: str,
+    feature: Callable[[Node], None],
+    metadata: Callable[[Node], None],
+    check: Callable[[], None],
+) -> None:
     events = etree.iterparse(
-        str(path),
+        file,
         events=("start", "end"),
         tag=("{*}AIXMBasicMessage", "{*}messageMetadata", "{*}hasMember"),
         resolve_entities=False,

@@ -8,6 +8,7 @@
  * or the address of another page that has `window.ready` and `window.run()`. Variants take turns, so that a busy
  * computer slows down all of them. With --shot FOLDER it takes one picture per variant instead of measuring.
  */
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
 import { launch, median, quiet } from '../../bench/browser.mjs';
@@ -27,7 +28,7 @@ if (!variants.length) variants.push('');
 
 process.env.TRACKS_DATA = chunks;
 const server = await createServer({
-  configFile: new URL('vite.config.ts', import.meta.url).pathname,
+  configFile: fileURLToPath(new URL('vite.config.ts', import.meta.url)),
   server: { host: '127.0.0.1', port: 0, hmr: false },
 });
 await server.listen();

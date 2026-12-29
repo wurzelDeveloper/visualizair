@@ -41,8 +41,11 @@ def servers_folder() -> Path:
 
 
 def _folder(variable: str, usual: str) -> Path:
-    if sys.platform == "win32":
+    """``variable`` chooses another place on every system."""
+    if chosen := os.environ.get(variable):
+        base = Path(chosen)
+    elif sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     else:
-        base = Path(os.environ.get(variable) or Path.home() / usual)
+        base = Path.home() / usual
     return base / "visualizair"

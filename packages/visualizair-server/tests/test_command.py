@@ -12,11 +12,10 @@ import urllib.error
 import urllib.request
 
 import pytest
-from conftest import not_on_windows
-from visualizair import cli
+from visualizair import cli, patient
 from visualizair.sources.base import ReaderError
 
-from visualizair_server import command
+from visualizair_server import announce, command
 from visualizair_server.library import Library
 
 
@@ -28,6 +27,8 @@ def start(*arguments, **variables) -> tuple[subprocess.Popen, str]:
         stderr=subprocess.PIPE,
         text=True,
         env={**os.environ, **variables},
+        # A group of its own, so that Ctrl+Break reaches only this one.
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
     )
     lines = []
     for line in process.stdout:
@@ -40,17 +41,14 @@ def start(*arguments, **variables) -> tuple[subprocess.Popen, str]:
 
 
 def stop(process: subprocess.Popen) -> str:
-    if sys.platform == "win32":  # there no program can press Ctrl+C for another one alone
-        process.kill()
-        return process.communicate(timeout=10)[1]
-    process.send_signal(signal.SIGINT)
+    # On Windows no program can press Ctrl+C for another one alone.
+    process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
     _, errors = process.communicate(timeout=10)
     assert process.returncode == 0
     assert "Traceback" not in errors
     return errors
 
 
-@not_on_windows
 def test_the_real_command(data):
     process, printed = start(data)
     try:
@@ -93,6 +91,14 @@ def test_every_start_has_another_token_unless_one_is_set(data):
     assert "token=development-token\n" in printed
 
 
+def test_a_server_that_cannot_be_announced_leaves_no_token(tmp_path, monkeypatch):
+    monkeypatch.setattr(announce, "servers_folder", lambda: tmp_path)
+    monkeypatch.setattr(patient, "PATIENCE_S", 0.1)
+    (tmp_path / "8765.json" / "x").mkdir(parents=True)  # no file can take its place
+    with announce.announced("http://127.0.0.1:8765", "secret", 8765):
+        assert [path.name for path in tmp_path.iterdir()] == ["8765.json"]
+
+
 def test_a_taken_port(data, capsys):
     with socket.socket() as other:
         other.bind(("127.0.0.1", 0))
@@ -130,6 +136,7 @@ def test_without_a_wish_the_next_free_port_is_taken(monkeypatch):
 def test_mistakes_are_explained(data, capsys, arguments, message):
     assert cli.main(["serve", "--no-open", *(argument.format(data=data) for argument in arguments)]) == 2
     error = capsys.readouterr().err
+    message = message.replace("{data}/", f"{{data}}{os.sep}")
     assert message.format(data=data) in error and "Traceback" not in error
 
 
@@ -271,7 +278,7 @@ def test_a_dataset_appears_when_its_last_file_has_arrived(data):
     assert library.refresh() and library.get("another") and not library.problems
 
 
-@pytest.mark.skipif(os.name == "nt", reason="names on Windows are always Unicode")
+@pytest.mark.skipif(sys.platform != "linux", reason="elsewhere names are always Unicode")
 def test_a_folder_name_that_is_not_text(data):
     shutil.copytree(data / "small day", data / os.fsdecode(b"\xff\xfe"))
     library = Library([data])

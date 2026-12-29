@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, type Page } from '@playwright/test';
 import { cameraFor } from '../sdk/src/state';
-import { VISUALIZAIR, WORK } from './paths';
+import { remove, VISUALIZAIR, WORK } from './paths';
 
 export interface Server {
   /** With the token, as the terminal shows it. */
@@ -43,7 +43,7 @@ export async function startServer(
     const ended = new Promise((resolve) => child.once('exit', resolve));
     child.kill();
     await ended;
-    rmSync(settings, { recursive: true, force: true });
+    remove(settings);
   };
   return { address, origin: new URL(address).origin, style, plugins, stop };
 }
@@ -97,10 +97,11 @@ export class ViewerPage {
     // On a busy computer the answer takes longer. Afterwards a label of the place before has time to go.
     await label.waitFor({ timeout: 1500 }).catch(() => undefined);
     await this.page.waitForTimeout(200);
-    return (await label.count()) > 0 ? label.textContent() : null;
+    // In one question: it may go between two.
+    return (await label.allTextContents())[0] ?? null;
   }
 
-  async click(longitude: number, latitude: number, modifier?: 'Control'): Promise<void> {
+  async click(longitude: number, latitude: number, modifier?: 'ControlOrMeta'): Promise<void> {
     const { x, y } = await this.at(longitude, latitude);
     if (modifier) await this.page.keyboard.down(modifier);
     await this.page.mouse.click(x, y);
@@ -150,10 +151,14 @@ export const test = base.extend<Fixtures, { server: Server }>({
     },
     { scope: 'worker' },
   ],
-  problems: async ({ page }, use) => {
+  problems: async ({ page, browserName }, use) => {
     const problems: string[] = [];
     page.on('pageerror', (error) => problems.push(String(error)));
     page.on('console', (message) => {
+      // Firefox also reports what a library only tries: whether it may turn text into a program. It may not.
+      if (/blocked a JavaScript eval/.test(message.text())) return;
+      // For every picture Playwright adds a style of its own, and WebKit refuses it as the page demands.
+      if (browserName === 'webkit' && /^Refused to apply a stylesheet/.test(message.text())) return;
       if (message.type() === 'error') problems.push(message.text());
     });
     await use(problems);
@@ -168,6 +173,12 @@ export const test = base.extend<Fixtures, { server: Server }>({
     await use(viewer);
   },
 });
+
+/** Safari on a Mac passes over buttons and boxes, unless Option is held, too. */
+export const tabKey = (page: Page): string =>
+  process.platform === 'darwin' && page.context().browser()?.browserType().name() === 'webkit'
+    ? 'Alt+Tab'
+    : 'Tab';
 
 /** Puts a plugin of the tests into the folder of a server, and gives its place. */
 export function addPlugin(server: Server, name = 'lab'): string {

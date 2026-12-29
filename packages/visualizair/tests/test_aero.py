@@ -1058,3 +1058,42 @@ def test_opening_visualizair_loads_no_library_for_shapes():
 def test_ground_is_a_limit_like_any_other():
     assert GROUND == limit(0, 1, 0)
     assert Document  # part of the public interface
+
+
+def test_names_that_differ_only_in_capitals(tmp_path):
+    """One folder for Windows and macOS, two for Linux. Every set is found under the id that it was given."""
+    file = write(tmp_path, "x.geojson", airspace())
+    ids = [
+        aero.add([file], fields={"title": title, "effective_from": date}).id
+        for title, date in (("Study", "2026-01-01"), ("study", "2026-06-01"), ("STUDY", "2026-01-01"))
+    ]
+    assert sorted(found.id for found in aero.sets()) == sorted(ids) and len(set(ids)) == 3
+    for id in ids:
+        assert set(aero.open_set(id).table("airspaces")["set"].to_pylist()) == {id}
+        aero.remove(id)
+    assert aero.sets() == []
+
+
+def test_names_that_windows_does_not_allow(tmp_path):
+    assert (store.part("Aux"), store.part("Com1"), store.part("Auxiliary")) == ("Aux_", "Com1_", "Auxiliary")
+    archive = tmp_path / "all.zip"
+    with zipfile.ZipFile(archive, "w") as packed:
+        packed.writestr("areas.geojson?v=2", write(tmp_path, "x.geojson", airspace()).read_bytes())
+    found = aero.add([archive], fields={"title": "Aux", "effective_from": "2026-01-01"})
+    assert found.id == "files/Aux_/2026-01-01"
+    assert found.facts["documents"][0]["file"].endswith("areas.geojsonv2.gz")
+
+
+def test_a_set_that_another_program_reads(records, monkeypatch):
+    found = records(area())
+
+    def refuse(self, target):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(store.patient, "PATIENCE_S", 0.05)
+    monkeypatch.setattr(store.sys, "platform", "win32")
+    with monkeypatch.context() as held:
+        held.setattr(Path, "rename", refuse)
+        with pytest.raises(aero.AeroError, match="Another program is reading"):
+            aero.remove(found.id)
+    assert aero.open_set(found.id)

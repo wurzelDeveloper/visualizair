@@ -239,7 +239,7 @@ def test_lists_dates_and_other_types_become_text_or_numbers(load):
     ds.sql(f"""COPY (SELECT *, ['a', 'b'] AS list, DATE '2026-05-01' AS day_of_flight, 1.25::DECIMAL(9,2) AS price,
                          {{'a': 1}} AS pair, 3::UTINYINT AS small
                      FROM flights) TO '{ds.path / "new.parquet"}'""")
-    (ds.path / "new.parquet").rename(flights)
+    (ds.path / "new.parquet").replace(flights)
     batch = render.flight_table(vz.open(ds.path))
     kinds = {field.name: field.metadata[b"kind"] for field in batch.schema if field.metadata}
     assert kinds == {"start": b"time", "end": b"time", "day_of_flight": b"date"}

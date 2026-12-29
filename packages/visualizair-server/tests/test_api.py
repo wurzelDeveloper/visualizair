@@ -274,7 +274,24 @@ def test_the_page_may_be_built_later(built, client):
     script = client.get("/assets/main-abc.js", headers={"accept-encoding": "gzip"})
     assert "immutable" in script.headers["cache-control"]
     assert script.headers["content-encoding"] == "gzip"
-    assert "javascript" in script.headers["content-type"]
+
+
+def test_nothing_on_the_computer_changes_the_types_of_files(built, client, monkeypatch):
+    """The registry of Windows can call scripts a text, and then the page would stay empty."""
+    monkeypatch.setattr("starlette.responses.guess_type", lambda *_: ("text/plain", None))
+    monkeypatch.setattr("mimetypes.guess_type", lambda *_: ("text/plain", None))
+    kinds = {"a.js": "text/javascript; charset=utf-8", "a.css": "text/css; charset=utf-8"}
+    kinds |= {"a.svg": "image/svg+xml", "a.json": "application/json", "a.woff2": "font/woff2"}
+    kinds |= {"a.txt": "text/plain; charset=utf-8", "a.strange": "application/octet-stream"}
+    built.mkdir()
+    for name in ("index.html", *kinds):
+        (built / name).write_text("x")
+    assert client.get("/").headers["content-type"] == "text/html; charset=utf-8"
+    for name, kind in kinds.items():
+        answer = client.get(f"/{name}")
+        assert answer.headers["content-type"] == kind
+        again = client.get(f"/{name}", headers={"if-none-match": answer.headers["etag"]})
+        assert again.status_code == 304 and "content-type" not in again.headers
 
 
 def test_pages_hear_about_changes_on_the_disk(settings, client, data):
