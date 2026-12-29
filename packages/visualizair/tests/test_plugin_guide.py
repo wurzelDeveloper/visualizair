@@ -290,7 +290,8 @@ def test_the_guide_lists_all_views_and_columns(desk):
     assert kinds == {row[0] for row in ds.sql("SELECT DISTINCT kind FROM airports").fetchall()}
     assert columns_of("coverage") == {"hour", "input_group", "rows"}
     assert named_in(r"^`runways` has (.*?)\.\n", text) - {"25R", "07L"} == columns_of("runways")
-    for view in ("airspaces", "airspace_volumes", "navaids", "aero_points"):
+    views = ("airspaces", "airspace_volumes", "navaids", "aero_points", "procedures", "procedure_legs")
+    for view in views:
         named = named_in(rf"^- `{view}` has (.*?)(?=\n- |\n\n)", text)
         assert named == columns_of(view)
 

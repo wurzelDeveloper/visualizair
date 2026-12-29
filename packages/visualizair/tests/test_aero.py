@@ -28,7 +28,6 @@ from visualizair.aero.model import (
     Issue,
     Licence,
     Limit,
-    Match,
     Navaid,
     NoOptions,
     Period,
@@ -44,39 +43,6 @@ from visualizair.plugins import Cancel, Cancelled
 def own_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
-
-
-@pytest.fixture
-def records(monkeypatch, tmp_path):
-    """Stores made-up records as a set, through a reader that yields them: ``records(...)``."""
-
-    def make(*found, documents=1, title="Made up", **fields):
-        files = []
-        for number in range(documents):
-            files.append(tmp_path / f"file{number}.made-up")
-            files[-1].write_text(str(number))
-
-        class Reader:
-            id, title, Options = "made-up", "Made up", NoOptions
-
-            def detect(self, probe):
-                mine = [document for document in probe.documents if document.name.endswith(".made-up")]
-                return (
-                    Match(0.9, "Made up", fields=aero.SetFields(title=title), documents=mine)
-                    if mine
-                    else None
-                )
-
-            def read(self, documents, options):
-                for record in found:
-                    if isinstance(record.document, int):
-                        record.document = documents[record.document]
-                    yield record
-
-        monkeypatch.setattr(registry, "readers", lambda: {"made-up": Reader()})
-        return aero.add(files, fields=fields)
-
-    return make
 
 
 def area(native_id="a", kind="tma", **changes):
@@ -177,7 +143,10 @@ def test_odd_values_are_reported_and_stop_nothing(records):
         ("info", "own_reason", "somebody"),
     }
     counts = found.answer()["counts"]
-    assert counts == {"airspaces": 3, "navaids": 1, "points": 0, "rejected": 6, "warnings": 7}
+    assert counts == {
+        **{"airspaces": 3, "navaids": 1, "points": 0, "procedures": 0},
+        **{"rejected": 6, "warnings": 7},
+    }
     # The rejected ones first.
     assert [issue["severity"] for issue in found.issues()][:6] == ["rejected"] * 6
     odd = next(row for row in rows(found, "volumes") if row["uid"] == "limits")
@@ -534,6 +503,7 @@ def test_the_table_of_the_page(records):
             "compulsory": None,
             "longitude": 9.5,
             "latitude": 53.5,
+            **{"ident": None, "airports": None, "remarks": None},
         }
     ]
     # An empty table has the same columns.
@@ -617,6 +587,95 @@ def test_the_views_open_no_file(records):
 
 
 # --- Store --------------------------------------------------------------------------------------------------------
+
+
+def test_reporting_points_get_the_codes_of_their_airports(tmp_path):
+    """openAIP names them by its own ids, which only its file of airports explains."""
+    airport = {"type": 5, "trafficType": [0], "country": "DE"}
+    points = write(
+        tmp_path,
+        "de_rpp.geojson",
+        reporting_point("p1", airports=["x1", "x2", "gone"], remarks="over the bridge"),
+        reporting_point("p2", airports=None),
+    )
+    airports = write(
+        tmp_path,
+        "de_apt.geojson",
+        {"properties": {"_id": "x1", "icaoCode": "XXMF", **airport}, "geometry": None},
+        {"properties": {"_id": "x2", **airport}, "geometry": None},  # small ones have no code
+    )
+    seen = aero.inspect([airports, points])
+    assert seen.contents == [("reporting points", 2)]
+    assert "Only the ICAO codes for the reporting points are read" in seen.notes[0]
+    found = aero.add([airports, points])
+    first, second = found.table("points").to_pylist()
+    assert (first["airports"], first["remarks"], second["airports"]) == (["XXMF"], "over the bridge", [])
+    assert found.issues() == []
+    with pytest.raises(aero.AeroError, match="holds airports. They are not read"):
+        aero.inspect([airports])
+
+
+# --- Replacing a set ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def old(tmp_path):
+    """A set of own files whose facts the user has typed."""
+    file = write(tmp_path / "old", "routes.geojson", airspace(name="OLD"))
+    fields = {"title": "VFR Hamburg", "country": "AT", "licence": "Own work", "effective_from": "2026-11-26"}
+    return aero.add([file], fields=fields)
+
+
+@pytest.fixture
+def new_file(tmp_path):
+    return write(tmp_path / "new", "routes-2.geojson", airspace(name="NEW"))
+
+
+def test_a_new_file_takes_the_place_of_a_set(old, new_file, tmp_path):
+    found = aero.add([new_file], replace=old.id)
+    info = found.answer()
+    assert [one.id for one in aero.sets()] == [found.id]
+    assert found.id == f"files/VFR-Hamburg/{dt.datetime.now(dt.UTC).date()}"
+    assert (info["title"], info["country"], info["licence"]) == ("VFR Hamburg", "AT", "Own work")
+    assert info["effectiveFrom"] is None
+    assert rows(found)[0]["name"] == "NEW"
+    # On the same day it even keeps its id, though the content is another one.
+    fields = {"title": "VFR Hamburg", "licence": "CC0"}
+    again = aero.add([tmp_path / "old" / "routes.geojson"], fields=fields, replace=found.id)
+    assert (again.id, again.answer()["licence"]) == (found.id, "CC0")
+    assert [rows(one)[0]["name"] for one in aero.sets()] == ["OLD"]
+    renamed = aero.add([new_file], fields={"title": "Other"}, replace=again.id)
+    assert [one.id for one in aero.sets()] == [renamed.id] and "/Other/" in renamed.id
+
+
+def test_the_old_set_stays_if_the_new_file_is_useless(old, new_file, tmp_path, monkeypatch):
+    useless = write(tmp_path, "useless.geojson", airspace(rings=[[]]))
+    with pytest.raises(aero.AeroError, match="nothing in these files"):
+        aero.add([useless], replace=old.id)
+    cancel = Cancel()
+    cancel.cancel()
+    with pytest.raises(Cancelled):
+        aero.add([new_file], replace=old.id, cancel=cancel)
+
+    def busy(id):
+        if id == old.id:
+            raise aero.AeroError("Another program is reading it.")
+        return remove(id)
+
+    remove = store.remove
+    monkeypatch.setattr(store, "remove", busy)
+    with pytest.raises(aero.AeroError, match="Another program"):
+        aero.add([new_file], replace=old.id)
+    assert [one.id for one in aero.sets()] == [old.id]
+
+
+def test_only_own_sets_that_exist_can_be_replaced(old, new_file):
+    with pytest.raises(aero.AeroError, match="is a download"):
+        aero.add([new_file], replace="openaip/DE/2026-12-28")
+    for id in ("files/Gone/2026-12-24", "files/../x"):
+        with pytest.raises(aero.AeroMissing):
+            aero.add([new_file], replace=id)
+    assert [one.id for one in aero.sets()] == [old.id]
 
 
 def test_sets_are_listed_the_newest_first(records):

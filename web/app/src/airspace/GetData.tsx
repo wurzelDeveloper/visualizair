@@ -148,8 +148,8 @@ export function GetData({ answer, work, onAddFile, onBack }: GetDataProps) {
       )}
       {onAddFile && onBack === null && (
         <p className="own-file">
-          Or use your own AIXM 5.1 or GeoJSON file:{' '}
-          <button type="button" className="quiet" onClick={onAddFile}>
+          Or use your own AIXM 5.1 or GeoJSON file with airspaces, procedures or routes:{' '}
+          <button type="button" className="quiet" onClick={() => onAddFile()}>
             Add a file…
           </button>
         </p>

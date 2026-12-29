@@ -1,0 +1,217 @@
+import { expect } from '@playwright/test';
+import { test } from '../../../tracks/test/run.ts';
+import type { AeroPage } from './page/main.ts';
+
+/** Exists in the browser, where the functions given to `run` are executed. */
+declare const stage: AeroPage;
+
+test('a procedure is a line on its way, and nothing where its path is cut', async ({ run }) => {
+  const light = await run(async () => {
+    const path = [
+      [9.8, 50],
+      [9.9, 50],
+      [10, 50],
+      [10.1, 50],
+    ];
+    const legs = [{ path, path_starts: [0, 2] }];
+    await stage.procedures([{ uid: 'a', legs }], { camera: { longitude: 9.95, latitude: 50, zoom: 9.2 } });
+    const { lightAt } = stage;
+    return {
+      line: [lightAt(9.84, 50), lightAt(10.06, 50)],
+      dark: [lightAt(9.95, 50), lightAt(9.75, 50), lightAt(10.15, 50), lightAt(9.84, 50.01)],
+    };
+  });
+  for (const line of light.line) expect(line).toBeGreaterThan(150);
+  expect(light.dark).toEqual([0, 0, 0, 0]);
+});
+
+test('lines are where they belong at each zoom, wherever the camera is', async ({ run }) => {
+  const errors = await run(async () => {
+    const west = 8.570612345;
+    const wrong: number[] = [];
+    for (const zoom of [6, 9, 12.2, 15, 17, 19.5]) {
+      for (const aside of [0.21, 0.37]) {
+        const pixel = 360 / (512 * 2 ** zoom);
+        const camera = { longitude: west + (40 + aside) * pixel, latitude: 50.0333, zoom };
+        const [south, north] = [50.0333 - 700 * pixel, 50.0333 + 700 * pixel];
+        // Long, so that no arrow is near.
+        const legs = [
+          {
+            path: [
+              [west, south],
+              [west, north],
+            ],
+          },
+        ];
+        await stage.procedures([{ uid: 'a', legs }], { camera });
+        const [x, y] = stage.place(west, 50.0333);
+        let row = y;
+        const { light } = stage.pixels();
+        while (light(x - 5, row) > 0 || light(x + 5, row) > 0) row += 4;
+        wrong.push(stage.lineInRow(row, x - 8, x + 8) - x);
+      }
+    }
+    return wrong;
+  });
+  for (const error of errors) expect(Math.abs(error)).toBeLessThan(0.75);
+});
+
+test('a way for flights by sight is dashed, others are not', async ({ run }) => {
+  const [route, departure] = await run(async () => {
+    const legs = [
+      {
+        path: [
+          [9.7, 50],
+          [10.3, 50],
+        ],
+      },
+    ];
+    const share = async (kind: string): Promise<number> => {
+      await stage.procedures([{ uid: 'a', kind, legs }], {
+        camera: { longitude: 10, latitude: 50, zoom: 9, pitch: 0 },
+      });
+      const { light } = stage.pixels();
+      const [from, y] = stage.place(9.75, 50);
+      const [to] = stage.place(10.25, 50);
+      let lit = 0;
+      for (let x = from; x < to; x++) if (light(x, y) > 128) lit++;
+      return lit / (to - from);
+    };
+    return [await share('vfr_route'), await share('sid')];
+  });
+  expect(departure).toBeGreaterThan(0.99);
+  expect(route).toBeGreaterThan(0.4);
+  expect(route).toBeLessThan(0.8);
+});
+
+test('in 3D a procedure has its height, and one without heights lies on the ground', async ({ run }) => {
+  const light = await run(async () => {
+    const way = (latitude: number, metres?: number) => ({
+      path: [9.8, 10.2].map((longitude) =>
+        metres === undefined ? [longitude, latitude] : [longitude, latitude, metres],
+      ),
+    });
+    const rows = [
+      { uid: 'high', legs: [way(49.95, 3000)] },
+      { uid: 'flat', legs: [way(49.88)] },
+    ];
+    const camera = { longitude: 10, latitude: 50, zoom: 9, pitch: 60 };
+    await stage.procedures(rows, { camera, altitudeScale: 5 });
+    const near = (latitude: number, metres: number): number => {
+      const { light } = stage.pixels();
+      const [x, y] = stage.place(9.93, latitude, metres);
+      return Math.max(...[-1, 0, 1].map((dy) => light(x, y + dy)));
+    };
+    const found = {
+      high: near(49.95, 3000),
+      below: near(49.95, 0),
+      flat: near(49.88, 0),
+      above: near(49.88, 3000),
+    };
+    // In 2D it is where it is on the ground, whatever its height.
+    await stage.show({ camera: { pitch: 0 }, altitudeScale: 0 });
+    return { ...found, plan: near(49.95, 0) };
+  });
+  expect(light.high).toBeGreaterThan(150);
+  expect(light.flat).toBeGreaterThan(150);
+  expect(light.below).toBe(0);
+  expect(light.above).toBe(0);
+  expect(light.plan).toBeGreaterThan(150);
+});
+
+test('the selected one stands out with uprights in 3D, and the others are paler', async ({ run }) => {
+  const light = await run(async () => {
+    const way = (latitude: number) => ({
+      end_fix: 'FIXED',
+      path: [
+        [9.8, latitude, 3000],
+        [10.1, latitude, 3000],
+      ],
+    });
+    const rows = [
+      { uid: 'a', legs: [way(50)] },
+      { uid: 'b', legs: [way(49.9)] },
+    ];
+    const camera = { longitude: 10, latitude: 50, zoom: 9, pitch: 60 };
+    await stage.procedures(rows, { camera, altitudeScale: 5 });
+    const look = () => {
+      const { light } = stage.pixels();
+      const near = (longitude: number, latitude: number, metres: number): number => {
+        const [x, y] = stage.place(longitude, latitude, metres);
+        return Math.max(...[-1, 0, 1].map((dx) => light(x + dx, y)));
+      };
+      return { other: near(9.93, 49.9, 3000), upright: near(10.1, 50, 1500) };
+    };
+    const before = look();
+    const [set] = stage.store.get().aero.sets;
+    await stage.show({ view: { selectedProcedure: { set: set!, uid: 'a', name: '' } } });
+    const after = look();
+    await stage.show({ view: { selectedProcedure: null } });
+    return { before, after };
+  });
+  expect(light.before.upright).toBe(0);
+  expect(light.after.upright).toBeGreaterThan(40);
+  expect(light.after.other).toBeLessThan(0.6 * light.before.other);
+  expect(light.after.other).toBeGreaterThan(20);
+});
+
+test('it is found where it is drawn, also in 3D', async ({ run }) => {
+  const names = await run(async () => {
+    const way = (latitude: number) => ({
+      path: [
+        [9.8, latitude, 3000],
+        [10.2, latitude, 3000],
+      ],
+    });
+    const rows = [
+      { uid: 'a', name: 'A', legs: [way(50)] },
+      { uid: 'b', name: 'B', legs: [way(49.9)] },
+    ];
+    const at = (metres: number) => {
+      const [x, y] = stage.place(9.93, 50, metres);
+      return stage.aero.proceduresAt(x, y).map(({ name }) => name);
+    };
+    await stage.procedures(rows, {
+      camera: { longitude: 10, latitude: 50, zoom: 9, pitch: 60 },
+      altitudeScale: 5,
+    });
+    const found = { high: at(3000), ground: at(0), plan: [] as string[] };
+    await stage.show({ camera: { pitch: 0 }, altitudeScale: 0 });
+    return { ...found, plan: at(0) };
+  });
+  expect(names).toEqual({ high: ['A'], ground: [], plan: ['A'] });
+});
+
+test('nothing of procedures stays on the graphics card when they are off', async ({ run }) => {
+  const [empty, full, again, full2] = await run(async () => {
+    const take = () => ({ buffers: stage.memory.buffers, textures: stage.memory.textures });
+    const legs = [
+      {
+        ...{ end_fix: 'FIXED', height_rule: 'at', lower_text: '4000 ft MSL' },
+        path: [
+          [9.8, 50, 1000],
+          [10.2, 50, 1200],
+        ],
+      },
+    ];
+    const rows = [{ uid: 'a', legs }];
+    const on = { procedures: true, labels: true };
+    const camera = { longitude: 10, latitude: 50, zoom: 10, pitch: 0 };
+    // Some things are made once and kept, for example the letters.
+    await stage.procedures(rows, { camera, view: on });
+    const selected = () => ({ set: stage.store.get().aero.sets[0]!, uid: 'a', name: '' });
+    await stage.show({ view: { selectedProcedure: selected() } });
+    const off = { procedures: false, selectedProcedure: null, labels: false };
+    await stage.show({ view: off });
+    const empty = take();
+    await stage.show({ view: { ...on, selectedProcedure: selected() } });
+    const full = take();
+    await stage.show({ view: off });
+    const again = take();
+    await stage.show({ view: { ...on, selectedProcedure: selected() } });
+    return [empty, full, again, take()] as const;
+  });
+  expect(full.buffers).toBeGreaterThan(empty.buffers);
+  expect(again).toEqual(empty);
+  expect(full2).toEqual(full);
+});

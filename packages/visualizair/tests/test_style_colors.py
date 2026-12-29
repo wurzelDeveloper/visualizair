@@ -6,6 +6,7 @@ import pytest
 
 from visualizair import style
 from visualizair.aero import GROUPS
+from visualizair.aero.model import PROCEDURE_KINDS
 from visualizair.style.colors import from_lab, to_lab, to_linear
 from visualizair.style.flights import CATEGORIES
 
@@ -194,3 +195,25 @@ def test_airspaces_show_on_the_map_and_beside_tracks(look):
         for name in ("controlled", "special_use"):
             nearest = min(difference(groups[name], color, vision) for color in altitude)
             assert nearest >= 5.5, (name, vision)
+
+
+def test_every_kind_of_procedure_has_a_colour(look):
+    assert set(look["procedures"]["kinds"]) == set(PROCEDURE_KINDS)
+
+
+def test_procedures_differ_from_each_other_and_from_what_lies_below(look):
+    kinds = look["procedures"]["kinds"]
+    groups = look["airspaces"]["groups"]
+    altitude = look["scales"]["altitude"]["colors"]
+    for vision in RED_GREEN:
+        for one, other in combinations(kinds, 2):
+            assert difference(kinds[one], kinds[other], vision) >= 10, (one, other, vision)
+        for name, color in kinds.items():
+            assert min(difference(color, group, vision) for group in groups.values()) >= 5.5, (name, vision)
+            assert min(difference(color, value, vision) for value in altitude) >= 7, (name, vision)
+
+
+def test_procedures_show_on_the_map(look):
+    for name, color in look["procedures"]["kinds"].items():
+        assert contrast(color, look["basemap"]["land"]) >= 3.3, name
+        assert contrast(color, look["basemap"]["water"]) >= 3, name

@@ -404,6 +404,39 @@ def test_a_file_with_options(client, files):
     assert client.delete(f"/api/aero/sets/{stored['id']}").status_code == 204
 
 
+def test_own_routes_from_the_file_to_the_map(client, files):
+    """Procedures and points, and a new file that takes the place of the old one."""
+    example = Path(__file__).parents[3] / "docs" / "examples" / "vfr-procedures.geojson"
+    shutil.copy(example, files / "routes.geojson")
+    first = until(client, add(client, files / "routes.geojson", title="Routes", effectiveFrom="2026-11-26"))
+    assert first["state"] == "done", first
+    (found,) = client.get("/api/aero").json()["sets"]
+    assert found["counts"]["procedures"] == 3
+    assert found["procedures"] == [
+        {"kind": "vfr_route", "procedures": 2, "drawn": 2},
+        {"kind": "other", "procedures": 1, "drawn": 1},
+    ]
+    assert found["pointKinds"] == [{"kind": "vfr", "points": 4}]
+    address = f"/api/aero/sets/{found['id']}"
+    procedures = rows(client.get(f"{address}/procedures.arrow?v={found['version']}"))
+    assert [row["runways"] for row in procedures] == ["09/27", "09/27", "09"]
+    legs = rows(client.get(f"{address}/procedure_legs.arrow?v={found['version']}"))
+    assert [row["procedure"] for row in legs] == [0, 0, 1, 1, 2]
+    assert len(legs[0]["path"]) == len(legs[0]["heights"]) == 4
+    assert client.get(f"{address}/volumes.arrow").status_code == 422
+
+    fields = FIELDS | {"title": "Routes", "effectiveFrom": "2026-12-24"}
+    body = {"paths": [str(files / "routes.geojson")], "options": {}, "set": fields, "replace": found["id"]}
+    second = until(client, client.post("/api/aero/import", json=body).json())
+    assert second["state"] == "done", second
+    assert sets(client) == [second["result"]] == ["files/Routes/2026-12-24"]
+    # The old one is gone now, and a download cannot be replaced by a file.
+    assert client.post("/api/aero/import", json=body).status_code == 404
+    download = load(client, "DE")
+    refused = client.post("/api/aero/import", json=body | {"replace": download})
+    assert refused.status_code == 422 and "own files" in refused.json()["detail"], refused.text
+
+
 def test_a_damaged_set_does_not_hide_the_others(client, tmp_path):
     good, bad = load(client, "DE"), load(client, "FR")
     file = tmp_path / "share" / "visualizair" / "aero" / bad / "set.json"

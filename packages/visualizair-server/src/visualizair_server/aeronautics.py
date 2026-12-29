@@ -179,12 +179,17 @@ class Aeronautics:
             raise Refused(422, "The data needs a title")
         if fields.effective_from:
             _check_date(fields.effective_from)
+        if request.replace:
+            replaced = await asyncio.to_thread(self.find, request.replace)
+            if not replaced.answer()["added"]:
+                raise Refused(422, "Only sets of own files can be replaced by a file")
         paths = await self._files(request)
         task = {
             "task": "aero-import",
             "paths": paths,
             "options": request.options,
             "set": fields.model_dump(by_alias=True),
+            "replace": request.replace or None,
         }
         key = json.dumps(task, sort_keys=True)
         if same := self._jobs.running(key):

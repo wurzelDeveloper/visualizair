@@ -8,8 +8,10 @@ import { Icon } from '../ui/Icon';
 import { Find } from './Find';
 import { GetData } from './GetData';
 import { Classes, Kinds } from './Kinds';
+import { POINTS, shownPoints, withPoints } from './procedures';
+import { ProcedureSection } from './ProcedureSection';
 import { SetRow } from './SetRow';
-import { doubled, shownSets } from './sets';
+import { doubled, hasAirspaces, shownSets, withProcedures } from './sets';
 import type { AeroWork } from './useAeroWork';
 import { setAero, useAero } from './useAero';
 import './airspace.css';
@@ -18,7 +20,7 @@ interface AirspacePanelProps {
   current: OpenDataset;
   work: AeroWork;
   /** Null if no files can be chosen on this server. */
-  onAddFile: (() => void) | null;
+  onAddFile: ((replace?: AeroSetInfo) => void) | null;
 }
 
 /** Airspaces, airports and points: what is on this computer, how to get more, and what of it is on the map. */
@@ -45,9 +47,11 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
       </div>
     );
   const shown = shownSets(answer, view);
+  const withAreas = shown.filter(hasAirspaces);
+  const withWays = shown.filter(withProcedures);
   return (
     <div className="airspace scroll" key="main">
-      <Find hasSets={shown.length > 0} />
+      <Find hasSets={withAreas.length > 0} hasProcedures={withWays.length > 0} />
       {empty ? (
         <GetData answer={answer} work={work} onAddFile={onAddFile} onBack={null} />
       ) : (
@@ -55,7 +59,12 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
           <Section title="Data on this computer">
             <ul className="aero-sets">
               {answer.sets.map((set) => (
-                <SetRow key={set.id} set={set} answer={answer} work={work} recording={current.detail} />
+                <SetRow
+                  key={set.id}
+                  {...{ set, answer, work }}
+                  recording={current.detail}
+                  onReplace={onAddFile}
+                />
               ))}
               {damaged.map(({ id, reason }) => (
                 <DamagedSet key={id} id={id} reason={reason} />
@@ -76,7 +85,7 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
                 Get data
               </button>
               {onAddFile && (
-                <button type="button" onClick={onAddFile}>
+                <button type="button" onClick={() => onAddFile()}>
                   <Icon name="plus" />
                   Add a file
                 </button>
@@ -86,9 +95,10 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
         </>
       )}
       <OnMap sets={shown} />
-      {shown.length > 0 && (
+      {withWays.length > 0 && <ProcedureSection sets={withWays} />}
+      {withAreas.length > 0 && (
         <>
-          <KindSection sets={shown} />
+          <KindSection sets={withAreas} />
           <KeptFold
             name="aero.classes"
             title="Class"
@@ -212,35 +222,42 @@ const PLACES = [
   { key: 'airports', label: 'Airports' },
   { key: 'runways', label: 'Runways' },
   { key: 'navaids', label: 'Navaids' },
-  { key: 'points', label: 'Points' },
 ] as const;
 
 /** What is drawn beside the areas. Airports and runways come with visualizAIR and need no download. */
 function OnMap({ sets }: { sets: AeroSetInfo[] }) {
   const viewer = useViewer();
   const view = useStateKey('aero');
-  const amount = (key: 'navaids' | 'points') => sets.reduce((sum, { counts }) => sum + counts[key], 0);
+  const amount = (key: 'airspaces' | 'procedures' | 'navaids' | 'points') =>
+    sets.reduce((sum, { counts }) => sum + counts[key], 0);
   return (
     <Section title="On the map">
       <div className="switches">
+        {/* Without any there is nothing to switch, except to take back an earlier choice. */}
+        {sets.length > 0 && (amount('airspaces') > 0 || !view.airspaces) && (
+          <Switch
+            label="Airspaces"
+            on={view.airspaces}
+            onChange={(airspaces) => setAero(viewer, { airspaces })}
+          />
+        )}
+        {amount('procedures') > 0 && (
+          <Switch
+            label="Procedures"
+            on={view.procedures}
+            onChange={(procedures) => setAero(viewer, { procedures })}
+          />
+        )}
         {sets.length > 0 && (
-          <>
-            <Switch
-              label="Airspaces"
-              on={view.airspaces}
-              onChange={(airspaces) => setAero(viewer, { airspaces })}
-            />
-            <Switch
-              label="Names and limits"
-              on={view.labels}
-              onChange={(labels) => setAero(viewer, { labels })}
-            />
-          </>
+          <Switch
+            label="Names and limits"
+            on={view.labels}
+            onChange={(labels) => setAero(viewer, { labels })}
+          />
         )}
         {PLACES.map(({ key, label }) => {
           const isBundled = key === 'airports' || key === 'runways';
           const some = isBundled || amount(key) > 0;
-          // Without any there is nothing to switch, except to take back an earlier choice.
           if (!some && !view[key]) return null;
           return (
             <Switch
@@ -252,15 +269,55 @@ function OnMap({ sets }: { sets: AeroSetInfo[] }) {
             />
           );
         })}
+        <PointSwitches sets={sets} />
       </div>
     </Section>
   );
 }
 
-function Switch(props: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
-  const { label, hint, on, onChange } = props;
+/** One switch for all points, or one for each kind if there are several. */
+function PointSwitches({ sets }: { sets: AeroSetInfo[] }) {
+  const viewer = useViewer();
+  const view = useStateKey('aero');
+  const amounts = POINTS.map(({ kind, name }) => ({
+    ...{ kind, name },
+    amount: sets
+      .flatMap(({ pointKinds }) => pointKinds)
+      .reduce((sum, entry) => sum + (entry.kind === kind ? entry.points : 0), 0),
+  })).filter(({ amount }) => amount > 0);
+  if (amounts.length === 0) {
+    // Sets that an older version has stored do not say of which kinds their points are.
+    const all = sets.reduce((sum, { counts }) => sum + counts.points, 0);
+    if (all === 0 && !view.points) return null;
+    const set = (points: boolean) => setAero(viewer, { points, pointKinds: null });
+    return <Switch label="Points" hint={count(all)} on={view.points} onChange={set} />;
+  }
+  const there = amounts.map(({ kind }) => kind);
+  const on = shownPoints(view, there);
+  return amounts.map(({ kind, name, amount }) => (
+    <Switch
+      key={kind}
+      label={there.length > 1 ? name : 'Points'}
+      hint={count(amount)}
+      wide={there.length > 1}
+      on={on.includes(kind)}
+      onChange={(next) => setAero(viewer, withPoints(view, there, kind, next))}
+    />
+  ));
+}
+
+interface SwitchProps {
+  label: string;
+  hint?: string;
+  on: boolean;
+  /** Its words need the whole line. */
+  wide?: boolean;
+  onChange: (on: boolean) => void;
+}
+
+function Switch({ label, hint, on, wide = false, onChange }: SwitchProps) {
   return (
-    <label className="check">
+    <label className={wide ? 'check wide' : 'check'}>
       <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked)} />
       {label}
       {hint && <span className="hint">{hint}</span>}

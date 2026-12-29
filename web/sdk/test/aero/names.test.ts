@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { flatMap, LabelBoard, type Projection, tiltedMap } from '../../src/aero/board.ts';
+import { POINT_KINDS } from '../../src/aero/kinds.ts';
 import { airspaceLabels, byImportance, shortLimit } from '../../src/aero/labels.ts';
 import { PlaceIndex } from '../../src/aero/placeIndex.ts';
-import { Airports, navaids, points } from '../../src/aero/places.ts';
+import { Airports, navaids, Points } from '../../src/aero/places.ts';
 import { Region } from '../../src/aero/region.ts';
 import { Runways } from '../../src/aero/runways.ts';
 import { builtIn } from '../style/table.ts';
+import type { PointKind } from '../../src/aero/types.ts';
 import { airspaces, square, tableBytes, type VolumeRow } from './sets.ts';
 
 const style = builtIn.dark;
@@ -196,8 +198,8 @@ describe('airports', () => {
   });
 });
 
-it('shows navaids by kind and points with those first that every flight reports at', () => {
-  const board = () => new LabelBoard(flatMap(12));
+it('shows navaids by kind', () => {
+  const board = new LabelBoard(flatMap(12));
   const region = new Region(camera(12));
   const place = { longitude: 0, latitude: 0 };
   const beacons = navaids(
@@ -206,18 +208,57 @@ it('shows navaids by kind and points with those first that every flight reports 
       { ...place, ident: 'TST', name: 'Test', kind: 'vor_dme', frequency: '113.60 MHz' },
       { ...place, latitude: 0.02, ident: null, name: 'Localizer', kind: 'loc', frequency: null },
     ]),
-  ).choose(region, board(), style);
+  ).choose(region, board, style);
   expect(beacons.symbols.map(({ symbol }) => symbol)).toEqual(['vor_dme', 'beacon']);
   expect(beacons.pieces.map(({ text }) => text)).toEqual(['TST', '113.60 MHz', 'Localizer']);
-  const fixes = points(
-    'test',
-    tableBytes([
-      { ...place, name: 'ABOVE', compulsory: false },
-      { ...place, name: 'BELOW', compulsory: true },
-    ]),
-  ).choose(region, board(), style);
-  expect(fixes.symbols.map(({ symbol }) => symbol)).toEqual(['compulsory', 'point']);
-  expect(fixes.pieces.map(({ text }) => text)).toEqual(['BELOW']);
+});
+
+describe('points', () => {
+  const row = (name: string, kind: string, more = {}) => ({
+    ...{ name, kind, ident: null, airports: null, compulsory: null, longitude: 0, latitude: 0, ...more },
+  });
+  const choose = (
+    rows: ReturnType<typeof row>[],
+    zoom: number,
+    kinds: readonly PointKind[] = POINT_KINDS,
+  ) => {
+    const points = new Points('test', tableBytes(rows));
+    const board = new LabelBoard(flatMap(zoom));
+    const { symbols, pieces } = points.choose(new Region(camera(zoom)), board, style, points.ofKinds(kinds));
+    return { symbols: symbols.map(({ symbol }) => symbol), texts: pieces.map(({ text }) => text) };
+  };
+
+  it('are drawn as on charts, with those first that every flight reports at', () => {
+    const rows = [
+      row('TECH', 'other', { longitude: 0.1 }),
+      row('ALPHA', 'ifr'),
+      row('ABOVE', 'vfr', { compulsory: false }),
+      row('BELOW', 'vfr', { compulsory: true }),
+      row('BRAVO', 'ifr', { compulsory: true }),
+    ];
+    const { symbols, texts } = choose(rows, 12);
+    expect(symbols).toEqual(['compulsory', 'report', 'compulsory_waypoint', 'waypoint', 'dot']);
+    expect(texts).toEqual(['BELOW', 'TECH']);
+  });
+
+  it('appear one kind after the other, and only those that are chosen', () => {
+    const rows = [row('ECHO', 'vfr'), row('ALPHA', 'ifr'), row('TECH', 'other')];
+    expect(choose(rows, 7.5).symbols).toEqual([]);
+    expect(choose(rows, 8).symbols).toEqual(['report']);
+    expect(choose(rows, 9.5).symbols).toEqual(['report', 'waypoint']);
+    expect(choose(rows, 11).symbols).toEqual(['report', 'waypoint', 'dot']);
+    expect(choose(rows, 11, ['ifr']).symbols).toEqual(['waypoint']);
+    expect(choose(rows, 11, []).symbols).toEqual([]);
+  });
+
+  it('of VFR have their airport below the name, once', () => {
+    const texts = (name: string, airports: string | null) =>
+      choose([row(name, 'vfr', { airports })], 12).texts;
+    expect(texts('NOVEMBER 1', 'XXAA')).toEqual(['NOVEMBER 1', 'XXAA']);
+    expect(texts('XXAA NOVEMBER 1', 'XXAA')).toEqual(['NOVEMBER 1', 'XXAA']);
+    expect(texts('NOVEMBER 1', 'XXAA/XXBB')).toEqual(['NOVEMBER 1', 'XXAA, XXBB']);
+    expect(texts('NOVEMBER 1', null)).toEqual(['NOVEMBER 1']);
+  });
 });
 
 describe('runways', () => {

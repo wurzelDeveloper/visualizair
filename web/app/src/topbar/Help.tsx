@@ -22,7 +22,10 @@ const POINTER: [string, string][] = [
   ['Double-click the timeline', 'Whole recording'],
   ['Right-drag the map in 3D', 'Tilt and turn. Or hold Ctrl and drag'],
   ['Click a flight in the list', 'Select. A double click also goes there'],
-  ['Right-click the map', 'What airspaces are there. Beside the tracks, a normal click does it, too'],
+  [
+    'Right-click the map',
+    'What procedures and airspaces are there. Beside the tracks, a normal click does it, too',
+  ],
   ['Click an airport of a result', 'Show only its flights. Once more, all again'],
 ];
 

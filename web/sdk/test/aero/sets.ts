@@ -13,6 +13,7 @@ import {
 } from 'apache-arrow';
 import { AirspaceTable } from '../../src/aero/airspaceTable.ts';
 import { DEFAULT_KINDS } from '../../src/aero/kinds.ts';
+import { ProcedureTable } from '../../src/aero/procedureTable.ts';
 import type { AeroSetInfo } from '../../src/aero/types.ts';
 
 export type Ring = [longitude: number, latitude: number][];
@@ -94,6 +95,114 @@ export function airspaceBytes(rows: VolumeRow[]): Uint8Array {
 export const airspaces = (rows: VolumeRow[], set = 'test/XX/2026-01-01'): AirspaceTable =>
   new AirspaceTable(set, airspaceBytes(rows));
 
+/** One leg. What is not given is null, and `end` is the last place of the path. */
+export interface LegRow {
+  part?: number;
+  part_name?: string | null;
+  part_role?: string;
+  part_runways?: string | null;
+  type?: string | null;
+  start_fix?: string | null;
+  end_fix?: string | null;
+  height_rule?: string | null;
+  lower_text?: string | null;
+  upper_text?: string | null;
+  speed_text?: string | null;
+  /** Of the fix at the end, for legs without a path. */
+  at?: [longitude: number, latitude: number];
+  /** Longitude, latitude and perhaps metres. */
+  path?: number[][];
+  /** Where the pieces begin, if it is cut. */
+  path_starts?: number[];
+}
+
+/** What is not given is as for a simple departure. */
+export interface ProcedureRow {
+  uid: string;
+  name?: string;
+  designator?: string | null;
+  kind?: string;
+  airport?: string | null;
+  runways?: string | null;
+  legs: LegRow[];
+}
+
+const PATHS = new List(new Field('item', PLACE));
+const FLOATS = new List(new Field('item', new Float64()));
+
+/** The two tables of procedures as the server delivers them. */
+export function procedureBytes(rows: ProcedureRow[]): { procedures: Uint8Array; legs: Uint8Array } {
+  const usual = { name: 'TEST 1A', designator: null, kind: 'sid', airport: 'XXAA', runways: null };
+  const all = rows.map((row) => ({ ...usual, ...row }));
+  const nothing = texts(rows.map(() => null));
+  const legs = rows.flatMap((row, procedure) =>
+    row.legs.map((leg, i) => ({ leg, procedure, number: i, part: leg.part ?? 0 })),
+  );
+  const text = (name: keyof LegRow): Vector =>
+    texts(legs.map(({ leg }) => (leg[name] as string | null) ?? null));
+  const end = (axis: 0 | 1 | 2) =>
+    numbers(legs.map(({ leg }) => (leg.path?.at(-1) ?? leg.at)?.[axis] ?? null));
+  const integers = (values: number[]): Vector => vectorFromArray(values, new Int32());
+  const none = numbers(legs.map(() => null));
+  return {
+    procedures: bytesOf({
+      number: integers(rows.map((_, i) => i)),
+      ...Object.fromEntries(
+        (['uid', 'name', 'designator', 'kind', 'airport', 'runways'] as const).map((name) => [
+          name,
+          texts(all.map((row) => row[name])),
+        ]),
+      ),
+      rnav: vectorFromArray(
+        rows.map(() => true),
+        new Bool(),
+      ),
+      ...{ description: nothing, remarks: nothing, incomplete: nothing, source_type: nothing },
+      has_path: vectorFromArray(
+        rows.map((row) => row.legs.some(({ path }) => path)),
+        new Bool(),
+      ),
+    }),
+    legs: bytesOf({
+      procedure: integers(legs.map(({ procedure }) => procedure)),
+      part: integers(legs.map(({ part }) => part)),
+      ...{ part_name: text('part_name'), part_role: text('part_role'), part_runways: text('part_runways') },
+      leg: integers(legs.map(({ number }) => number)),
+      ...{ type: text('type'), start_fix: text('start_fix'), end_fix: text('end_fix') },
+      ...{ longitude: end(0), latitude: end(1) },
+      height_text: text('lower_text'),
+      ...{ lower_text: text('lower_text'), upper_text: text('upper_text') },
+      ...{ height_rule: text('height_rule'), speed_text: text('speed_text') },
+      ...{ course: none, length_m: none, turn: texts(legs.map(() => null)) },
+      fly_over: vectorFromArray(
+        legs.map(() => null),
+        new Bool(),
+      ),
+      remarks: texts(legs.map(() => null)),
+      ...{ start_height_m: none, end_height_m: end(2) },
+      path: vectorFromArray(
+        legs.map(({ leg }) => (leg.path ?? []).map(([x, y]) => [x!, y!])),
+        PATHS,
+      ),
+      path_starts: vectorFromArray(
+        legs.map(({ leg }) => (leg.path ? (leg.path_starts ?? [0]) : [])),
+        NUMBERS,
+      ),
+      heights: vectorFromArray(
+        legs.map(({ leg }) =>
+          leg.path && leg.path[0]!.length > 2 ? leg.path.map((place) => place[2]!) : null,
+        ),
+        FLOATS,
+      ),
+    }),
+  };
+}
+
+export function procedures(rows: ProcedureRow[], set = 'test/XX/2026-01-01'): ProcedureTable {
+  const { procedures, legs } = procedureBytes(rows);
+  return new ProcedureTable(set, procedures, legs);
+}
+
 type Row = Record<string, string | number | boolean | null>;
 
 /** Any other table, one object per row. */
@@ -129,7 +238,8 @@ export function setInfo(id: string, more: Partial<AeroSetInfo> = {}): AeroSetInf
       terms: null,
     },
     ...{ noncommercial: null, added: false, box: null, classes: [] },
-    counts: { airspaces: 1, navaids: 0, points: 0, rejected: 0, warnings: 0 },
+    counts: { airspaces: 1, navaids: 0, points: 0, procedures: 0, rejected: 0, warnings: 0 },
+    ...{ procedures: [], pointKinds: [] },
     kinds: DEFAULT_KINDS.map((kind) => ({ kind, group: 'controlled', airspaces: 1 })),
     ...more,
   };

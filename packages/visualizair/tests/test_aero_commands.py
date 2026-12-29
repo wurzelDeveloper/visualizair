@@ -32,6 +32,21 @@ def test_add_list_issues_remove(tmp_path, capsys):
     assert "no aeronautical data yet" in capsys.readouterr().out
 
 
+def test_a_set_is_replaced(tmp_path, capsys):
+    line = {"type": "LineString", "coordinates": [[9, 53], [9, 54]]}
+    file = write(tmp_path, "x.geojson", {"type": "Feature", "properties": {}, "geometry": line})
+    day = ("--effective-from", "2026-12-24")
+    assert main(["aero", "add", str(file), "--title", "Routes", *day]) == 0
+    assert "1 procedures" in capsys.readouterr().out
+    assert main(["aero", "add", str(file), "--replace", "files/Routes/2026-12-24"]) == 0
+    capsys.readouterr()
+    assert main(["aero", "list"]) == 0
+    said = capsys.readouterr().out
+    assert "files/Routes/" in said and "2026-12-24" not in said
+    assert main(["aero", "add", str(file), "--replace", "files/Routes/2026-12-24"]) == 2
+    assert "no aeronautical data files/Routes/2026-12-24" in capsys.readouterr().err
+
+
 def test_options_of_a_reader(tmp_path, capsys):
     shape = {"type": "Polygon", "coordinates": [[[9, 53], [10, 53], [10, 54], [9, 53]]]}
     file = write(

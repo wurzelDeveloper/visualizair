@@ -1,4 +1,5 @@
-import type { AeroView, AirspaceRef } from './aero/types.ts';
+import { DEFAULT_AERO, POINT_KINDS, PROCEDURE_KINDS } from './aero/kinds.ts';
+import type { AeroView, AirspaceRef, ProcedureRef } from './aero/types.ts';
 import type { ShownAnalysis } from './plugin/types.ts';
 import type {
   Camera,
@@ -207,9 +208,14 @@ function aero(value: unknown): AeroView | undefined {
   if (!isObject(value)) return undefined;
   const switches = ['airspaces', 'labels', 'airports', 'runways', 'navaids', 'points'] as const;
   if (switches.some((name) => typeof value[name] !== 'boolean')) return undefined;
-  const texts = (list: unknown): string[] | null =>
-    Array.isArray(list) && list.length <= MAX_SETS && list.every(isText) ? list : null;
-  const { classes } = value;
+  const texts = (list: unknown, most = MAX_SETS): string[] | null =>
+    Array.isArray(list) && list.length <= most && list.every(isText) ? list : null;
+  /** The known ones of a list. null: there is no list, or nothing in it is known. */
+  const known = <T extends string>(list: unknown, all: readonly T[]): T[] | null => {
+    const found = all.filter((entry) => texts(list)?.includes(entry));
+    return found.length > 0 || (Array.isArray(list) && list.length === 0) ? found : null;
+  };
+  const { classes, selected } = value;
   const isClasses =
     Array.isArray(classes) && classes.every((entry) => entry === null || /^[A-G]$/.test(String(entry)));
   return {
@@ -218,8 +224,20 @@ function aero(value: unknown): AeroView | undefined {
       (typeof switches)[number]
     >),
     ...{ sets: texts(value.sets) ?? [], kinds: texts(value.kinds) },
-    ...{ classes: isClasses ? (classes as (string | null)[]) : null, selected: airspace(value.selected) },
+    ...{ classes: isClasses ? (classes as (string | null)[]) : null, selected: airspace(selected) },
+    // Views from before there were procedures do not have the rest.
+    pointKinds: known(value.pointKinds, POINT_KINDS),
+    procedures: typeof value.procedures === 'boolean' ? value.procedures : DEFAULT_AERO.procedures,
+    procedureKinds: known(value.procedureKinds, PROCEDURE_KINDS),
+    procedureAirports: texts(value.procedureAirports, MAX_VALUES),
+    procedureRunways: texts(value.procedureRunways, MAX_VALUES),
+    selectedProcedure: procedure(value.selectedProcedure),
   };
+}
+
+function procedure(value: unknown): ProcedureRef | null {
+  if (!isObject(value) || !isText(value.set) || !isText(value.uid)) return null;
+  return { set: value.set, uid: value.uid, name: isText(value.name) ? value.name : value.uid };
 }
 
 function flights(value: unknown): FlightFilter['flights'] {

@@ -6,12 +6,18 @@ Arcs, circles and borders are matters of the reader that knows them.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
+from itertools import pairwise
+from typing import TYPE_CHECKING
 
 import numpy as np
 import shapely
 from shapely.affinity import translate
-from shapely.geometry import MultiPolygon, Polygon, box
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
 from shapely.geometry.base import BaseGeometry
+
+if TYPE_CHECKING:
+    from pyproj import Geod
 
 #: A repair that changes the area by more than this share is a warning, a smaller one only a note.
 AREA_CHANGE = 0.01
@@ -122,6 +128,77 @@ def _cut(shape: BaseGeometry) -> BaseGeometry:
     if not pieces:
         raise ShapeError("no_area", "its corners enclose no area")
     return MultiPolygon(pieces) if len(pieces) > 1 else pieces[0]
+
+
+def line(geometry: BaseGeometry) -> list[np.ndarray]:
+    """The pieces of a path: longitude, latitude and height of each corner, NaN for a height that is not there.
+
+    Longitudes run on over 180 degrees, see ``drawn``.
+    """
+    if geometry.is_empty:
+        raise ShapeError("no_path", "its path is empty")
+    if geometry.geom_type not in ("LineString", "LinearRing", "MultiLineString"):
+        raise ShapeError("no_path", f"its path is a {geometry.geom_type}, not a line")
+    pieces = []
+    for part in shapely.get_parts(geometry):
+        corners = shapely.get_coordinates(part, include_z=True)
+        places = corners[:, :2]
+        if (
+            not np.isfinite(places).all()
+            or np.abs(places[:, 1]).max() > 90
+            or np.abs(places[:, 0]).max() > 360
+        ):
+            raise ShapeError("impossible_position", "a corner of its path is not on the earth")
+        corners[~np.isfinite(corners[:, 2]), 2] = np.nan
+        moved = np.append(True, (np.diff(places, axis=0) != 0).any(axis=1))
+        if moved.sum() > 1:
+            pieces.append(_run_on(corners[moved]))
+    if not pieces:
+        raise ShapeError("no_path", "its path is only one point")
+    return pieces
+
+
+def length(pieces: Sequence[np.ndarray]) -> float:
+    """Metres along the ground, on the ellipsoid of WGS84."""
+    return sum(_earth().line_length(piece[:, 0], piece[:, 1]) for piece in pieces)
+
+
+@lru_cache(maxsize=1)
+def _earth() -> Geod:
+    from pyproj import Geod
+
+    return Geod(ellps="WGS84")
+
+
+def drawn(pieces: Sequence[np.ndarray], with_heights: bool) -> BaseGeometry:
+    """Pieces of ``line`` as one shape, cut at 180 degrees."""
+    parts = [part if with_heights else part[:, :2] for piece in pieces for part in _cut_line(piece)]
+    return MultiLineString(parts) if len(parts) > 1 else LineString(parts[0])
+
+
+def _cut_line(corners: np.ndarray) -> list[np.ndarray]:
+    """The parts of a line on each turn of the earth, each where it belongs. They end exactly on 180 and -180."""
+    west, east = corners[:, 0].min(), corners[:, 0].max()
+    if west >= -180 and east <= 180:
+        return [corners]
+    whole = [corners[0]]
+    for begin, end in pairwise(corners):
+        first, last = sorted((begin[0], end[0]))
+        edges = 180.0 + 360.0 * np.arange(np.ceil((first - 180) / 360), np.floor((last - 180) / 360) + 1)
+        edges = edges[(edges > first) & (edges < last)]
+        for edge in edges if end[0] > begin[0] else edges[::-1]:
+            corner = begin + (end - begin) * ((edge - begin[0]) / (end[0] - begin[0]))
+            corner[0] = edge
+            whole.append(corner)
+        whole.append(end)
+    parts: list[tuple[float, list[np.ndarray]]] = []
+    for begin, end in pairwise(whole):
+        middle = (begin[0] + end[0]) / 2
+        # A step along 180 degrees itself stays on the side where the line was.
+        if not parts or abs(middle - 360 * parts[-1][0]) > 180:
+            parts.append(((middle + 180) // 360, [begin]))
+        parts[-1][1].append(end)
+    return [np.array(part) - [360 * turn, 0, 0] for turn, part in parts]
 
 
 def label_positions(shapes: Sequence[BaseGeometry]) -> np.ndarray:

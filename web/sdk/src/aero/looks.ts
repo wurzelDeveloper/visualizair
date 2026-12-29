@@ -3,9 +3,10 @@ import type { Device, Texture } from '@luma.gl/core';
 import { RASTER } from './shapes.ts';
 
 /** The world is this wide in the units that deck.gl calls "common". */
-const WORLD = 512;
-const RASTER_STEP = WORLD / RASTER;
-const EARTH_M = 40_075_016.68;
+export const WORLD = 512;
+export const RASTER_STEP = WORLD / RASTER;
+/** A metre at the equator in those units. */
+export const METRE = WORLD / 40_075_016.68;
 /** Volumes in each row of the textures. */
 const TEXTURE_WIDTH = 512;
 /** Steps in which the width of a line is stored, per pixel. */
@@ -41,6 +42,7 @@ layout(std140) uniform airspaceUniforms {
   highp float bandWidth;
   highp float bandOpacity;
   highp float casing;
+  highp float arrow;
 } airspace;
 `;
 
@@ -74,19 +76,23 @@ Look airspace_look(int row) {
   );
 }
 
+`;
+
+const clip = /* glsl */ `\
 /** Whole numbers up to the difference to the middle of the picture, which 32 bits hold exactly. */
 vec4 airspace_clip(ivec2 corner, float metres) {
   vec2 place = vec2(corner - airspace.anchor) * ${RASTER_STEP.toExponential()};
   // The map grows towards the poles, and heights with it.
   float north = (float(corner.y) * ${RASTER_STEP.toExponential()} / ${WORLD}.0 - 0.5) * 6.283185307;
-  float height = metres * airspace.altitudeScale * ${(WORLD / EARTH_M).toExponential()} * cosh(north);
+  float height = metres * airspace.altitudeScale * ${METRE.toExponential()} * cosh(north);
   return airspace.matrix * vec4(place, height, 1.0);
 }
 `;
 
-export const airspaceModule = {
+/** Places on the raster, for any layer with corners. */
+export const rasterModule = {
   name: 'airspace',
-  vs: uniforms + functions,
+  vs: uniforms + clip,
   fs: uniforms,
   uniformTypes: {
     matrix: 'mat4x4<f32>',
@@ -104,10 +110,13 @@ export const airspaceModule = {
     bandWidth: 'f32',
     bandOpacity: 'f32',
     casing: 'f32',
+    arrow: 'f32',
   },
 } as const;
 
-/** What the camera decides, the same for all layers with airspaces. */
+export const airspaceModule = { ...rasterModule, vs: uniforms + functions + clip } as const;
+
+/** What the camera decides, the same for all layers on the raster. */
 export function cameraUniforms(viewport: Viewport, pixelRatio: number, altitudeScale: number) {
   const anchor = [
     Math.round(viewport.center[0]! / RASTER_STEP),

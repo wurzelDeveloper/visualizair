@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from visualizair.aero.aixm import AixmReader
-from visualizair.aero.model import Airspace, Document, Issue, Match, NoOptions, Probe
+from visualizair.aero.model import Airspace, Document, Issue, Match, NoOptions, Point, Probe, Procedure
 
 Position = tuple[float, float]
 
@@ -205,6 +205,74 @@ def equipment(id: str, first: bool = False) -> str:
       <aixm:theNavaidEquipment xlink:href="#uuid.{id}"/></aixm:NavaidComponent></aixm:navaidEquipment>"""
 
 
+# ---------------------------------------------------------------- procedures
+
+
+def link(name: str, id: str, title: str | None = None) -> str:
+    beside = f' xlink:title="{title}"' if title else ""
+    return f'<aixm:{name} xlink:href="urn:uuid:{id}"{beside}/>'
+
+
+def fix(side: str, id: str, title: str | None = None, role: str | None = None, over: str = "NO") -> str:
+    """``side``: "start" or "end". The id begins with "nav" for a navaid and with "thr" for the end of a runway."""
+    choice = {"nav": "navaidSystem", "thr": "runwayPoint"}.get(id[:3], "fixDesignatedPoint")
+    return f"""<aixm:{side}Point><aixm:TerminalSegmentPoint>{tag("flyOver", over)}{link(f"pointChoice_{choice}", id, title)}
+      {tag("role", role)}</aixm:TerminalSegmentPoint></aixm:{side}Point>"""
+
+
+def flown(*points: Position) -> str:
+    """The line of a leg."""
+    return trajectory(
+        f"<gml:GeodesicString><gml:posList>{numbers(points)}</gml:posList></gml:GeodesicString>"
+    )
+
+
+def trajectory(segments: str) -> str:
+    return tag("trajectory", f"<aixm:Curve><gml:segments>{segments}</gml:segments></aixm:Curve>")
+
+
+def leg(id: str, type: str | None, *content: str, feature_name: str = "DepartureLeg", of: str = "p") -> str:
+    owner = {"D": "departure", "A": "arrival"}.get(feature_name[0], "approach")
+    return feature(feature_name, id, tag("legTypeARINC", type), "".join(content), link(owner, of))
+
+
+def height(rule: str | None, lower: str | None = None, upper: str | None = None) -> str:
+    """ "5000 FT MSL"."""
+    parts = [tag("altitudeInterpretation", rule)]
+    for side, text in (("upper", upper), ("lower", lower)):
+        if text:
+            value, unit, ref = text.split()
+            parts.append(tag(f"{side}LimitAltitude", value, uom=unit) + tag(f"{side}LimitReference", ref))
+    return "".join(parts)
+
+
+def transition(*legs: str, type: str | None = None, name: str | None = None, runways="", text=None) -> str:
+    listed = "".join(
+        f"""<aixm:transitionLeg><aixm:ProcedureTransitionLeg>{tag("seqNumberARINC", number * 10)}
+          {link("theSegmentLeg", id)}</aixm:ProcedureTransitionLeg></aixm:transitionLeg>"""
+        for number, id in enumerate(legs, 1)
+    )
+    return f"""<aixm:flightTransition><aixm:ProcedureTransition>{tag("transitionId", name)}{tag("type", type)}
+      {tag("instruction", text)}{area("departureRunwayTransition", runways)}{listed}
+      </aixm:ProcedureTransition></aixm:flightTransition>"""
+
+
+def area(name: str, runways: str) -> str:
+    """ "05 23": a place to take off or land."""
+    links = "".join(link("runway", f"rwy{runway}", runway) for runway in runways.split())
+    return tag(name, f"<aixm:LandingTakeoffAreaCollection>{links}</aixm:LandingTakeoffAreaCollection>")
+
+
+def departure(id: str, designator: str, *content: str, runways: str = "05", airport: str = "XXAA") -> str:
+    place = link("airportHeliport", "airport", airport or None)
+    return feature(
+        "StandardInstrumentDeparture",
+        id,
+        place + tag("designator", designator) + area("takeoff", runways),
+        *content,
+    )
+
+
 # ---------------------------------------------------------------- reading
 
 
@@ -231,6 +299,8 @@ class Read:
     def __init__(self, folder: Path, *features: str):
         self.match, self.records = read(folder, message(*features))
         self.airspaces = {record.name: record for record in self.records if isinstance(record, Airspace)}
+        self.procedures = {record.name: record for record in self.records if isinstance(record, Procedure)}
+        self.points = {record.name: record for record in self.records if isinstance(record, Point)}
         self.issues = [record for record in self.records if isinstance(record, Issue)]
 
     def __getitem__(self, name: str) -> Airspace:

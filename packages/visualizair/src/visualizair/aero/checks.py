@@ -8,27 +8,36 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import math
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict
 from typing import Any
 
+import numpy as np
 import shapely
 
-from . import covered, geometry, heights, times
+from . import covered, geometry, heights, profile, times
 from .countries import NAMES
 from .model import (
     ACTIVITIES,
     CLASSES,
+    HOLDS,
     KINDS,
     NAVAID_KINDS,
+    PART_ROLES,
     POINT_KINDS,
+    PROCEDURE_KINDS,
+    RULES,
     AeroError,
     Airspace,
     Document,
     Issue,
+    Leg,
     Limit,
     Navaid,
     Point,
+    Procedure,
+    ProcedurePart,
     Severity,
     group_of,
 )
@@ -45,6 +54,8 @@ class Checked:
         self.volumes: list[dict[str, Any]] = []
         self.navaids: list[dict[str, Any]] = []
         self.points: list[dict[str, Any]] = []
+        self.procedures: list[dict[str, Any]] = []
+        self.procedure_legs: list[dict[str, Any]] = []
         self.issues: list[dict[str, Any]] = []
         #: Table and id to the last number that was given to it.
         self._uids: dict[tuple[str, str], int] = {}
@@ -56,13 +67,17 @@ class Checked:
                 raise AeroError(f"{record.severity!r} is not a severity of an issue: use {', '.join(_ORDER)}")
             self._issue(record.severity, record.code, record, record.detail)
             return
-        if not isinstance(record, Airspace | Navaid | Point):
-            raise AeroError(f"A reader must yield Airspace, Navaid, Point or Issue, not {record!r:.200}")
+        if not isinstance(record, Airspace | Navaid | Point | Procedure):
+            raise AeroError(
+                f"A reader must yield Airspace, Navaid, Point, Procedure or Issue, not {record!r:.200}"
+            )
         try:
             document = self._document(record)
             uid = self._uid(record)
             if isinstance(record, Airspace):
                 self._airspace(record, uid, document)
+            elif isinstance(record, Procedure):
+                self._procedure(record, uid, document)
             else:
                 self._place(record, uid, document)
         except _Rejected as reason:
@@ -78,6 +93,7 @@ class Checked:
         ):
             row["label_longitude"], row["label_latitude"] = float(longitude), float(latitude)
         self._find_covered()
+        self._count_undrawn()
         self.issues.sort(key=lambda issue: (_ORDER[issue["severity"]], issue["code"]))
 
     # ---------------------------------------------------------------- records
@@ -170,7 +186,12 @@ class Checked:
         }
         if isinstance(record, Point):
             row["kind"] = self._known(record, record.kind, POINT_KINDS, "unknown_kind", "other")
-            row["compulsory"] = None if record.compulsory is None else bool(record.compulsory)
+            row |= {
+                "compulsory": _truth(record.compulsory),
+                "ident": _text(record.ident),
+                "airports": _codes(record.airports),
+                "remarks": _text(record.remarks),
+            }
             self.points.append(row)
             return
         frequency = record.frequency_khz
@@ -181,9 +202,130 @@ class Checked:
         row |= {"ident": _text(record.ident), "frequency_khz": frequency, "channel": _text(record.channel)}
         self.navaids.append(row)
 
+    def _procedure(self, record: Procedure, uid: str, document: Document) -> None:
+        airport = _text(record.airport)
+        row = {
+            "uid": uid,
+            "name": _text(record.name) or _text(record.designator) or uid,
+            "designator": _text(record.designator),
+            "kind": self._known(record, record.kind, PROCEDURE_KINDS, "unknown_kind", "other"),
+            "airport": airport and airport.upper(),
+            "runways": _codes(record.runways),
+            "rnav": _truth(record.rnav),
+            "country": self._country(record, record.country, document),
+            "source_type": str(record.source_type),
+            "description": _text(record.description),
+            "remarks": _text(record.remarks),
+            "incomplete": _text(record.incomplete),
+            "valid_from": _utc(record.valid_from),
+            "valid_to": _utc(record.valid_to),
+            "document": document.name,
+        }
+        legs: list[dict[str, Any]] = []
+        ways: list[list[profile.Way]] = []
+        paths: list[list[np.ndarray]] = []
+        for number, part in enumerate(record.parts):
+            shared = {
+                "uid": uid,
+                "part": number,
+                "part_name": _text(part.name),
+                "part_role": self._known(record, part.role, PART_ROLES, "unknown_role", "common"),
+                "part_runways": _codes(part.runways),
+            }
+            places = [f"{part.name or f'part {number + 1}'}, leg {n + 1}: " for n in range(len(part.legs))]
+            own = [self._path(record, leg, place) for leg, place in zip(part.legs, places, strict=True)]
+            rows = [
+                {**shared, "leg": n, **self._leg(record, leg, places[n])} for n, leg in enumerate(part.legs)
+            ]
+            _place_ends(rows, own)
+            ways.append([_way(row, path) for row, path in zip(rows, own, strict=True)])
+            legs += rows
+            paths += own
+        profile.draw(ways, _grounds(row, record.parts, ways))
+        shapes = []
+        for leg, way, path in zip(legs, (way for part in ways for way in part), paths, strict=True):
+            leg |= {"start_height_m": way.start, "end_height_m": way.end, "geometry": None}
+            if not path:
+                continue
+            if way.heights is not None:
+                for piece, along in zip(path, _shared_out(way.heights, path), strict=True):
+                    piece[:, 2] = along
+            shape = geometry.drawn(path, way.heights is not None)
+            shapes.append(shape)
+            leg["geometry"] = shapely.to_wkb(shape)
+            leg["path_m"] = geometry.length(path)
+            if leg["length_m"] is None:
+                leg["length_m"] = round(leg["path_m"], 1)
+        row["has_path"] = bool(shapes)
+        row["length_m"] = round(sum(leg.pop("path_m", 0.0) for leg in legs), 1) if shapes else None
+        bounds = map(float, shapely.total_bounds(shapes)) if shapes else (None,) * 4
+        row |= dict(zip(("west", "south", "east", "north"), bounds, strict=True))
+        self.procedures.append(row)
+        self.procedure_legs += legs
+
+    def _path(self, record: Procedure, leg: Leg, where: str) -> list[np.ndarray]:
+        if leg.path is None:
+            return []
+        try:
+            return geometry.line(leg.path)
+        except geometry.ShapeError as reason:
+            self._issue("warning", reason.args[0], record, f"{where}{reason.args[1]}")
+            return []
+
+    def _leg(self, record: Procedure, leg: Leg, where: str) -> dict[str, Any]:
+        longitude, latitude = self._position(record, leg, where)
+        limits = {
+            **self._limit(record, leg.lower, "lower", where),
+            **self._limit(record, leg.upper, "upper", where),
+        }
+        return {
+            "type": _text(leg.type),
+            "start_fix": _text(leg.start),
+            "end_fix": _text(leg.end),
+            "longitude": longitude,
+            "latitude": latitude,
+            **limits,
+            "height_rule": self._one_of(record, leg.height_rule, RULES, "height rule", where),
+            "speed_kt": self._number(record, leg.speed_kt, "speed", where, 0, 2000),
+            "speed_rule": self._one_of(record, leg.speed_rule, RULES[:-1], "speed rule", where),
+            "course": self._number(record, leg.course, "course", where, 0, 360),
+            "length_m": self._number(record, leg.length_m, "length", where, 0, 5e7),
+            "turn": self._one_of(record, leg.turn, ("left", "right"), "turn", where),
+            "fly_over": _truth(leg.fly_over),
+            "remarks": _text(leg.remarks),
+        }
+
+    def _position(self, record: Procedure, leg: Leg, where: str) -> tuple[float | None, float | None]:
+        if leg.position is None:
+            return None, None
+        longitude, latitude = map(float, leg.position)
+        if abs(longitude) <= 180 and abs(latitude) <= 90:  # false for NaN
+            return longitude, latitude
+        detail = f"{where}its fix at {longitude}, {latitude} is not on the earth"
+        self._issue("warning", "impossible_position", record, detail)
+        return None, None
+
     # ---------------------------------------------------------------- parts of records
 
-    def _limit(self, record: Airspace, limit: Limit, side: str, place: str) -> dict[str, Any]:
+    def _one_of(
+        self, record: Any, value: str | None, known: Sequence[str], what: str, where: str
+    ) -> str | None:
+        if value is None or value in known:
+            return value
+        self._issue("warning", "unknown_rule", record, f'{where}the {what} "{value}" is left out')
+        return None
+
+    def _number(
+        self, record: Any, value: float | None, what: str, where: str, least: float, most: float
+    ) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, int | float) and least <= value <= most:  # false for NaN
+            return float(value)
+        self._issue("warning", "impossible_number", record, f"{where}the {what} {value!r:.50} is left out")
+        return None
+
+    def _limit(self, record: Any, limit: Limit, side: str, place: str) -> dict[str, Any]:
         for code, detail in heights.problems(limit):
             self._issue("warning", code, record, f"{place}{side} limit {detail}")
         return {
@@ -274,6 +416,19 @@ class Checked:
             }
         )
 
+    def _count_undrawn(self) -> None:
+        """One note for each file: a country has hundreds of such procedures, and each of them says it itself."""
+        in_words = Counter(row["document"] for row in self.procedures if not row["has_path"])
+        in_part = Counter(row["document"] for row in self.procedures if row["has_path"] and row["incomplete"])
+        for counts, code, text in (
+            (in_words, "no_path", "published without a path, so they are not on the map but in the lists"),
+            (in_part, "incomplete", "on the map only in part. Each of them says what is missing"),
+        ):
+            for name, count in counts.items():
+                document = next(document for document in self.documents if document.name == name)
+                noun = "procedure is" if count == 1 else "procedures are"
+                self.add(Issue("info", code, f"{count} {noun} {text}", document=document))
+
     def _find_covered(self) -> None:
         bodies: dict[str, list[covered.Body]] = {}
         for row, shape in zip(self.volumes, self._shapes, strict=True):
@@ -304,6 +459,63 @@ def _text(value: Any) -> str | None:
     if not isinstance(value, str | int | float) or isinstance(value, bool):
         raise ValueError(f"{value!r:.100} should be a text")
     return " ".join(str(value).split()) or None
+
+
+def _truth(value: Any) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def _codes(values: Any) -> list[str]:
+    """Runways or airports, each once: "25C". One text with several ("05/23") is taken apart."""
+    texts = [values] if isinstance(values, str) else list(values or ())
+    codes = (code for text in texts for code in str(_text(text) or "").upper().split("/"))
+    return list(dict.fromkeys(code.strip() for code in codes if code.strip()))
+
+
+def _place_ends(rows: Sequence[dict[str, Any]], paths: Sequence[Sequence[np.ndarray]]) -> None:
+    """The position of the fix at the end of a leg, if the reader does not give it: where its path ends or, without one,
+    where that of the next leg begins."""
+    for number, row in enumerate(rows):
+        if row["longitude"] is not None:
+            continue
+        following = paths[number + 1] if number + 1 < len(paths) else ()
+        corner = paths[number][-1][-1] if paths[number] else following[0][0] if following else None
+        if corner is not None:
+            row["longitude"] = (
+                float((corner[0] + 180) % 360 - 180) if abs(corner[0]) > 180 else float(corner[0])
+            )
+            row["latitude"] = float(corner[1])
+
+
+def _way(row: dict[str, Any], path: Sequence[np.ndarray]) -> profile.Way:
+    lower, upper = row["lower_m"], row["upper_m"]
+    first, second = (upper, lower) if row["height_rule"] == "at_or_below" else (lower, upper)
+    return profile.Way(
+        np.concatenate(path) if path else np.empty((0, 3)),
+        first if first is not None else second,
+        None if row["longitude"] is None else (row["longitude"], row["latitude"]),
+        hold=row["type"] in HOLDS,
+    )
+
+
+def _grounds(
+    row: dict[str, Any], parts: Sequence[ProcedurePart], ways: Sequence[Sequence[profile.Way]]
+) -> dict[int, float]:
+    """The elevation of the airport for those parts of a departure that begin there."""
+    if row["kind"] != "sid":
+        return {}
+    grounds = {}
+    for number, (part, own) in enumerate(zip(parts, ways, strict=True)):
+        start = next((way.corners[0] for way in own if len(way.corners)), None)
+        if start is not None and (number == 0 or part.role == "runway"):
+            elevation = profile.elevation(row["airport"], start)
+            if elevation is not None:
+                grounds[number] = elevation
+    return grounds
+
+
+def _shared_out(values: np.ndarray, pieces: Sequence[np.ndarray]) -> list[np.ndarray]:
+    return np.split(values, np.cumsum([len(piece) for piece in pieces])[:-1])
 
 
 def _utc(value: dt.datetime | None) -> dt.datetime | None:

@@ -6,7 +6,7 @@
  */
 import type { Table } from 'apache-arrow';
 import type { Level } from '@visualizair/tracks';
-import type { AeroApi, AeroView, AirspaceRef } from './aero/types.ts';
+import type { AeroApi, AeroView, AirspaceRef, Procedure } from './aero/types.ts';
 import type {
   AnalysesApi,
   AttributesApi,
@@ -201,6 +201,8 @@ export interface ResolvedStyle {
   basemap: Record<string, string | number>;
   /** By group of kinds ("controlled"), and `line_width`, `fill_opacity`, `label_size` for all. */
   airspaces: { groups: Record<string, string>; line_width: number; fill_opacity: number; label_size: number };
+  /** By kind ("sid"), and the rest for all. */
+  procedures: { kinds: Record<string, string>; line_width: number; opacity: number; label_size: number };
   /** Settings of the plugins, by plugin id. */
   plugins: Record<string, Record<string, string | number | boolean>>;
 }
@@ -364,13 +366,16 @@ export interface ViewerEvents {
   onMap: number;
   /**
    * Somebody asks what is at a place: a click on the map that hit no flight, no result and nothing of a plugin, or a click
-   * with the right button anywhere, because in dense traffic there is a flight everywhere.
+   * with the right button anywhere, because in dense traffic there is a flight everywhere. Procedures at the place come
+   * from `aero.proceduresAt`, and airspaces from `aero.at`.
    */
   click: { x: number; y: number; longitude: number; latitude: number };
   /** Flight index under the pointer, in pixels of the map element. */
   hover: { index: number; x: number; y: number } | null;
   /** Row of a result under the pointer. Never at the same time as a flight. */
   resultHover: ResultHover | null;
+  /** Published procedures under the pointer, the nearest first. Never at the same time as a flight or a row. */
+  procedureHover: { procedures: Procedure[]; x: number; y: number } | null;
   /** Colours or mode changed, or the bundled map took the place of another one. */
   style: StyleAnswer;
   /** Somebody wanted to close an area that has only so many corners. */

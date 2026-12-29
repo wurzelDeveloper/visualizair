@@ -137,6 +137,7 @@ export class Viewer implements ViewerApi {
   private tilt: { from: number; to: number; begin: number } | null = null;
   private hovered: number | null = null;
   private hoveredRow: Extract<Hit, { kind: 'row' }> | null = null;
+  private hoversProcedure = false;
   private highlighted: number | null = null;
   private moment: { flight: number; time: number } | null = null;
   private details = new Map<number, Promise<FlightDetail>>();
@@ -234,6 +235,7 @@ export class Viewer implements ViewerApi {
       stage: () => this.stage,
       analyses: this.analyses,
       plugins: this.plugins,
+      proceduresAt: (x, y) => this.aero.proceduresAt(x, y),
     });
     this.hover = new Hover({
       pick: (x, y) => this.pointer.at(x, y),
@@ -803,13 +805,16 @@ export class Viewer implements ViewerApi {
     const { hit = null, x = 0, y = 0 } = hover ?? {};
     const index = hit?.kind === 'flight' ? hit.index : null;
     const row = hit?.kind === 'row' ? hit : null;
+    const procedures = hit?.kind === 'procedures' ? hit.procedures : null;
     const isNew =
       index !== this.hovered || row?.view !== this.hoveredRow?.view || row?.row !== this.hoveredRow?.row;
+    const wasProcedure = this.hoversProcedure;
+    this.hoversProcedure = procedures !== null;
     this.hovered = index;
     this.hoveredRow = row;
     this.pointer.hover(hit);
     const details = row && this.pointer.describe(row, x, y);
-    if (isNew) {
+    if (isNew || this.hoversProcedure !== wasProcedure) {
       const canClick =
         index !== null || details?.clickable || (hit !== null && this.pointer.isClickable(hit));
       this.stage?.setCursor(canClick ? 'pointer' : '');
@@ -817,6 +822,7 @@ export class Viewer implements ViewerApi {
     }
     this.emitter.emit('hover', index === null ? null : { index, x, y });
     this.emitter.emit('resultHover', details);
+    if (procedures || wasProcedure) this.emitter.emit('procedureHover', procedures && { procedures, x, y });
   }
 
   /** Flight indices of the selection. */
@@ -892,7 +898,7 @@ export class Viewer implements ViewerApi {
         });
       } else if (!isUsed) {
         if (!add) this.store.set({ selection: [] });
-        if (hit === null) this.askForPlace(x, y);
+        if (hit === null || hit.kind === 'procedures') this.askForPlace(x, y);
       }
       return;
     }

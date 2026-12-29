@@ -172,7 +172,7 @@
   z-index: 1;
   pointer-events: none;
 }
-.hover-label > div {
+.hover-label > :is(div, ul) {
   position: absolute;
   display: flex;
   gap: 8px;
@@ -182,16 +182,16 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
-.hover-label.right > div {
+.hover-label.right > :is(div, ul) {
   left: 14px;
 }
-.hover-label.left > div {
+.hover-label.left > :is(div, ul) {
   right: 14px;
 }
-.hover-label.below > div {
+.hover-label.below > :is(div, ul) {
   top: 10px;
 }
-.hover-label.above > div {
+.hover-label.above > :is(div, ul) {
   bottom: 10px;
 }
 

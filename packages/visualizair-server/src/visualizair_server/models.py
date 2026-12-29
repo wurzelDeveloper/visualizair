@@ -202,6 +202,13 @@ class AirspaceStyle(SnakeModel):
     label_size: float
 
 
+class ProcedureStyle(SnakeModel):
+    kinds: dict[str, str]
+    line_width: float
+    opacity: float
+    label_size: float
+
+
 class ResolvedStyle(SnakeModel):
     palette: dict[str, str]
     page: dict[str, str | float]
@@ -209,6 +216,7 @@ class ResolvedStyle(SnakeModel):
     tracks: TrackStyle
     basemap: dict[str, str | float]
     airspaces: AirspaceStyle
+    procedures: ProcedureStyle
     plugins: dict[str, dict[str, Scalar]]
 
 
@@ -579,6 +587,7 @@ class AeroCounts(Model):
     airspaces: int
     navaids: int
     points: int
+    procedures: int
     rejected: int
     warnings: int
 
@@ -600,6 +609,17 @@ class ClassCount(Model):
     airspaces: int
 
 
+class ProcedureCount(Model):
+    kind: Literal["sid", "star", "approach", "vfr_route", "other"]
+    procedures: int
+    drawn: int = Field(description="those with a path; the others are published in words only")
+
+
+class PointCount(Model):
+    kind: Literal["ifr", "vfr", "other"]
+    points: int
+
+
 class AeroSetInfo(Model):
     id: str = Field(description='"openaip/DE/2026-12-28"; part of addresses')
     source: str
@@ -618,6 +638,8 @@ class AeroSetInfo(Model):
     counts: AeroCounts
     kinds: list[KindCount]
     classes: list[ClassCount]
+    procedures: list[ProcedureCount]
+    point_kinds: list[PointCount]
     box: tuple[float, float, float, float] | None = Field(description="west, south, east, north")
 
 
@@ -679,6 +701,9 @@ class GivenSetFields(AeroSetFields):
 
 class AeroImportRequest(AeroInspectRequest):
     set: GivenSetFields
+    replace: Annotated[str, Field(max_length=300)] | Absent = Field(
+        None, description="id of a set of own files that the new one takes the place of"
+    )
 
 
 class FoundContent(Model):

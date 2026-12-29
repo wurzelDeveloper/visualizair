@@ -10,7 +10,15 @@ import { initialState } from '../../../src/state.ts';
 import { createStore } from '../../../src/store.ts';
 import type { Camera, ResolvedStyle, StyleAnswer, ViewerState } from '../../../src/types.ts';
 import styles from '../../../../../packages/visualizair/tests/style_default.json';
-import { airspaceBytes, setInfo, square, tableBytes, type VolumeRow } from '../sets.ts';
+import {
+  airspaceBytes,
+  procedureBytes,
+  type ProcedureRow,
+  setInfo,
+  square,
+  tableBytes,
+  type VolumeRow,
+} from '../sets.ts';
 
 const memory = watchMemory();
 maplibregl.setWorkerUrl(workerUrl);
@@ -38,9 +46,13 @@ const gl = map.getCanvas().getContext('webgl2')!;
 
 /** Without the dark edges, which cannot be seen on black. */
 const { dark } = styles as unknown as StyleAnswer;
-const style: ResolvedStyle = { ...dark, airspaces: { ...dark.airspaces, line_width: 3, fill_opacity: 0.5 } };
+const style: ResolvedStyle = {
+  ...dark,
+  airspaces: { ...dark.airspaces, line_width: 3, fill_opacity: 0.5 },
+  procedures: { ...dark.procedures, line_width: 3, opacity: 1 },
+};
 
-const sets: Record<string, VolumeRow[]> = {};
+const sets: Record<string, { airspaces: VolumeRow[]; procedures: ProcedureRow[] }> = {};
 const store = createStore<ViewerState>(initialState());
 let altitudeScale = 0;
 let date = 0;
@@ -49,10 +61,19 @@ const aero = new Aero({
     aero: async () => ({
       online: true,
       sources: [],
-      sets: Object.keys(sets).map((id) => setInfo(id)),
+      sets: Object.entries(sets).map(([id, { airspaces, procedures }]) => {
+        const info = setInfo(id);
+        const counts = { ...info.counts, airspaces: airspaces.length, procedures: procedures.length };
+        return { ...info, counts };
+      }),
       damaged: [],
     }),
-    aeroTable: async (set: string) => airspaceBytes(sets[set]!),
+    aeroTable: async (set: string, table: string) => {
+      const { airspaces, procedures } = sets[set]!;
+      if (table === 'airspaces') return airspaceBytes(airspaces);
+      const { procedures: list, legs } = procedureBytes(procedures);
+      return table === 'procedures' ? list : legs;
+    },
     aeroPlaces: async (kind: string) => tableBytes(kind === 'airports' ? [AIRPORT] : RUNWAY),
   } as unknown as Api,
   store,
@@ -126,12 +147,16 @@ async function show({
 }
 
 /** Fills the server with one set of a new date and shows it, without names. */
-async function airspaces(rows: VolumeRow[], scene: Scene = {}): Promise<void> {
+async function fill(set: (typeof sets)[string], scene: Scene): Promise<void> {
   const id = `test/XX/${++date}`;
   for (const old of Object.keys(sets)) delete sets[old];
-  sets[id] = rows;
+  sets[id] = set;
   await show({ ...scene, view: { sets: [id], labels: false, ...scene.view } });
 }
+const airspaces = (rows: VolumeRow[], scene: Scene = {}): Promise<void> =>
+  fill({ airspaces: rows, procedures: [] }, scene);
+const procedures = (rows: ProcedureRow[], scene: Scene = {}): Promise<void> =>
+  fill({ airspaces: [], procedures: rows }, scene);
 
 /** Place of a position in pixels from the top left corner. */
 function place(longitude: number, latitude: number, metres = 0): [number, number] {
@@ -177,7 +202,23 @@ const count = (): number => {
 };
 
 const api = {
-  ...{ aero, store, map, overlay, gl, errors, memory, sets, square, show, airspaces, place, draw, nextFrame },
+  ...{
+    aero,
+    store,
+    map,
+    overlay,
+    gl,
+    errors,
+    memory,
+    sets,
+    square,
+    show,
+    airspaces,
+    procedures,
+    place,
+    draw,
+    nextFrame,
+  },
   ...{ pixels, lightAt, lineInRow, count, HALF_RUNWAY },
 };
 export type AeroPage = typeof api;

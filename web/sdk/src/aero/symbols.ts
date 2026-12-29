@@ -1,6 +1,8 @@
 import type { Layer } from '@deck.gl/core';
 import { IconLayer } from '@deck.gl/layers';
 import type { ResolvedStyle } from '../types.ts';
+import { heightMatrix } from './labels.ts';
+import type { AeroScene } from './parts.ts';
 import { SAME_SIZE } from './sameSize.ts';
 
 /** Pixels of one symbol in the picture that holds all of them, and the size in which it is drawn there. */
@@ -46,9 +48,12 @@ const SYMBOLS = {
     areas: all(DOT, ...Array.from({ length: 12 }, (_, i) => around(17, i / 12)), ...halfway(23, 18)),
   },
   beacon: { lines: circle(14), areas: DOT },
-  /** Every flight has to report there. */
+  /** Every flight has to report there; at the others only on request. */
   compulsory: { lines: polygon(3, 17), areas: polygon(3, 17) },
-  point: { lines: polygon(3, 17), areas: null },
+  report: { lines: polygon(3, 17), areas: null },
+  waypoint: { lines: star(19), areas: null },
+  compulsory_waypoint: { lines: star(19), areas: star(19) },
+  dot: { lines: circle(3), areas: circle(5) },
   airport: { lines: circle(13), areas: circle(4) },
   airfield: { lines: circle(11), areas: null },
   heliport: { lines: all(circle(15), letterH), areas: null },
@@ -57,6 +62,18 @@ export type SymbolName = keyof typeof SYMBOLS;
 
 function around(radius: number, turn: number): Draw {
   return circle(1.8, radius * Math.sin(2 * Math.PI * turn), radius * Math.cos(2 * Math.PI * turn));
+}
+
+/** With four points and hollow sides. */
+function star(radius: number): Draw {
+  const inner = 0.3 * radius;
+  return (path) => {
+    for (let i = 0; i < 8; i++) {
+      const reach = i % 2 === 0 ? radius : inner;
+      path.lineTo(reach * Math.sin((Math.PI * i) / 4), -reach * Math.cos((Math.PI * i) / 4));
+    }
+    path.closePath();
+  };
 }
 
 function halfway(radius: number, count: number): Draw[] {
@@ -114,7 +131,7 @@ export const symbolColors = ({ page, basemap }: ResolvedStyle): [ink: string, pa
 ];
 
 export interface PlacedSymbol {
-  at: [longitude: number, latitude: number];
+  at: [longitude: number, latitude: number, metres?: number];
   symbol: SymbolName;
   /** Pixels, with the empty edge around the symbol. */
   size: number;
@@ -123,7 +140,7 @@ export interface PlacedSymbol {
 export function symbolLayer(
   symbols: PlacedSymbol[],
   sheet: HTMLCanvasElement,
-  beforeId: string | undefined,
+  { altitudeScale, beforeId }: Pick<AeroScene, 'altitudeScale' | 'beforeId'>,
 ): Layer {
   return new IconLayer<PlacedSymbol>({
     ...({ beforeId } as object),
@@ -131,7 +148,8 @@ export function symbolLayer(
     data: symbols,
     iconAtlas: sheet as never,
     iconMapping: CELLS,
-    getPosition: ({ at }) => at,
+    getPosition: ({ at: [longitude, latitude, metres = 0] }) => [longitude, latitude, metres],
+    modelMatrix: heightMatrix(altitudeScale),
     getIcon: ({ symbol }) => symbol,
     getSize: ({ size }) => size,
     billboard: true,

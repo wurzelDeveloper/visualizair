@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import truststore
-from aero_files import airspace, navaid, write
+from aero_files import airspace, navaid, reporting_point, write
 
 from visualizair import aero
 from visualizair.aero import network, store
@@ -113,6 +113,18 @@ def test_a_country_is_downloaded(server, offer):
         assert headers["User-Agent"] == "visualizair"
         assert set(headers) <= {"User-Agent", "Accept-Encoding", "Host", "Connection"}
     assert left_over() == []
+
+
+def test_airports_are_only_asked_for_with_reporting_points(server, offer):
+    offer("de_asp.geojson", airspace())
+    offer("de_rpp.geojson", reporting_point(airports=["x1"]))
+    airport = {"_id": "x1", "icaoCode": "XXMF", "trafficType": [0]}
+    offer("de_apt.geojson", {"properties": airport, "geometry": None})
+    found = aero.fetch("openaip", "DE")
+    assert [path.split("_")[1][:3] for path, _ in server.asked] == ["asp", "nav", "rpp", "apt"]
+    assert found.table("points")["airports"].to_pylist() == [["XXMF"]]
+    del server.files[f"{FOLDER}de_apt.geojson"]
+    assert aero.fetch("openaip", "DE").table("points")["airports"].to_pylist() == [[]]
 
 
 def test_a_file_is_only_sent_again_if_it_has_changed(server, offer):

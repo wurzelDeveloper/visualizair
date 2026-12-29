@@ -255,7 +255,8 @@ def aero_fetch(task: dict[str, Any], connection: Connection) -> str:
 
 def aero_import(task: dict[str, Any], connection: Connection) -> str:
     with _cancellable(connection) as cancel:
-        return aero.add(task["paths"], task["options"], task["set"], connection.progress, cancel).id
+        given = task["paths"], task["options"], task["set"]
+        return aero.add(*given, connection.progress, cancel, task["replace"]).id
 
 
 @contextmanager

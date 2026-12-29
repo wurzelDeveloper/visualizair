@@ -135,6 +135,8 @@ class OpenAipSource:
             ctx.get(f"{_ADDRESS}{code}_nav.geojson", optional=True),
             ctx.get(f"{_ADDRESS}{code}_rpp.geojson", optional=True),
         ]
+        if documents[-1]:  # only for the airports that the reporting points belong to
+            documents.append(ctx.get(f"{_ADDRESS}{code}_apt.geojson", optional=True))
         return [document for document in documents if document]
 
 
@@ -146,23 +148,31 @@ class OpenAipReader:
     def detect(self, probe: Probe) -> Match | None:
         contents: Counter[str] = Counter()
         countries: Counter[str] = Counter()
-        mine, notes = [], []
+        mine, airports, notes = [], [], []
         for document in probe.documents:
             features = _features(document)
             what = _content(features)
             if what is None:
                 continue
+            if what == "airports":
+                airports.append(document)
+                continue
             if what not in _READ:
-                notes.append(
-                    f"{document.name} holds {what}, which are not read. The map has its own list of airports."
-                    if what == "airports"
-                    else f"{document.name} holds {what}, which are not read."
-                )
+                notes.append(f"{document.name} holds {what}, which are not read.")
                 continue
             mine.append(document)
             contents[what] += len(features)
             codes = (feature["properties"].get("country") for feature in features if _is_feature(feature))
             countries.update(code for code in codes if isinstance(code, str))
+        needed = "reporting points" in contents
+        notes += [
+            f"{document.name} holds airports. "
+            + ("Only the ICAO codes for the reporting points are read. " if needed else "They are not read. ")
+            + "The map has its own list of airports."
+            for document in airports
+        ]
+        if needed:
+            mine += airports
         if not mine:
             if notes and len(notes) == len(probe.documents):
                 raise AeroError(" ".join(notes))
@@ -186,17 +196,26 @@ class OpenAipReader:
         )
 
     def read(self, documents: Sequence[Document], options: NoOptions) -> Iterable[Record]:
+        airports: dict[str, str] = {}
+        for document in documents:
+            if _content(_features(document)) == "airports":
+                airports |= _airport_codes(_features(document))
         for document in documents:
             document.publisher = document.publisher or "openAIP"
             document.licence = document.licence or LICENCE
             features = _features(document)
+            if _content(features) == "airports":
+                continue
             read = _READ.get(_content(features) or "")
             if read is None:
                 yield Issue("warning", "unknown_content", "this file is not read", document=document)
                 continue
             for number, feature in enumerate(features):
                 try:
-                    yield from read(feature["properties"], feature.get("geometry"), document)
+                    for record in read(feature["properties"], feature.get("geometry"), document):
+                        if isinstance(record, Point):
+                            record.airports = _codes_of(feature["properties"].get("airports"), airports)
+                        yield record
                 except Exception as error:
                     yield _unreadable(feature, number, document, error)
 
@@ -471,7 +490,22 @@ def _point(properties: dict[str, Any], geometry: Any, document: Document) -> Ite
         document=document,
         compulsory=properties.get("compulsory"),
         country=properties.get("country"),
+        remarks=properties.get("remarks"),
     )
+
+
+def _airport_codes(features: Sequence[Any]) -> dict[str, str]:
+    """Id of openAIP -> ICAO code. Small aerodromes have none."""
+    found = (feature["properties"] for feature in features if _is_feature(feature))
+    return {
+        str(one["_id"]): one["icaoCode"]
+        for one in found
+        if "_id" in one and isinstance(one.get("icaoCode"), str)
+    }
+
+
+def _codes_of(ids: Any, airports: dict[str, str]) -> list[str]:
+    return [airports[str(id)] for id in ids if str(id) in airports] if isinstance(ids, list) else []
 
 
 def _position(geometry: Any) -> tuple[Any, Any]:

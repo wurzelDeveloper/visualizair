@@ -6,11 +6,14 @@ import { AddForm } from './AddForm';
 import type { AeroAdd } from './useAeroAdd';
 import '../imports/imports.css';
 
+const OWN_OBJECTS =
+  'https://github.com/wurzelDeveloper/visualizair/blob/main/docs/airspaces.md#your-own-objects';
+
 /** Adds an AIXM or GeoJSON file to the data on this computer. */
 export function AddDialog({ open, onClose, add }: { open: boolean; onClose: () => void; add: AeroAdd }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const { step, found, busy, mistake, job } = add.state;
+  const { step, found, busy, mistake, job, old } = add.state;
   // The button that led to the next step is gone, and with it the focus.
   const last = useRef(step);
   useEffect(() => {
@@ -25,13 +28,24 @@ export function AddDialog({ open, onClose, add }: { open: boolean; onClose: () =
     <dialog ref={dialog} className="dialog import" aria-labelledby="add-title" onClose={onClose}>
       <header>
         <h2 ref={title} id="add-title" tabIndex={-1}>
-          Add aeronautical data
+          {old ? `Replace “${old.title}”` : 'Add aeronautical data'}
         </h2>
         <IconButton icon="close" label="Close" onClick={onClose} />
       </header>
       {open && step === 'files' && (
         <FileChooser
-          hint="Choose files in AIXM 5.1 or GeoJSON, also as zip. Files that belong together become one set. Your files stay as they are."
+          hint={
+            <>
+              Choose files in AIXM 5.1 or GeoJSON, also as zip. Files that belong together become one set.
+              Your files stay as they are.{' '}
+              {old && 'The stored set is removed as soon as the new one is ready. '}
+              Routes, reporting points and areas that you have drawn yourself can come from GeoJSON, for
+              example the VFR routes of a chart.{' '}
+              <a href={OWN_OBJECTS} target="_blank" rel="noreferrer">
+                How to write such a file, with an example
+              </a>
+            </>
+          }
           wholeFolder={false}
           busy={busy}
           mistake={mistake?.message ?? null}
@@ -46,7 +60,8 @@ export function AddDialog({ open, onClose, add }: { open: boolean; onClose: () =
             busy={busy}
             mistake={mistake?.message ?? null}
             onBack={add.back}
-            onAdd={(options, set) => void add.begin(options, set)}
+            old={old}
+            onAdd={(options, set, replace) => void add.begin(options, set, replace)}
           />
           <Traceback text={mistake?.detail ?? null} />
         </>

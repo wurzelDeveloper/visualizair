@@ -1,4 +1,6 @@
 import type { Airspace, AirspaceGroup, AirspaceKind } from '@visualizair/sdk';
+import type { Field } from '../analyses/schema';
+import { POINTS, PROCEDURES } from './procedures';
 
 /** In the order in which the page lists them: what matters for most flights comes first. */
 export const GROUPS: { group: AirspaceGroup; name: string }[] = [
@@ -85,3 +87,21 @@ export function fullName(airspace: Airspace): string {
 }
 
 export const className = (icaoClass: string | null): string => icaoClass ?? 'none';
+
+/** Choices of the form for own files that mean a kind, by the name of the option. */
+const CHOICES: Record<string, Record<string, string>> = {
+  default_line_kind: Object.fromEntries(PROCEDURES.map(({ kind, one }) => [kind, one])),
+  default_point_kind: Object.fromEntries(POINTS.map(({ kind, one }) => [kind, one])),
+};
+
+/** The fields with the words of this page for the kinds of lines and points. */
+export const withWords = (fields: Field[]): Field[] =>
+  fields.map((field) => {
+    const words = CHOICES[field.name];
+    if (!words || field.kind !== 'choice') return field;
+    const choices = field.choices.map(({ value, label }) => ({
+      value,
+      label: words[String(value)] ?? label,
+    }));
+    return { ...field, choices };
+  });

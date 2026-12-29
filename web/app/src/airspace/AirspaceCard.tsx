@@ -1,28 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Airspace, AirspaceRef, AirspaceVolume, LimitBasis } from '@visualizair/sdk';
 import { setFilter } from '../filters/filterState';
 import { plural } from '../format';
 import { useStateKey, useViewer } from '../hooks';
-import { IconButton } from '../ui/controls';
 import { Icon } from '../ui/Icon';
+import { Card, type Place } from './Card';
 import { limitsOf, openLimits, sameRef } from './limits';
 import { dateOf, dateText, titleWithSource } from './sets';
 import { setAero, useAero } from './useAero';
 import { fullName, kindText } from './words';
 
-export interface Place {
-  longitude: number;
-  latitude: number;
-}
-
 interface AirspaceCardProps {
   /** Where the map was clicked; null shows only the one that is marked. */
   place: Place | null;
   onClose: () => void;
+  /** Below the list. */
+  children?: ReactNode;
 }
 
 /** All airspaces at a place, one above the other as they lie in the air. */
-export function AirspaceCard({ place, onClose }: AirspaceCardProps) {
+export function AirspaceCard({ place, onClose, children }: AirspaceCardProps) {
   const viewer = useViewer();
   const aero = useAero();
   const { selected } = useStateKey('aero');
@@ -30,34 +27,15 @@ export function AirspaceCard({ place, onClose }: AirspaceCardProps) {
   const list = place ? aero.at(place.longitude, place.latitude) : alone ? [alone] : [];
   // The pointer may have left with the card.
   useEffect(() => () => aero.highlight(null), [aero]);
-  const cameFrom = useRef<Element | null>(null);
   if (list.length === 0) return null;
-  // Whoever came with the keyboard is again where he was, or on the map.
-  const close = () => {
-    const back = cameFrom.current?.isConnected
-      ? cameFrom.current
-      : document.querySelector('.maplibregl-canvas');
-    (back as HTMLElement | null)?.focus();
-    onClose();
-  };
   return (
-    <aside
-      className="airspace-card"
-      aria-label="Airspaces here"
-      onFocus={({ currentTarget, relatedTarget }) => {
-        if (!currentTarget.contains(relatedTarget)) cameFrom.current = relatedTarget;
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        close();
-      }}
+    <Card
+      label="Airspaces here"
+      title={place ? `${plural(list.length, 'airspace')} here` : 'Airspace'}
+      closeLabel="Close the airspaces"
+      place={place}
+      onClose={onClose}
     >
-      <header>
-        <h2>{place ? `${plural(list.length, 'airspace')} here` : 'Airspace'}</h2>
-        {place && <span className="hint">{placeText(place)}</span>}
-        <IconButton icon="close" label="Close the airspaces" onClick={close} />
-      </header>
       <ul className="scroll">
         {list.map((airspace) => {
           const { ref } = airspace;
@@ -84,7 +62,8 @@ export function AirspaceCard({ place, onClose }: AirspaceCardProps) {
           );
         })}
       </ul>
-    </aside>
+      {children}
+    </Card>
   );
 }
 
@@ -194,11 +173,4 @@ function useAirspace(ref: AirspaceRef | null): Airspace | null {
     // The answer changes when a set arrives or goes.
   }, [aero, aero.answer, key]);
   return found;
-}
-
-/** "53.630° N, 9.988° E" */
-function placeText({ longitude, latitude }: Place): string {
-  const part = (value: number, [positive, negative]: [string, string]) =>
-    `${Math.abs(value).toFixed(3)}° ${value < 0 ? negative : positive}`;
-  return `${part(latitude, ['N', 'S'])}, ${part(longitude, ['E', 'W'])}`;
 }

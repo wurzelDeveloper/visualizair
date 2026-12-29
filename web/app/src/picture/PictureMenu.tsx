@@ -1,6 +1,14 @@
-import { legend, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
-import { shownGroups } from '../airspace/AirspaceLegend';
-import { aeroSourceText, dateWarning, licenceWarning, shownSets } from '../airspace/sets';
+import { legend, type AeroSetInfo, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
+import { shownGroups, shownProcedureKinds } from '../airspace/AirspaceLegend';
+import { choiceText } from '../airspace/procedures';
+import {
+  aeroSourceText,
+  dateWarning,
+  hasAirspaces,
+  licenceWarning,
+  shownSets,
+  withProcedures,
+} from '../airspace/sets';
 import { useAero } from '../airspace/useAero';
 import { useAnalyses, useCanRun } from '../analyses/hooks';
 import { trackColours } from '../analyses/legends';
@@ -94,7 +102,7 @@ function Outdated() {
 function Licences() {
   const { answer } = useAero();
   const view = useStateKey('aero');
-  if (!view.airspaces) return null;
+  if (!view.airspaces && !view.procedures) return null;
   return shownSets(answer, view).map((set) => {
     const text = licenceWarning(set);
     return (
@@ -145,7 +153,7 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
       .join('   ·   '),
     legends: [
       ...resultCaptions(viewer.analyses.list, viewer.plugins.list, current, viewer.attributes),
-      ...airspaceCaption(viewer),
+      ...aeroCaptions(viewer),
       ...(model
         ? [
             {
@@ -163,25 +171,45 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
   };
 }
 
-/** The colours of the airspaces, and of which date they are if that is far from the recording. */
-function airspaceCaption({ aero, store, style, mode, current }: ViewerApi): CaptionLegend[] {
+/** The colours of the procedures and airspaces, and of which date these are if that is far from the recording. */
+function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): CaptionLegend[] {
   const view = store.get().aero;
-  const groups = shownGroups(aero.answer, view);
-  if (groups.length === 0) return [];
-  const colours = style?.[mode].airspaces.groups;
+  const { procedures, airspaces } = style?.[mode] ?? {};
+  const caption = (
+    title: string,
+    sets: AeroSetInfo[],
+    entries: { name: string; color: string | undefined }[],
+    choice = '',
+  ): CaptionLegend => ({
+    ...{ title, unit: '', ramp: null, missing: null, rules: [] },
+    note: [
+      choice,
+      ...sets.map((set) => {
+        const text = dateWarning(set, current!.detail);
+        return text && `${set.title}: ${text}`;
+      }),
+    ]
+      .filter(Boolean)
+      .join(' '),
+    entries: entries.map(({ name, color }) => ({
+      ...{ label: name, color: color ?? null, count: null, hidden: false },
+    })),
+  });
+  const kinds = shownProcedureKinds(aero.answer, view).map(({ kind, name }) => ({
+    ...{ name, color: procedures?.kinds[kind] },
+  }));
+  const groups = shownGroups(aero.answer, view).map(({ group, name }) => ({
+    ...{ name, color: airspaces?.groups[group] },
+  }));
+  const shown = shownSets(aero.answer, view);
+  // The date of a set with both is told once.
+  const ofProcedures = shown.filter(
+    (set) => kinds.length > 0 && withProcedures(set) && !(groups.length > 0 && hasAirspaces(set)),
+  );
+  const others = shown.filter((set) => !ofProcedures.includes(set));
   return [
-    {
-      ...{ title: 'Airspaces', unit: '', ramp: null, missing: null, rules: [] },
-      note: shownSets(aero.answer, view)
-        .flatMap((set) => {
-          const text = dateWarning(set, current!.detail);
-          return text ? `${set.title}: ${text}` : [];
-        })
-        .join(' '),
-      entries: groups.map(({ group, name }) => ({
-        ...{ label: name, color: colours?.[group] ?? null, count: null, hidden: false },
-      })),
-    },
+    ...(kinds.length > 0 ? [caption('Procedures', ofProcedures, kinds, choiceText(view))] : []),
+    ...(groups.length > 0 ? [caption('Airspaces', others, groups)] : []),
   ];
 }
 

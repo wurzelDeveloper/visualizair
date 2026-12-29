@@ -349,6 +349,70 @@
       "title": "Page",
       "type": "object"
     },
+    "ProcedureKinds": {
+      "additionalProperties": false,
+      "description": "One colour for each of ``visualizair.aero.PROCEDURE_KINDS``.",
+      "properties": {
+        "sid": {
+          "description": "Departures",
+          "type": "string",
+          "title": "Sid"
+        },
+        "star": {
+          "description": "Arrivals",
+          "type": "string",
+          "title": "Star"
+        },
+        "approach": {
+          "description": "Instrument approaches",
+          "type": "string",
+          "title": "Approach"
+        },
+        "vfr_route": {
+          "description": "Dashed on the map",
+          "type": "string",
+          "title": "Vfr Route"
+        },
+        "other": {
+          "description": "Any other line, for example of your own file",
+          "type": "string",
+          "title": "Other"
+        }
+      },
+      "title": "ProcedureKinds",
+      "type": "object"
+    },
+    "Procedures": {
+      "additionalProperties": false,
+      "properties": {
+        "line_width": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number",
+          "description": "Pixels",
+          "title": "Line Width"
+        },
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number",
+          "title": "Opacity"
+        },
+        "label_size": {
+          "maximum": 40,
+          "minimum": 6,
+          "type": "number",
+          "description": "Pixels",
+          "title": "Label Size"
+        },
+        "kinds": {
+          "$ref": "#/$defs/ProcedureKinds",
+          "description": "Colours"
+        }
+      },
+      "title": "Procedures",
+      "type": "object"
+    },
     "RangeCondition": {
       "additionalProperties": false,
       "description": "Numbers from ``min`` to ``max``, both included.",
@@ -502,6 +566,10 @@
         },
         "airspaces": {
           "$ref": "#/$defs/Airspaces"
+        },
+        "procedures": {
+          "$ref": "#/$defs/Procedures",
+          "description": "Departures, arrivals, approaches and routes"
         },
         "basemap": {
           "$ref": "#/$defs/Basemap",
@@ -1231,6 +1299,10 @@
     },
     "airspaces": {
       "$ref": "#/$defs/Airspaces"
+    },
+    "procedures": {
+      "$ref": "#/$defs/Procedures",
+      "description": "Departures, arrivals, approaches and routes"
     },
     "basemap": {
       "$ref": "#/$defs/Basemap",

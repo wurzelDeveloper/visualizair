@@ -245,6 +245,7 @@ MISTAKES = {
     "[airports]\nsize = 3\n": (1, "airports", "not available yet"),
     '[airspaces.groups]\ncontroled = "red"\n': (2, "airspaces.groups.controled", 'did you mean "controlled"'),
     "[airspaces]\nfill_opacity = 2\n": (2, "airspaces.fill_opacity", "1"),
+    '[procedures.kinds]\nstars = "red"\n': (2, "procedures.kinds.stars", 'did you mean "star"'),
     "[light.airports]\na = 1\n": (1, "light.airports", "not available yet"),
     "[dark.dark]\n": (1, "dark.dark", "unknown name"),
     "version = 2\n": (1, "version", "version 1"),

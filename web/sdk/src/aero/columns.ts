@@ -41,6 +41,17 @@ export class Columns {
     return Uint8Array.from({ length: this.rows }, (_, row) => (vector.get(row) === true ? 1 : 0));
   }
 
+  /** A single value, for what is seldom asked. null: the source says nothing. */
+  value(column: string, row: number): string | number | boolean | null {
+    return (this.table.getChild(column)?.get(row) ?? null) as string | number | boolean | null;
+  }
+
+  /** The buffer of a column of lists: where each begins, and at the end where the last one ends. Also without rows. */
+  offsets(column: string): Int32Array {
+    const data = this.data(column);
+    return data ? (data.valueOffsets as Int32Array).subarray(0, this.rows + 1) : new Int32Array(1);
+  }
+
   /** Longitude, latitude, longitude, ... */
   places(longitude: string, latitude: string): Float64Array {
     const [x, y] = [this.numbers(longitude), this.numbers(latitude)];

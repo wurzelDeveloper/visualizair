@@ -1,4 +1,7 @@
-"""Any GeoJSON file with areas or places: study regions, airspaces from a map program.
+"""Any GeoJSON file with areas, lines or places: study regions, airspaces and VFR routes drawn in a map program.
+
+An area becomes an airspace, a line a procedure and a point a reporting point. All of them can be in one file. Where a
+corner of a line is one of the points, the line gets the name of that point there.
 
 Such a file has no fixed names. ``detect`` proposes which property is what, and the user confirms what it cannot know.
 """
@@ -9,26 +12,37 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import PurePosixPath
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
 from .model import (
     CLASSES,
     KINDS,
+    POINT_KINDS,
+    PROCEDURE_KINDS,
     AeroError,
     Airspace,
     Document,
     Issue,
+    Leg,
     Limit,
     Match,
     Point,
     Probe,
+    Procedure,
+    ProcedurePart,
     Record,
     SetFields,
     Volume,
 )
+
+if TYPE_CHECKING:
+    import numpy as np
+    from shapely.geometry.base import BaseGeometry
 
 #: Usual names of properties, in small letters without spaces and signs, the best first.
 _USUAL = {
@@ -46,8 +60,26 @@ _USUAL = {
         "untergrenze",
     ),
     "upper": ("upper", "upperlimit", "ceiling", "top", "maxalt", "altmax", "upperm", "upperft", "obergrenze"),
-    "kind": ("kind", "type", "category", "airspacetype", "typ"),
+    "kind": ("kind", "type", "category", "airspacetype", "typ", "art", "kategorie"),
     "icao_class": ("icaoclass", "airspaceclass", "class", "klasse"),
+    "airport": (
+        *("airport", "airports", "aerodrome", "icao", "icaocode", "airporticao"),
+        *("flugplatz", "flughafen", "platz"),
+    ),
+    "runways": ("runways", "runway", "rwy", "rwys", "pisten", "piste", "landebahn", "bahn"),
+    "ident": ("ident", "identifier", "shortname", "abbreviation", "kurzname", "kennung"),
+    "compulsory": (
+        "compulsory",
+        "mandatory",
+        "pflicht",
+        "pflichtmeldepunkt",
+        "meldepflichtig",
+        "meldepflicht",
+    ),
+    "remarks": (
+        *("remarks", "remark", "description", "desc", "note", "notes", "comment"),
+        *("bemerkung", "bemerkungen", "beschreibung", "hinweis", "anmerkung"),
+    ),
 }
 #: How files write kinds that have another name here.
 _KINDS = {
@@ -62,6 +94,35 @@ _KINDS = {
     },
     **{"class": "class_area", "gliding": "activity", "matz": "atz", "mctr": "ctr", "mta": "mil_training"},
 }
+#: The same for lines and points.
+_LINE_KINDS = {
+    **{kind: kind for kind in PROCEDURE_KINDS},
+    **dict.fromkeys(("departure", "standard_instrument_departure", "abflugstrecke"), "sid"),
+    **dict.fromkeys(("arrival", "standard_arrival", "standard_instrument_arrival"), "star"),
+    **dict.fromkeys(("iap", "instrument_approach", "instrument_approach_procedure", "anflug"), "approach"),
+    **dict.fromkeys(("vfr", "vfr_routes", "vfr_procedure", "vfr_corridor", "vfr_strecke"), "vfr_route"),
+    **dict.fromkeys(("route", "sichtflugroute", "sichtflugstrecke"), "vfr_route"),
+    **dict.fromkeys(("einflugstrecke", "ausflugstrecke", "einflugroute", "ausflugroute"), "vfr_route"),
+    **dict.fromkeys(("platzrunde", "circuit", "traffic_circuit", "traffic_pattern", "pattern"), "other"),
+}
+_POINT_KINDS = {
+    **{kind: kind for kind in POINT_KINDS},
+    **dict.fromkeys(("vrp", "vfr_point", "vfr_reporting_point", "reporting_point", "meldepunkt"), "vfr"),
+    **dict.fromkeys(("compulsory", "mandatory", "pflichtmeldepunkt"), "vfr"),
+    **dict.fromkeys(("on_request", "bedarfsmeldepunkt"), "vfr"),
+    **dict.fromkeys(("waypoint", "wegpunkt", "fix", "intersection", "ifr_point"), "ifr"),
+}
+#: Words of a property that says whether a report is compulsory, or of the kind of a point.
+_COMPULSORY = {
+    **dict.fromkeys(("true", "yes", "ja", "1", "x", "compulsory", "mandatory", "pflicht"), True),
+    **dict.fromkeys(("pflichtmeldepunkt",), True),
+    **dict.fromkeys(("false", "no", "nein", "0", "on_request", "bedarf", "bedarfsmeldepunkt"), False),
+}
+#: "all runways"
+_ALL = {"ALL", "ANY", "ALLE", "BEIDE", "BOTH"}
+_RUNWAY = re.compile(r"(?<![0-9A-Z])(\d{1,2})([LRC]?)(?![0-9A-Z])")
+#: A corner of a line that is closer than this to a point is that point.
+_ON_CORNER_M = 200.0
 _UNITS = {"ft": "FT", "feet": "FT", "'": "FT", "m": "M", "metres": "M", "meters": "M", "fl": "FL"}
 _REFERENCES = {
     **{"msl": "MSL", "amsl": "MSL", "alt": "MSL", "std": "STD", "qne": "STD"},
@@ -80,11 +141,26 @@ class Options(BaseModel):
     reference: Literal["MSL", "AGL", "STD", "not known"] = Field(
         "not known", title="Heights without a reference are measured from"
     )
-    kind: str = Field(
-        "", title="Property with the kind of airspace", description="empty: all have the kind below"
-    )
-    default_kind: Literal[tuple(KINDS)] = Field("other", title="Kind of all others")  # type: ignore[valid-type]
+    kind: str = Field("", title="Property with the kind", description="empty: all have the kinds below")
+    default_kind: Literal[tuple(KINDS)] = Field("other", title="Kind of all other areas")  # type: ignore[valid-type]
+    default_line_kind: Literal[PROCEDURE_KINDS] = Field("vfr_route", title="Kind of all other lines")
+    default_point_kind: Literal[POINT_KINDS] = Field("vfr", title="Kind of all other points")
     icao_class: str = Field("", title="Property with the class, A to G", description="empty: not in the file")
+    airport: str = Field(
+        "", title="Property with the airport of a line or point", description="empty: not in the file"
+    )
+    runways: str = Field(
+        "", title="Property with the runways of a line", description="empty: not in the file"
+    )
+    ident: str = Field(
+        "", title="Property with the short name of a point", description="empty: not in the file"
+    )
+    compulsory: str = Field(
+        "",
+        title="Property that says whether a report at a point is compulsory",
+        description="empty: not in the file",
+    )
+    remarks: str = Field("", title="Property with remarks", description="empty: not in the file")
 
 
 class GeoJsonReader:
@@ -101,9 +177,13 @@ class GeoJsonReader:
             _check_coordinates(document)
         names = list(dict.fromkeys(name for feature in features for name in _properties(feature)))
         given = {name: value for name, value in probe.given.items() if name in Options.model_fields}
-        options = {**{option: _best(names, usual) for option, usual in _USUAL.items()}, **given}
+        options = {option: _best(names, usual) for option, usual in _USUAL.items()}
+        if options["ident"] == options["name"]:
+            options["ident"] = ""
+        options |= given
         contents = [
             ("areas", sum(_is_area(feature) for feature in features)),
+            ("routes and other lines", sum(_is_line(feature) for feature in features)),
             ("points", sum(_type(feature) == "Point" for feature in features)),
         ]
         others = len(features) - sum(count for _, count in contents)
@@ -117,24 +197,28 @@ class GeoJsonReader:
             choices={option: ["", *names] for option in _USUAL},
             notes=[f"Properties that are not used: {', '.join(unused)}"] if unused else [],
             contents=[*((label, count) for label, count in contents if count)]
-            + ([("lines and others, not read", others)] if others else []),
-            fields=SetFields(title=_stem(mine[0]) if len(mine) == 1 else "GeoJSON areas"),
+            + ([("others, not read", others)] if others else []),
+            fields=SetFields(title=_stem(mine[0]) if len(mine) == 1 else "GeoJSON files"),
             documents=mine,
         )
 
     def read(self, documents: Sequence[Document], options: Options) -> Iterable[Record]:
-        unknown_kinds: set[str] = set()
+        fixes = _named_points(documents, options)
+        #: Whose kind it is and which kind they get -> values that are not known.
+        unknown: dict[tuple[str, str], set[str]] = {}
         for document in documents:
             for number, feature in enumerate(_features(document), 1):
                 try:
-                    yield from _record(feature, number, document, options, unknown_kinds)
+                    yield from _record(feature, number, document, options, fixes, unknown)
                 except Exception as error:
                     detail = f"record {number}: {type(error).__name__}: {error}"
                     yield Issue("rejected", "unreadable", detail, document=document)
-        if unknown_kinds:
-            values = ", ".join(sorted(unknown_kinds)[:20])
-            detail = f'"{options.kind}" has values that are no kinds of airspace, stored as "{options.default_kind}"'
-            yield Issue("info", "unknown_kind", f"{detail}: {values}", document=documents[0])
+        for (what, instead), found in unknown.items():
+            values = ", ".join(sorted(found)[:20])
+            detail = (
+                f'"{options.kind}" has values that are no kinds of {what}, stored as "{instead}": {values}'
+            )
+            yield Issue("info", "unknown_kind", detail, document=documents[0])
 
 
 def _stem(document: Document) -> str:
@@ -152,7 +236,7 @@ def _features(document: Document) -> list[Any]:
         return features if isinstance(features, list) else []
     if content.get("type") == "Feature":
         return [content]
-    if content.get("type") in ("Polygon", "MultiPolygon", "Point"):
+    if content.get("type") in ("Polygon", "MultiPolygon", "LineString", "MultiLineString", "Point"):
         return [{"type": "Feature", "properties": {}, "geometry": content}]
     return []
 
@@ -169,6 +253,10 @@ def _type(feature: Any) -> str | None:
 
 def _is_area(feature: Any) -> bool:
     return _type(feature) in ("Polygon", "MultiPolygon")
+
+
+def _is_line(feature: Any) -> bool:
+    return _type(feature) in ("LineString", "MultiLineString")
 
 
 def _check_coordinates(document: Document) -> None:
@@ -190,11 +278,16 @@ def _best(names: Sequence[str], usual: Sequence[str]) -> str:
 def _unclear(features: Sequence[Any], options: dict[str, Any]) -> list[str]:
     """What the file leaves open: a limit without its partner, numbers without unit or reference."""
     sides = [side for side in ("lower", "upper") if options.get(side)]
-    if not sides:
-        return []
-    open_ones = [side for side in ("lower", "upper") if side not in sides]
-    values = [_properties(feature).get(options[side]) for feature in features for side in sides]
-    parsed = [_height(value) for value in values if value is not None]
+    open_ones: list[str] = []
+    parsed = []
+    for feature in features:
+        if not (_is_area(feature) or _is_line(feature)):
+            continue
+        values = [value for side in sides if (value := _properties(feature).get(options[side])) is not None]
+        parsed += map(_height, values)
+        # A line can have only one: "at or below 2000 ft".
+        if values and _is_area(feature) and not open_ones:
+            open_ones = [side for side in ("lower", "upper") if side not in sides]
     if any(limit and limit.value and limit.unit is None for limit in parsed):
         open_ones.append("unit")
     if any(limit and limit.value and limit.unit != "FL" and limit.ref is None for limit in parsed):
@@ -203,20 +296,53 @@ def _unclear(features: Sequence[Any], options: dict[str, Any]) -> list[str]:
 
 
 def _record(
-    feature: Any, number: int, document: Document, options: Options, unknown_kinds: set[str]
+    feature: Any,
+    number: int,
+    document: Document,
+    options: Options,
+    fixes: _Fixes,
+    unknown: dict[tuple[str, str], set[str]],
 ) -> Iterable[Record]:
     from shapely.geometry import shape
 
     properties = _properties(feature)
     name = str(properties.get(options.name) or "") or f"{_stem(document)} {number}"
     native_id = str(feature.get("id") or "") or _content_id(feature)
+    given = str(properties.get(options.kind) or "")
+
+    def kind_of(what: str, known: dict[str, str], instead: str) -> str:
+        kind = known.get(_word(given))
+        if given and kind is None:
+            unknown.setdefault((what, instead), set()).add(given)
+        return kind or instead
+
+    remarks = _text(properties.get(options.remarks))
+    airports = _airports(properties.get(options.airport))
     if _type(feature) == "Point":
         longitude, latitude = feature["geometry"]["coordinates"][:2]
-        yield Point(native_id, name, "other", "GeoJSON point", longitude, latitude, document)
+        compulsory = _COMPULSORY.get(_word(properties.get(options.compulsory)))
+        if compulsory is None and _word(given) in _POINT_KINDS:
+            compulsory = _COMPULSORY.get(_word(given))
+        yield Point(
+            native_id=native_id,
+            name=name,
+            kind=kind_of("point", _POINT_KINDS, options.default_point_kind),
+            source_type=given or "GeoJSON point",
+            longitude=longitude,
+            latitude=latitude,
+            document=document,
+            compulsory=compulsory,
+            ident=_text(properties.get(options.ident)),
+            airports=airports,
+            remarks=remarks,
+        )
         return
-    if not _is_area(feature):
-        what = _type(feature) or "without a shape"
-        yield Issue("rejected", "no_area", f"it is {what}, not an area", name, native_id, document)
+    if _type(feature) is None:
+        yield Issue("rejected", "no_shape", "it has no shape", name, native_id, document)
+        return
+    if not (_is_area(feature) or _is_line(feature)):
+        detail = f"it is a {_type(feature)}, not an area, a line or a point"
+        yield Issue("rejected", "shape_not_read", detail, name, native_id, document)
         return
     limits = []
     for side in ("lower", "upper"):
@@ -227,16 +353,37 @@ def _record(
             yield Issue("warning", "unreadable_limit", detail, name, native_id, document)
             limit = Limit(note=f'"{value}"')
         limits.append(_completed(limit, options))
-    source_type = str(properties.get(options.kind) or "")
-    kind = _KINDS.get(re.sub(r"[ -]+", "_", source_type.strip().lower()))
-    if source_type and kind is None:
-        unknown_kinds.add(source_type)
+    if _is_line(feature):
+        if len(airports) > 1:
+            detail = f"it can belong to one airport only: {', '.join(airports[1:])} is left out"
+            yield Issue("warning", "several_airports", detail, name, native_id, document)
+        lower, upper, rule = _rule(*limits)
+        yield Procedure(
+            native_id=native_id,
+            name=name,
+            kind=kind_of("route or procedure", _LINE_KINDS, options.default_line_kind),
+            source_type=given or "GeoJSON line",
+            parts=[
+                ProcedurePart(
+                    [
+                        Leg(path, start=start, end=end, lower=lower, upper=upper, height_rule=rule)
+                        for path, start, end in _legs(piece, fixes)
+                    ]
+                )
+                for piece in _pieces(shape(feature["geometry"]))
+            ],
+            document=document,
+            airport=airports[0] if airports else None,
+            runways=_runways(properties.get(options.runways)),
+            remarks=remarks,
+        )
+        return
     icao_class = str(properties.get(options.icao_class) or "").strip()
     yield Airspace(
         native_id=native_id,
         name=name,
-        kind=kind or options.default_kind,
-        source_type=source_type or "GeoJSON area",
+        kind=kind_of("airspace", _KINDS, options.default_kind),
+        source_type=given or "GeoJSON area",
         volumes=[
             Volume(
                 shape(feature["geometry"]),
@@ -245,7 +392,126 @@ def _record(
             )
         ],
         document=document,
+        remarks=remarks,
     )
+
+
+def _word(value: Any) -> str:
+    """As the tables above write it: "VFR route" is "vfr_route", true is "true"."""
+    return re.sub(r"[ _-]+", "_", str("" if value is None else value).strip().lower())
+
+
+def _text(value: Any) -> str | None:
+    return None if value is None else str(value).strip() or None
+
+
+# ---------------------------------------------------------------- lines
+
+
+@dataclass
+class _Fixes:
+    """The named points of all files."""
+
+    names: list[str]
+    #: Longitude and latitude of each.
+    places: np.ndarray
+
+
+def _named_points(documents: Sequence[Document], options: Options) -> _Fixes:
+    import numpy as np
+
+    names, places = [], []
+    for document in documents:
+        for feature in _features(document):
+            name = _text(_properties(feature).get(options.name))
+            if _type(feature) != "Point" or not name:
+                continue
+            try:
+                longitude, latitude = map(float, feature["geometry"]["coordinates"][:2])
+            except (KeyError, TypeError, ValueError):  # reported when it is read
+                continue
+            names.append(name)
+            places.append((longitude, latitude))
+    return _Fixes(names, np.array(places).reshape(-1, 2))
+
+
+def _pieces(shape: BaseGeometry) -> list[np.ndarray]:
+    """The corners of each line, with their heights if there are some."""
+    import shapely
+
+    has_heights = shape.has_z and shapely.get_coordinates(shape, include_z=True)[:, 2].any()
+    # Map programs write 0 for every corner if they know no height. That must not hide the limits.
+    return [shapely.get_coordinates(line, include_z=has_heights) for line in shapely.get_parts(shape)]
+
+
+def _legs(corners: np.ndarray, fixes: _Fixes) -> Iterable[tuple[BaseGeometry | None, str | None, str | None]]:
+    """The line in one piece, or divided at the corners that have a name: path, name of the start, name of the end."""
+    from shapely.geometry import LineString
+
+    if len(corners) < 2:
+        yield None, None, None
+        return
+    names = _names_of(corners, fixes)
+    ends = sorted({0, len(corners) - 1, *names})
+    for start, end in pairwise(ends):
+        yield LineString(corners[start : end + 1]), names.get(start), names.get(end)
+
+
+def _names_of(corners: np.ndarray, fixes: _Fixes) -> dict[int, str]:
+    """Number of a corner -> name of the point there. A point names only the nearest of several corners in a row."""
+    import numpy as np
+
+    from .profile import distances
+
+    found: dict[int, tuple[float, str]] = {}
+    south, north = corners[:, 1].min() - 0.01, corners[:, 1].max() + 0.01
+    for number in np.flatnonzero((fixes.places[:, 1] > south) & (fixes.places[:, 1] < north)):
+        away = distances(corners, fixes.places[number])
+        near = np.flatnonzero(away <= _ON_CORNER_M)
+        for run in np.split(near, np.flatnonzero(np.diff(near) > 1) + 1):
+            if not len(run):
+                continue
+            corner = int(run[np.argmin(away[run])])
+            if corner not in found or away[corner] < found[corner][0]:
+                found[corner] = float(away[corner]), fixes.names[number]
+    return {corner: name for corner, (_, name) in found.items()}
+
+
+def _rule(lower: Limit, upper: Limit) -> tuple[Limit, Limit, str | None]:
+    """The limits of a line, and how they are meant. From the ground up to a height is the same as at or below it."""
+    if lower.value == 0 and upper.value is not None:
+        lower = Limit()
+    if upper.unlimited:
+        upper = Limit()
+    if lower.value is None and upper.value is None:
+        return lower, upper, None
+    if upper.value is None:
+        return lower, upper, "at_or_above"
+    if lower.value is None:
+        return lower, upper, "at_or_below"
+    return lower, upper, "at" if lower == upper else "between"
+
+
+def _airports(value: Any) -> list[str]:
+    """ "EDDF", "EDDF, EDFE" or a list of them."""
+    texts = value if isinstance(value, list) else [value]
+    return [
+        code
+        for text in texts
+        if text is not None
+        for code in re.split(r"[/,;\s]+", str(text).upper())
+        if code
+    ]
+
+
+def _runways(value: Any) -> list[str]:
+    """ "23", 5, "RWY 05/23" or a list of them. Empty: for all."""
+    found = []
+    for one in value if isinstance(value, list) else [value]:
+        text = re.sub(r"RUNWAYS?|RWYS?|RW|PISTEN?", " ", str("" if one is None else one).upper()).strip()
+        numbers = [number.zfill(2) + side for number, side in _RUNWAY.findall(text)]
+        found += numbers or [part for part in re.split(r"[/,;\s]+", text) if part and part not in _ALL]
+    return found
 
 
 def _content_id(feature: Any) -> str:

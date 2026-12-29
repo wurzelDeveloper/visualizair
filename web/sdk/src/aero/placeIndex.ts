@@ -7,6 +7,28 @@ export const extentOf = ([west, south, east, north]: Box): [across: number, alon
   north - south,
 ];
 
+/**
+ * Around the boxes from number `from` to number `to`, each with west, south, east and north. West is larger than east if
+ * they lie on both sides of the 180th meridian.
+ */
+export function boxAround(boxes: Float64Array, from: number, to: number): Box | null {
+  let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
+  let [westOfLine, eastOfLine] = [Infinity, -Infinity];
+  for (let box = 4 * from; box < 4 * to; box += 4) {
+    west = Math.min(west, boxes[box]!);
+    south = Math.min(south, boxes[box + 1]!);
+    east = Math.max(east, boxes[box + 2]!);
+    north = Math.max(north, boxes[box + 3]!);
+    if (boxes[box]! >= 0) westOfLine = Math.min(westOfLine, boxes[box]!);
+    else eastOfLine = Math.max(eastOfLine, boxes[box + 2]!);
+  }
+  if (west > east) return null;
+  const isCut = west === -180 && east === 180 && westOfLine < Infinity && eastOfLine > -Infinity;
+  return isCut && westOfLine > eastOfLine
+    ? [westOfLine, south, eastOfLine, north]
+    : [west, south, east, north];
+}
+
 /** Finds the volumes at a place on the ground, without the graphics card. */
 export class PlaceIndex {
   private readonly table: AirspaceTable;
@@ -63,24 +85,9 @@ export class PlaceIndex {
     return inside;
   }
 
-  /** Around some volumes. West is larger than east if they lie on both sides of the 180th meridian. */
+  /** Around some volumes, see `boxAround`. */
   box(from: number, to: number): Box | null {
     const { rowRings } = this.table;
-    const { boxes } = this;
-    let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
-    let [westOfLine, eastOfLine] = [Infinity, -Infinity];
-    for (let box = 4 * rowRings[from]!; box < 4 * rowRings[to]!; box += 4) {
-      west = Math.min(west, boxes[box]!);
-      south = Math.min(south, boxes[box + 1]!);
-      east = Math.max(east, boxes[box + 2]!);
-      north = Math.max(north, boxes[box + 3]!);
-      if (boxes[box]! >= 0) westOfLine = Math.min(westOfLine, boxes[box]!);
-      else eastOfLine = Math.max(eastOfLine, boxes[box + 2]!);
-    }
-    if (west > east) return null;
-    const isCut = west === -180 && east === 180 && westOfLine < Infinity && eastOfLine > -Infinity;
-    return isCut && westOfLine > eastOfLine
-      ? [westOfLine, south, eastOfLine, north]
-      : [west, south, east, north];
+    return boxAround(this.boxes, rowRings[from]!, rowRings[to]!);
   }
 }

@@ -16,9 +16,9 @@ type Place = [longitude: number, latitude: number, metres: number];
 export interface Piece {
   at: Place;
   text: string;
-  /** Pixels from the place to the middle of the text, or to its left end. */
+  /** Pixels from the place to the middle of the text, or to one of its ends. */
   offset: [x: number, y: number];
-  align: 'start' | 'middle';
+  align: 'start' | 'middle' | 'end';
   size: number;
   color: Rgb;
 }
@@ -39,8 +39,8 @@ export interface Labels {
 /** Letters for a size of about 12 pixels: drawn from much larger ones they would have holes. */
 const FONT = { sdf: true, fontSize: 32, buffer: 10, radius: 10, smoothing: 0.2 };
 /** Width of a letter and height of a line, as parts of the size of the text. Roughly, for capitals and digits. */
-const LETTER = 0.66;
-const LINE = 1.25;
+export const LETTER = 0.66;
+export const LINE = 1.25;
 const LONGEST_NAME = 24;
 /** Between label and label. */
 const MARGIN = 6;
@@ -169,7 +169,11 @@ export function byImportance(table: AirspaceTable, index: PlaceIndex, rows: numb
   return rows.toSorted((a, b) => rank(b) - rank(a) || area.get(b)! - area.get(a)!);
 }
 
-/** `altitudeScale` moves the labels up to the airspaces without making them anew. */
+/** Moves things up to their heights without making them anew. */
+export const heightMatrix = (altitudeScale: number): Matrix =>
+  [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, altitudeScale, 0, 0, 0, 0, 1] as Matrix;
+
+/** `altitudeScale` moves the labels up to the airspaces. */
 export function labelLayers(
   id: string,
   labels: Labels,
@@ -180,7 +184,7 @@ export function labelLayers(
   const common = {
     billboard: true,
     extensions: SAME_SIZE,
-    modelMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, altitudeScale, 0, 0, 0, 0, 1] as Matrix,
+    modelMatrix: heightMatrix(altitudeScale),
     parameters: { depthCompare: 'always', depthWriteEnabled: false },
   } as const;
   const bar = (name: string, more: number, color: ((bar: Bar) => Rgb) | Rgb) =>

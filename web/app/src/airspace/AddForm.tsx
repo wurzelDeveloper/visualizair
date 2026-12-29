@@ -1,29 +1,39 @@
 import { useId, useMemo, useState } from 'react';
-import type { AeroInspection, AeroSetFields } from '@visualizair/sdk';
+import type { AeroInspection, AeroSetFields, AeroSetInfo } from '@visualizair/sdk';
 import { drafts, FieldRow } from '../analyses/ParamForm';
 import { draftOf, fieldsOf, readDraft, type Draft, type Field } from '../analyses/schema';
 import { count } from '../format';
 import { NumberField } from '../ui/NumberField';
 import { isoDate, parseTime } from '../time';
+import { olderVersion, withFieldsOf } from './replace';
+import { dateOf, dateText } from './sets';
 import { useAero } from './useAero';
+import { withWords } from './words';
 
 interface AddFormProps {
   found: AeroInspection;
   busy: boolean;
+  /** The set in whose place the files come, if that was chosen before them. */
+  old: AeroSetInfo | null;
   /** What the server said to the last attempt. */
   mistake: string | null;
   onBack: () => void;
-  onAdd: (options: Record<string, unknown>, set: AeroSetFields) => void;
+  onAdd: (options: Record<string, unknown>, set: AeroSetFields, replace: string | null) => void;
 }
 
 /** What is in the files, what the user has to check, and from whom the data is. */
-export function AddForm({ found, busy, mistake, onBack, onAdd }: AddFormProps) {
+export function AddForm({ found, busy, old, mistake, onBack, onAdd }: AddFormProps) {
   const id = useId();
-  const fields = useMemo(() => fieldsOf(found.options), [found.options]);
+  const fields = useMemo(() => withWords(fieldsOf(found.options)), [found.options]);
   const [values, setValues] = useState<Record<string, Draft>>(() => drafts(fields, {}));
-  const [set, setSet] = useState(found.proposed);
+  const [set, setSet] = useState<AeroSetFields>(() =>
+    old ? { ...withFieldsOf(found.proposed, old), title: old.title } : found.proposed,
+  );
+  const [replaces, setReplaces] = useState(false);
   const [tried, setTried] = useState(false);
-  const countries = useAero().answer?.countries ?? [];
+  const { answer } = useAero();
+  const countries = answer?.countries ?? [];
+  const older = old ?? olderVersion(answer?.sets ?? [], [set.title, found.proposed.title]);
   const draft = (field: Field) => values[field.name] ?? draftOf(field, field.initial);
   const mistakeOf = (field: Field) => {
     const reading = readDraft(field, draft(field));
@@ -70,7 +80,7 @@ export function AddForm({ found, busy, mistake, onBack, onAdd }: AddFormProps) {
             return field.kind === 'unsupported' || 'mistake' in reading ? [] : [[field.name, reading.value]];
           }),
         );
-        onAdd(options, { ...set, title: set.title.trim() });
+        onAdd(options, { ...set, title: set.title.trim() }, old || replaces ? (older?.id ?? null) : null);
       }}
     >
       <div className="scroll">
@@ -111,6 +121,19 @@ export function AddForm({ found, busy, mistake, onBack, onAdd }: AddFormProps) {
             />
           </div>
           {tried && set.title.trim() === '' && <p className="mistake">Give the data a title.</p>}
+          {older && !old && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={replaces}
+                onChange={({ target }) => {
+                  setReplaces(target.checked);
+                  if (target.checked) setSet(withFieldsOf(set, older));
+                }}
+              />
+              Replace the stored “{older.title}”{dateOf(older) && ` of ${dateText(dateOf(older)!)}`}
+            </label>
+          )}
           <div className="line">
             <label htmlFor={`${id}country`}>Country</label>
             <select
@@ -163,7 +186,7 @@ export function AddForm({ found, busy, mistake, onBack, onAdd }: AddFormProps) {
         </button>
         <span className="spacer" />
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? 'One moment…' : 'Add'}
+          {busy ? 'One moment…' : old || (older && replaces) ? 'Replace' : 'Add'}
         </button>
       </footer>
     </form>

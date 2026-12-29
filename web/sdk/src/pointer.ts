@@ -3,6 +3,7 @@ import type { Analyses } from './plugin/analyses.ts';
 import { pickedRow, type ResultLayerView } from './plugin/layers.ts';
 import { isPartOf, type Plugins } from './plugin/plugins.ts';
 import type { ResultHover } from './plugin/types.ts';
+import type { Procedure } from './aero/types.ts';
 import type { Stage } from './stage.ts';
 
 /** What is under the pointer. */
@@ -10,6 +11,8 @@ export type Hit =
   | { kind: 'flight'; index: number }
   /** A row of a result; `info` if a layer of deck.gl found it. */
   | { kind: 'row'; view: ResultLayerView; row: number; info: PickingInfo | null }
+  /** Published procedures, the nearest first. */
+  | { kind: 'procedures'; procedures: Procedure[] }
   /** Something that a plugin has put on the map by itself, or a part of its layer that is no row. */
   | { kind: 'other'; info: PickingInfo };
 
@@ -17,6 +20,7 @@ interface PointerParts {
   stage(): Stage | null;
   analyses: Analyses;
   plugins: Plugins;
+  proceduresAt(x: number, y: number): Procedure[];
 }
 
 const FLIGHT_LAYERS = ['tracks', 'selected'];
@@ -30,7 +34,10 @@ export class Pointer {
     this.parts = parts;
   }
 
-  /** Tracks, points and lines first; areas lie below them, and to find these costs no picture. */
+  /**
+   * Tracks, points and lines of results first, then procedures. Areas of results lie below them. To find procedures and
+   * areas costs no picture.
+   */
   at(x: number, y: number): Hit | null {
     const { plugins } = this.parts;
     const stage = this.parts.stage();
@@ -41,7 +48,10 @@ export class Pointer {
     } catch (error) {
       if (!plugins.onPickError(error)) throw error;
     }
-    if (!info?.layer) return this.areaAt(stage, x, y);
+    if (!info?.layer) {
+      const procedures = this.parts.proceduresAt(x, y);
+      return procedures.length > 0 ? { kind: 'procedures', procedures } : this.areaAt(stage, x, y);
+    }
     if (FLIGHT_LAYERS.includes(info.layer.id)) return { kind: 'flight', index: info.index };
     const view = this.ownerOf(info.layer.id);
     const row = view && pickedRow(info, view.table);
@@ -81,7 +91,7 @@ export class Pointer {
 
   /** The function `onHover` that a plugin gave its layer, also with index -1 when the pointer has left. */
   hover(hit: Hit | null): void {
-    const info = hit && hit.kind !== 'flight' ? hit.info : null;
+    const info = infoOf(hit);
     const old = this.hovered;
     this.hovered = info;
     if (old && old.layer?.id !== info?.layer?.id) this.tell('onHover', { ...old, index: -1, picked: false });
@@ -90,13 +100,13 @@ export class Pointer {
 
   /** The function `onClick` that a plugin gave its layer. True if there is one. */
   click(hit: Hit | null): boolean {
-    const info = hit && hit.kind !== 'flight' ? hit.info : null;
+    const info = infoOf(hit);
     return info !== null && this.tell('onClick', info);
   }
 
   /** For the shape of the pointer. */
   isClickable(hit: Hit): boolean {
-    return hit.kind !== 'flight' && Boolean(hit.info?.layer?.props.onClick);
+    return hit.kind === 'procedures' || Boolean(infoOf(hit)?.layer?.props.onClick);
   }
 
   private tell(name: 'onHover' | 'onClick', info: PickingInfo): boolean {
@@ -110,3 +120,6 @@ export class Pointer {
     return true;
   }
 }
+
+/** What deck.gl found, if it did. */
+const infoOf = (hit: Hit | null): PickingInfo | null => (hit && 'info' in hit ? hit.info : null);

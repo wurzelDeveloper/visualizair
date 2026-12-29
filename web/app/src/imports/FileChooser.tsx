@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FolderAnswer } from '@visualizair/sdk';
 import { useServices } from '../hooks';
 import { Icon } from '../ui/Icon';
@@ -6,7 +6,7 @@ import { chosenText, fileCalled, sizeText, splitPath, typedPath } from './reques
 
 interface FileChooserProps {
   /** What can be chosen, and what becomes of it. */
-  hint: string;
+  hint: ReactNode;
   /** Whether a folder can be used as a whole. */
   wholeFolder: boolean;
   busy: boolean;

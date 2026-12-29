@@ -197,6 +197,7 @@ LENGTHS_M: dict[str, float] = {
     "m": 1.0,
     "KM": 1000.0,
     "km": 1000.0,
+    "MI": 1609.344,
 }
 FREQUENCIES_KHZ: dict[str, float] = {"HZ": 0.001, "KHZ": 1.0, "MHZ": 1000.0, "GHZ": 1e6}
 #: What is possible, in kHz: an NDB is far below everything else, and nothing is above microwave landing systems. Spain has
@@ -204,18 +205,88 @@ FREQUENCIES_KHZ: dict[str, float] = {"HZ": 0.001, "KHZ": 1.0, "MHZ": 1000.0, "GH
 NDB_KHZ = (100.0, 3_000.0)
 OTHERS_KHZ = (30_000.0, 6_000_000.0)
 
+# ---------------------------------------------------------------- procedures
+
+#: Features that are procedures, with their kind and the word for them in lists.
+PROCEDURES: dict[str, tuple[str, str]] = {
+    "StandardInstrumentDeparture": ("sid", "departure routes (SID)"),
+    "StandardInstrumentArrival": ("star", "arrival routes (STAR)"),
+    "InstrumentApproachProcedure": ("approach", "approach procedures"),
+}
+LEGS = (
+    *("DepartureLeg", "ArrivalLeg", "ArrivalFeederLeg"),
+    *("InitialLeg", "IntermediateLeg", "FinalLeg", "MissedApproachLeg"),
+)
+#: CodeProcedurePhaseType to ``PART_ROLES``.
+PHASES: dict[str, str] = {
+    "RWY": "runway",
+    "COMMON": "common",
+    "EN_ROUTE": "enroute",
+    "APPROACH": "approach",
+    "FINAL": "final",
+    "MISSED": "missed",
+    "ENGINE_OUT": "common",
+}
+#: The order in which the parts are flown.
+PART_ORDER: dict[str, tuple[str, ...]] = {
+    "sid": ("runway", "common", "enroute"),
+    "star": ("enroute", "common", "runway"),
+    "approach": ("enroute", "approach", "common", "runway", "final", "missed"),
+}
+#: CodeAltitudeUseType, used for heights and speeds, to ``RULES``.
+RULES: dict[str, str] = {
+    "ABOVE_LOWER": "at_or_above",
+    "BELOW_UPPER": "at_or_below",
+    "AT_LOWER": "at",
+    "BETWEEN": "between",
+}
+#: The other codes of it. They bind nobody.
+USES: dict[str, str] = {
+    "RECOMMENDED": "recommended",
+    "EXPECT_LOWER": "to be expected",
+    "AS_ASSIGNED": "as assigned by air traffic control",
+}
+#: CodeCourseType: only these are degrees from true north. A bearing from magnetic north needs a date to be turned into one.
+TRUE_COURSES = ("TRUE_TRACK", "TRUE_BRG")
+MAGNETIC_COURSES = ("MAG_TRACK", "MAG_BRG")
+TURNS: dict[str, str] = {"LEFT": "left", "RIGHT": "right"}
+SPEEDS_KT: dict[str, float] = {
+    "KT": 1.0,
+    "KM_H": 1 / 1.852,
+    "M_SEC": 3.6 / 1.852,
+    "MPH": 1.609344 / 1.852,
+}
+MINUTES: dict[str, float] = {"MIN": 1.0, "SEC": 1 / 60, "HR": 60.0}
+#: CodeProcedureFixRoleType: what a fix is for.
+FIXES: dict[str, str] = {
+    "IAF": "initial approach fix",
+    "IF": "intermediate fix",
+    "IF_IAF": "initial and intermediate approach fix",
+    "FAF": "final approach fix",
+    "SDF": "step-down fix",
+    "MAPT": "missed approach point",
+    "MAHF": "missed approach holding fix",
+}
+#: CodeNavigationSpecificationType, as on the chart. Others only lose their "_".
+NAVIGATION: dict[str, str] = {"BASIC_RNP_1": "RNP 1", "RNP_APCH": "RNP APCH", "DME_DME": "DME/DME"}
+#: Germany: the note that a procedure is only listed, without legs. ``incomplete`` says it in our words.
+ONLY_LISTED = r"No detailed (?:n?or) complete SegmentLeg-Data"
+#: Germany: notes for machines: what the conversion from AIXM 4.5 left, and numbers that are already in the line.
+MACHINE_PURPOSES = ("OTHER:AIXM45_MAPPING",)
+MACHINE_NOTES = r"(?i:\W*|arcRadius:.*|FA[FP](?: for coding)?\.?)"
+#: Germany: visual reporting points have no type of their own, only this word in a note.
+VRP = r"\bVRP\b"
+
 #: Features that say something about airspaces, navaids or points but are not read, and names for frequent ones.
 FEATURES: dict[str, str] = {
     "Route": "routes",
     "RouteSegment": "route segments",
-    "StandardInstrumentDeparture": "departure routes (SID)",
-    "StandardInstrumentArrival": "arrival routes (STAR)",
-    "InstrumentApproachProcedure": "approach procedures",
     "AirportHeliport": "airports",
     "Runway": "runways",
     "RunwayDirection": "runway directions",
     "SignificantPointInAirspace": "points on the edges of airspaces",
     "HoldingPattern": "holding patterns",
+    "SafeAltitudeArea": "minimum sector altitudes",
     "VerticalStructure": "obstacles",
 }
 
@@ -292,4 +363,20 @@ NOT_NEEDED = (
     "displace",
     "emissionClass",
     "authority",
+    # Legs of procedures: how they are flown and checked, not where. Their two letters say more than "legPath".
+    "bankAngle",
+    "courseDirection",
+    "duration",
+    "endConditionDesignator",
+    "indicatorFACF",
+    "leadDME",
+    "leadRadial",
+    "legPath",
+    "procedureTurnRequired",
+    "reportingATC",
+    "waypoint",
+    "arcCentre",
+    "holdingUse",
+    "designCriteria",
+    "approachType",
 )

@@ -5,6 +5,8 @@
         airspaces.parquet                   one row per airspace
         volumes.parquet                     one row per volume, with its shape as WKB
         navaids.parquet, points.parquet
+        procedures.parquet                  one row per procedure
+        procedure_legs.parquet              one row per leg, with its path as WKB
         issues.parquet                      what could not be used, and why
         documents/<n>-<name>.gz             the files as they came
 
@@ -22,8 +24,9 @@ import re
 import sys
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -35,16 +38,19 @@ from pydantic import BaseModel
 from .. import patient
 from ..disk import is_device
 from ..sql import ident, literal, path_list
-from .model import CLASSES, KINDS, AeroError, AeroMissing, Document
+from .model import CLASSES, KINDS, POINT_KINDS, PROCEDURE_KINDS, AeroError, AeroMissing, Document
 
 if TYPE_CHECKING:
     import duckdb
 
     from .checks import Checked
 
-FORMAT = 1
+#: 2: procedures, and more columns of the points. Sets of older formats stay as they are: what they do not have is empty.
+FORMAT = 2
 #: Counts up when the tables for the page change, because browsers keep them for as long as the version is the same.
-PAGE_FORMAT = 1
+PAGE_FORMAT = 2
+#: Tables that sets of older formats do not have, with the format that brought them.
+_SINCE = {"procedures": 2, "procedure_legs": 2}
 #: What every Parquet file begins and ends with.
 _PARQUET = b"PAR1"
 _SET = "set.json"
@@ -117,7 +123,46 @@ SCHEMAS = {
             *((name, pa.string()) for name in ("set", "uid", "name", "kind")),
             ("compulsory", pa.bool_()),
             *((name, pa.float64()) for name in ("longitude", "latitude")),
-            *((name, pa.string()) for name in ("country", "source_type", "document")),
+            *((name, pa.string()) for name in ("country", "source_type", "document", "ident")),
+            ("airports", pa.list_(pa.string())),
+            ("remarks", pa.string()),
+        ]
+    ),
+    "procedures": pa.schema(
+        [
+            *((name, pa.string()) for name in ("set", "uid", "name", "designator", "kind", "airport")),
+            ("runways", pa.list_(pa.string())),
+            ("rnav", pa.bool_()),
+            *((name, pa.string()) for name in ("country", "source_type", "description", "remarks")),
+            ("incomplete", pa.string()),
+            ("has_path", pa.bool_()),  # false: it is published in words only
+            ("length_m", pa.float64()),  # of the paths of all its parts together
+            *((name, pa.float64()) for name in ("west", "south", "east", "north")),
+            *((name, _UTC_TIME) for name in ("valid_from", "valid_to")),
+            ("document", pa.string()),
+        ]
+    ),
+    "procedure_legs": pa.schema(
+        [
+            *((name, pa.string()) for name in ("set", "uid")),
+            ("part", pa.int32()),
+            *((name, pa.string()) for name in ("part_name", "part_role")),
+            ("part_runways", pa.list_(pa.string())),
+            ("leg", pa.int32()),  # in its part, from 0
+            *((name, pa.string()) for name in ("type", "start_fix", "end_fix")),
+            *((name, pa.float64()) for name in ("longitude", "latitude")),  # of the fix at the end
+            *_limit("lower"),
+            *_limit("upper"),
+            ("height_rule", pa.string()),
+            ("speed_kt", pa.float64()),
+            ("speed_rule", pa.string()),
+            ("course", pa.float64()),
+            ("length_m", pa.float64()),  # as published, else that of its path
+            ("turn", pa.string()),
+            ("fly_over", pa.bool_()),
+            ("remarks", pa.string()),
+            *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),  # see ``profile``
+            ("geometry", pa.binary()),
         ]
     ),
     "issues": pa.schema(
@@ -130,6 +175,8 @@ VIEWS = {
     "airspace_volumes": "volumes",
     "navaids": "navaids",
     "aero_points": "points",  # ``points`` are the positions of the flights
+    "procedures": "procedures",
+    "procedure_legs": "procedure_legs",
 }
 
 
@@ -147,7 +194,7 @@ class AeroSet:
         counts = self.facts["info"]["counts"]
         return (
             f"{self.id}: {self.facts['info']['title']}, {counts['airspaces']:,} airspaces, "
-            f"{counts['navaids']:,} navaids, {counts['points']:,} points"
+            f"{counts['navaids']:,} navaids, {counts['points']:,} points, {counts['procedures']:,} procedures"
         )
 
     @property
@@ -159,17 +206,26 @@ class AeroSet:
         return {"id": self.id, "terms": None, **self.facts["info"]}
 
     def table(self, name: str, columns: Sequence[str] | None = None) -> pa.Table:
-        """One of ``SCHEMAS``."""
+        """One of ``SCHEMAS``. What a set of an older format does not have is empty."""
+        schema = SCHEMAS[name]
+        if columns:
+            schema = pa.schema([schema.field(column) for column in columns])
+        if not _has(self.facts, name):
+            return schema.empty_table()
         try:
-            return pq.read_table(
-                self.folder / f"{name}.parquet", columns=list(columns) if columns else None, partitioning=None
-            )
+            file = self.folder / f"{name}.parquet"
+            known = [column for column in schema.names if column in pq.read_schema(file).names]
+            table = pq.read_table(file, columns=known, partitioning=None)
         except FileNotFoundError:  # removed in the meantime
             raise AeroMissing(f"The aeronautical data {self.id} is not there any more.") from None
         except (pa.ArrowException, OSError):
             raise AeroError(
                 f"A file of the aeronautical data {self.id} is damaged. Remove it and load it again."
             ) from None
+        for place, column in enumerate(schema):
+            if column.name not in known:
+                table = table.add_column(place, column, pa.nulls(len(table), column.type))
+        return table
 
     def issues(self) -> list[dict[str, str]]:
         """``AeroIssue`` in web/sdk/src/aero/types.ts."""
@@ -184,6 +240,10 @@ class AeroSet:
             }
             for row in rows
         ]
+
+
+def _has(facts: dict[str, Any], table: str) -> bool:
+    return facts["format"] >= _SINCE.get(table, 1)
 
 
 def aero_folder() -> Path:
@@ -206,6 +266,7 @@ class _Counts(BaseModel):
     airspaces: int
     navaids: int
     points: int
+    procedures: int = 0
     rejected: int
     warnings: int
 
@@ -219,6 +280,17 @@ class _Kind(BaseModel):
 class _Class(BaseModel):
     icaoClass: str | None
     airspaces: int
+
+
+class _Procedures(BaseModel):
+    kind: str
+    procedures: int
+    drawn: int
+
+
+class _Points(BaseModel):
+    kind: str
+    points: int
 
 
 class _Info(BaseModel):
@@ -237,6 +309,8 @@ class _Info(BaseModel):
     counts: _Counts
     kinds: list[_Kind]
     classes: list[_Class]
+    procedures: list[_Procedures] = []
+    pointKinds: list[_Points] = []
     box: tuple[float, float, float, float] | None
 
 
@@ -296,10 +370,30 @@ def _facts(file: Path) -> dict[str, Any]:
     except (OSError, ValueError, RecursionError):
         raise _Unusable(f"{file.name} is damaged.") from None
     for table in SCHEMAS:
-        if not _is_whole(file.with_name(f"{table}.parquet")):
+        if _has(facts, table) and not _is_whole(file.with_name(f"{table}.parquet")):
             raise _Unusable(f"{table}.parquet is missing or damaged.")
-    facts["info"]["version"] += f"-{PAGE_FORMAT}"
+    info = facts["info"]
+    info["counts"].setdefault("procedures", 0)
+    info.setdefault("procedures", [])
+    if "pointKinds" not in info:  # format 1
+        points = file.with_name("points.parquet")
+        info["pointKinds"] = _kinds_of_points(points, points.stat().st_mtime_ns)
+    info["version"] += f"-{PAGE_FORMAT}"
     return facts
+
+
+@lru_cache(maxsize=1000)
+def _kinds_of_points(file: Path, _changed: int) -> list[dict[str, Any]]:
+    try:
+        kinds = pq.read_table(file, columns=["kind"], partitioning=None)["kind"].to_pylist()
+    except (pa.ArrowException, OSError):
+        raise _Unusable(f"{file.name} is damaged.") from None
+    return _count_points(kinds)
+
+
+def _count_points(kinds: Iterable[str]) -> list[dict[str, Any]]:
+    counts = Counter(kinds)
+    return [{"kind": kind, "points": counts[kind]} for kind in POINT_KINDS if kind in counts]
 
 
 def _is_whole(file: Path) -> bool:
@@ -332,12 +426,12 @@ def _folders(folder: Path) -> list[Path]:
         return []
 
 
-def newest() -> list[Path]:
-    """Folders of the newest set of each source and country."""
-    folders: dict[Path, Path] = {}
+def newest() -> list[AeroSet]:
+    """The newest set of each source and country."""
+    newest: dict[Path, AeroSet] = {}
     for found in stored():
-        folders.setdefault(found.folder.parent, found.folder)
-    return list(folders.values())
+        newest.setdefault(found.folder.parent, found)
+    return list(newest.values())
 
 
 def open_set(id: str) -> AeroSet:
@@ -529,11 +623,14 @@ def _summary(checked: Checked) -> dict[str, Any]:
         of_airspace.setdefault(row["uid"], set()).add(row["icao_class"])
     classes = Counter(icao_class for found in of_airspace.values() for icao_class in found)
     order = list(KINDS)
+    procedures = Counter(row["kind"] for row in checked.procedures)
+    drawn = Counter(row["kind"] for row in checked.procedures if row["has_path"])
     return {
         "counts": {
             "airspaces": len(checked.airspaces),
             "navaids": len(checked.navaids),
             "points": len(checked.points),
+            "procedures": len(checked.procedures),
             "rejected": severities["rejected"],
             "warnings": severities["warning"],
         },
@@ -548,6 +645,12 @@ def _summary(checked: Checked) -> dict[str, Any]:
             for icao_class in (*CLASSES, None)
             if icao_class in classes
         ],
+        "procedures": [
+            {"kind": kind, "procedures": procedures[kind], "drawn": drawn[kind]}
+            for kind in PROCEDURE_KINDS
+            if kind in procedures
+        ],
+        "pointKinds": _count_points(row["kind"] for row in checked.points),
         "box": _box(checked),
     }
 
@@ -558,6 +661,10 @@ def _box(checked: Checked) -> list[float] | None:
         (row["longitude"], row["latitude"], row["longitude"], row["latitude"])
         for row in (*checked.navaids, *checked.points)
     ]
+    if paths := [row["geometry"] for row in checked.procedure_legs if row["geometry"]]:
+        import shapely
+
+        spans += map(tuple, shapely.bounds(shapely.get_parts(shapely.from_wkb(paths))).tolist())
     if not spans:
         return None
     south, north = min(span[1] for span in spans), max(span[3] for span in spans)
@@ -621,9 +728,9 @@ def _keep(document: Document, folder: Path, number: int) -> dict[str, Any]:
 
 
 def create_views(con: duckdb.DuckDBPyConnection) -> None:
-    folders = newest()
+    sets = newest()
     for view, table in VIEWS.items():
-        files = [folder / f"{table}.parquet" for folder in folders]
+        files = [found.folder / f"{table}.parquet" for found in sets if _has(found.facts, table)]
         con.execute(f"CREATE OR REPLACE VIEW {view} AS {_select(table, files)}")
 
 

@@ -26,6 +26,16 @@ export function titleWithSource(set: AeroSetInfo, answer: AeroAnswer): string {
   return set.title.includes(source) ? set.title : `${set.title}, ${source}`;
 }
 
+export const hasAirspaces = ({ counts }: AeroSetInfo): boolean => counts.airspaces > 0;
+export const withProcedures = ({ counts }: AeroSetInfo): boolean => counts.procedures > 0;
+
+/** What a set is mostly about, for the beginning of a sentence. */
+export function contentWord(set: AeroSetInfo): string {
+  const isAreas = hasAirspaces(set);
+  if (withProcedures(set)) return isAreas ? 'Airspaces and procedures' : 'Procedures';
+  return isAreas || set.counts.navaids + set.counts.points === 0 ? 'Airspaces' : 'Navaids and points';
+}
+
 /** Null if the set may well fit this recording. */
 export function dateWarning(set: AeroSetInfo, recording: { start: number; end: number }): string | null {
   const date = dateOf(set);
@@ -34,7 +44,7 @@ export function dateWarning(set: AeroSetInfo, recording: { start: number; end: n
   const from = seconds(date);
   const until = set.effectiveTo === null ? from : Math.max(from, seconds(set.effectiveTo));
   const apart = Math.max(from - recording.end, recording.start - until);
-  return apart > FAR_APART ? `Airspaces of ${dateText(date)}, recording of ${of}.` : null;
+  return apart > FAR_APART ? `${contentWord(set)} of ${dateText(date)}, recording of ${of}.` : null;
 }
 
 /** Null if the licence is known. */
@@ -64,9 +74,10 @@ export function isElsewhere(set: Box, recording: Box): boolean {
 export const shownSets = (answer: AeroAnswer | null, view: AeroView): AeroSetInfo[] =>
   answer?.sets.filter(({ id }) => view.sets.includes(id)) ?? [];
 
-/** "Airspaces: openAIP (CC BY-NC 4.0), DFS (licence not stated)", or empty if nothing is on the map. */
+/** "Airspaces: openAIP (CC BY-NC 4.0). Procedures: DFS (licence not stated)", or empty if nothing is on the map. */
 export function aeroSourceText(answer: AeroAnswer | null, view: AeroView, withDates = false): string {
-  const names = shownSets(answer, view).map((set) => {
+  const names = new Map<string, Set<string>>();
+  for (const set of shownSets(answer, view)) {
     const licence =
       set.licence !== null
         ? shortLicence(set.licence)
@@ -75,10 +86,10 @@ export function aeroSourceText(answer: AeroAnswer | null, view: AeroView, withDa
           : 'see the terms in the file';
     const date = dateOf(set);
     const of = withDates ? `, ${set.title}, ${date === null ? 'no date' : dateText(date)}` : '';
-    return `${sourceName(set, answer!)} (${licence})${of}`;
-  });
-  const parts = [];
-  if (names.length > 0) parts.push(`Airspaces: ${[...new Set(names)].join('; ')}`);
+    const word = contentWord(set);
+    names.set(word, (names.get(word) ?? new Set()).add(`${sourceName(set, answer!)} (${licence})${of}`));
+  }
+  const parts = [...names].map(([word, list]) => `${word}: ${[...list].join('; ')}`);
   if (view.airports || view.runways) parts.push('Airports: OurAirports');
   return parts.join('. ');
 }
@@ -89,7 +100,7 @@ export const shortLicence = (licence: string): string => licence.split(':')[0]!;
 /** Countries of which two sources are shown. Their airspaces lie on each other twice. */
 export function doubled(sets: AeroSetInfo[]): string[] {
   const seen = new Map<string, string[]>();
-  for (const { country, title } of sets)
+  for (const { country, title } of sets.filter(hasAirspaces))
     if (country) seen.set(country, [...(seen.get(country) ?? []), title]);
   return [...seen.values()].filter((titles) => titles.length > 1).map((titles) => titles[0]!);
 }

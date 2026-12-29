@@ -2,22 +2,34 @@ import { useEffect, useState } from 'react';
 import { type AeroApi, type AirportPlace, type Airspace, chartNumber } from '@visualizair/sdk';
 import { plural } from '../format';
 import { useViewer } from '../hooks';
+import { procedureText } from './procedures';
+import { choose } from './ProcedureSection';
+import { ProcedureSwatch } from './ProcedureSwatch';
 import { Swatch } from './Swatch';
-import { setAero, useAero } from './useAero';
+import { NOTHING_MARKED, setAero, useAero } from './useAero';
 import { kindText } from './words';
 
 const MOST = 6;
 
-/** Finds an airspace or an airport by its name, and goes there. */
-export function Find({ hasSets }: { hasSets: boolean }) {
+interface FindProps {
+  /** There are airspaces, or procedures, to look for. */
+  hasSets: boolean;
+  hasProcedures: boolean;
+}
+
+/** Finds an airspace, an airport or a procedure by its name, and goes there. */
+export function Find({ hasSets, hasProcedures }: FindProps) {
   const viewer = useViewer();
   const aero = useAero();
   const [text, setText] = useState('');
   const wanted = text.trim();
   const airports = useAirports(aero, wanted);
   const { airspaces, more } = wanted.length < 2 ? { airspaces: [], more: 0 } : aero.find(wanted, MOST);
+  const { procedures, more: moreProcedures } =
+    wanted.length < 2 || !hasProcedures ? { procedures: [], more: 0 } : aero.findProcedures(wanted, MOST);
+  const label = findLabel(hasSets, hasProcedures);
   const goToAirspace = ({ ref }: Airspace) => {
-    setAero(viewer, { selected: ref, airspaces: true });
+    setAero(viewer, { ...NOTHING_MARKED, selected: ref, airspaces: true });
     aero.flyTo(ref);
   };
   const goToAirport = (code: string) => {
@@ -28,8 +40,8 @@ export function Find({ hasSets }: { hasSets: boolean }) {
     <div className="find">
       <input
         type="search"
-        aria-label={hasSets ? 'Find an airspace or airport' : 'Find an airport'}
-        placeholder={hasSets ? 'Find an airspace or airport' : 'Find an airport'}
+        aria-label={label}
+        placeholder={label}
         spellCheck={false}
         autoComplete="off"
         value={text}
@@ -38,6 +50,7 @@ export function Find({ hasSets }: { hasSets: boolean }) {
           if (event.key !== 'Enter') return;
           if (airports[0]) goToAirport(airports[0].code);
           else if (airspaces[0]) goToAirspace(airspaces[0]);
+          else if (procedures[0]) choose(viewer, procedures[0]);
         }}
       />
       {wanted.length >= 2 && (
@@ -69,15 +82,38 @@ export function Find({ hasSets }: { hasSets: boolean }) {
           {more > 0 && (
             <li className="hint nothing">and {plural(more, 'more airspace')}. A longer name finds fewer.</li>
           )}
-          {airports.length + airspaces.length === 0 && (
+          {procedures.map((procedure) => (
+            <li key={`${procedure.ref.set} ${procedure.ref.uid}`}>
+              <button type="button" onClick={() => choose(viewer, procedure)}>
+                <ProcedureSwatch kind={procedure.kind} />
+                <span className="name">{procedure.name}</span>
+                <span className="hint">{procedureText(procedure)}</span>
+              </button>
+            </li>
+          ))}
+          {moreProcedures > 0 && (
             <li className="hint nothing">
-              {hasSets ? 'Nothing with this name in the data that is shown.' : 'No airport with this name.'}
+              and {plural(moreProcedures, 'more procedure')}. The list below has them all.
+            </li>
+          )}
+          {airports.length + airspaces.length + procedures.length === 0 && (
+            <li className="hint nothing">
+              {hasSets || hasProcedures
+                ? 'Nothing with this name in the data that is shown.'
+                : 'No airport with this name.'}
             </li>
           )}
         </ul>
       )}
     </div>
   );
+}
+
+/** "Find an airspace, airport or procedure": what can be found with the data that is shown. */
+function findLabel(hasSets: boolean, hasProcedures: boolean): string {
+  const things = [hasSets && 'an airspace', 'airport', hasProcedures && 'procedure'].filter(Boolean);
+  const text = [things.slice(0, -1).join(', '), things.at(-1)].filter(Boolean).join(' or ');
+  return `Find ${hasSets ? '' : 'an '}${text}`;
 }
 
 /** Whether the designator says more than the name already does. */

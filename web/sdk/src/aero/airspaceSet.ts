@@ -321,7 +321,7 @@ export class AirspaceSet {
 }
 
 /** "ED-R 107" is the same as "EDR107": files, charts and people write it in different ways. */
-const plain = (text: string | null | undefined): string =>
+export const plain = (text: string | null | undefined): string =>
   (text ?? '').toLowerCase().replace(/[\s\-‐–_./]+/g, '');
 
 const isMissing = (table: AirspaceTable, row: number): boolean =>

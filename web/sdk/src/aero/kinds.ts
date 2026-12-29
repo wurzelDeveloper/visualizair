@@ -1,4 +1,4 @@
-import type { AeroView, AirspaceGroup, AirspaceKind } from './types.ts';
+import type { AeroView, AirspaceGroup, AirspaceKind, PointKind, ProcedureKind } from './types.ts';
 
 /** What is shown at first: where somebody needs a clearance, or must not fly at all. */
 export const DEFAULT_KINDS: readonly AirspaceKind[] = [
@@ -6,6 +6,15 @@ export const DEFAULT_KINDS: readonly AirspaceKind[] = [
   ...['atz', 'info_zone'],
   ...['prohibited', 'restricted', 'danger', 'tra', 'tsa'],
 ];
+
+/** All kinds, in the order in which they are drawn: the last ones above the others. */
+export const PROCEDURE_KINDS: readonly ProcedureKind[] = ['approach', 'star', 'sid', 'vfr_route', 'other'];
+
+/** In the order in which they get their names. */
+export const POINT_KINDS: readonly PointKind[] = ['vfr', 'ifr', 'other'];
+
+/** Approaches are many, and all of them lie on top of each other in front of the runways. */
+export const DEFAULT_PROCEDURE_KINDS: readonly ProcedureKind[] = ['sid', 'star', 'vfr_route', 'other'];
 
 export const DEFAULT_AERO: AeroView = {
   sets: [],
@@ -17,7 +26,13 @@ export const DEFAULT_AERO: AeroView = {
   runways: false,
   navaids: false,
   points: false,
+  pointKinds: null,
+  procedures: true,
+  procedureKinds: null,
+  procedureAirports: null,
+  procedureRunways: null,
   selected: null,
+  selectedProcedure: null,
 };
 
 export const DASHES = { solid: 0, dashed: 1, dotted: 2 } as const;

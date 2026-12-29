@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 from . import codes, curves
 from .curves import Piece, Position
@@ -66,6 +67,15 @@ def line(node: Node | None) -> list[Position]:
     if len(points) < 2:
         raise ValueError("a border has fewer than two points")
     return points
+
+
+def track(node: Node | None) -> list[Position]:
+    """The points of a line that is flown, in its direction. An empty list if there is none."""
+    pieces = _member(node) if node else []
+    if any(piece.border for piece in pieces):
+        raise ValueError("it is a reference to another line")
+    points = curves.join(pieces, closed=False).points
+    return [points[0], *(new for old, new in pairwise(points) if new != old)] if points else []
 
 
 def _member(node: Node) -> list[Piece]:

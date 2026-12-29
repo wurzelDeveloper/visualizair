@@ -9,6 +9,7 @@ import anyio
 import anyio.to_thread
 from fastapi import APIRouter, Request, Response
 from fastapi import Path as InPath
+from visualizair.aero import PageTable
 
 from .aeronautics import Aeronautics
 from .models import (
@@ -65,7 +66,7 @@ def aero_routes(aeronautics: Aeronautics) -> APIRouter:
         source: Part,
         country: Part,
         date: Part,
-        table: Literal["airspaces", "navaids", "points"],
+        table: PageTable,
         request: Request,
         v: str | None = None,
     ) -> Response:

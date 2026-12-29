@@ -27,6 +27,7 @@ from ..model import (
 from . import codes
 from .codes import Kind
 from .content import AirspaceData, Content, EquipmentData, NavaidData, read_content
+from .tracks import Tracks
 from .volumes import Library
 
 _NAMESPACE = re.compile(rb"aixm\.aero/schema/(\d+(?:\.\d+)*)")
@@ -37,7 +38,7 @@ _LONG_TEXT = 300
 
 
 class AixmReader:
-    """Airspaces, navaids and designated points from AIXM files."""
+    """Airspaces, navaids, designated points, departures, arrivals and approaches from AIXM files."""
 
     id = "aixm"
     title = "AIXM 5.1"
@@ -84,6 +85,7 @@ class AixmReader:
         yield from _airspaces(library)
         yield from _navaids(contents)
         yield from _points(contents)
+        yield from _procedures(contents)
         for content in contents:
             yield from _not_read(content)
             content.document.cache.pop(_CACHE, None)
@@ -121,6 +123,7 @@ def _contents(contents: Sequence[Content]) -> list[tuple[str, int]]:
     for content in contents:
         total.update(content.features)
     read = {"Airspace": "airspaces", "Navaid": "navaids", "DesignatedPoint": "points"}
+    read |= {name: label for name, (_, label) in codes.PROCEDURES.items()}
     listed = [(label, total[name]) for name, label in read.items() if total[name]]
     return listed + [
         (f"{label}, not read yet", total[name]) for name, label in codes.FEATURES.items() if total[name]
@@ -145,10 +148,13 @@ def _fields(contents: Sequence[Content]) -> SetFields:
 def _country(contents: Sequence[Content]) -> str | None:
     """From the letters that most designators begin with, if the airports with such codes are in one country."""
     begins = Counter(
-        data.designator[:2]
+        code[:2]
         for content in contents
-        for data in content.airspaces
-        if data.designator and data.designator[:2].isalpha()
+        for code in (
+            *(data.designator for data in content.airspaces),
+            *(data.airport.title for data in content.procedures if data.airport),
+        )
+        if code and code[:2].isalpha()
     )
     if not begins:
         return None
@@ -166,8 +172,9 @@ def _notes(contents: Sequence[Content]) -> list[str]:
     if not any(content.document.effective_from for content in contents):
         begins = [content.latest_begin for content in contents if content.latest_begin]
         if begins:
+            what = "airspace" if any(content.airspaces for content in contents) else "procedure"
             notes.append(
-                f"The files do not say when they take effect. The newest airspace is valid from {max(begins).date()}."
+                f"The files do not say when they take effect. The newest {what} is valid from {max(begins).date()}."
             )
     for terms in dict.fromkeys(term for content in contents for term in content.metadata.terms):
         notes.append(f"Terms of use in the file: {_short(terms)}")
@@ -180,7 +187,7 @@ def _short(text: str) -> str:
 
 def _double(contents: Sequence[Content]) -> Iterator[Issue]:
     """What is in the files more than once. The first one counts, so there is nothing to choose."""
-    for name in ("airspaces", "navaids", "points"):
+    for name in ("airspaces", "navaids", "points", "procedures"):
         homes: dict[str, str] = {}
         for content in contents:
             again: Counter[str] = Counter()
@@ -348,21 +355,40 @@ def _points(contents: Sequence[Content]) -> Iterator[Record]:
         if data.position is None:
             yield Issue("rejected", "no_position", "DesignatedPoint", data.name, data.key, data.document)
             continue
-        visual = re.fullmatch(codes.VFR_DESIGNATOR, data.designator or "")
+        visual = re.fullmatch(codes.VFR_DESIGNATOR, data.designator or "") or any(
+            re.search(codes.VRP, text) for text in data.remarks
+        )
+        airports = [code for code in dict.fromkeys(data.airports) if re.fullmatch(r"[A-Z]{4}", code)]
+        name = data.name or data.designator or ""
+        # Germany: "EDXX NOVEMBER 1". The airport has a field of its own.
+        name = next((name[5:] for code in airports if name.startswith(f"{code} ") and name[5:]), name)
         yield Point(
             native_id=data.key,
-            name=data.name or data.designator or "",
+            name=name,
             kind="vfr" if visual else codes.POINTS.get(data.type, "other"),
             source_type=data.type or "none",
             longitude=data.position[0],
             latitude=data.position[1],
             document=data.document,
+            ident=data.designator if data.designator != name else None,
+            airports=airports,
+            remarks="; ".join(text for text in dict.fromkeys(data.remarks) if text != "VRP") or None,
         )
+
+
+# ---------------------------------------------------------------- procedures
+
+
+def _procedures(contents: Sequence[Content]) -> Iterator[Record]:
+    tracks = Tracks(contents)
+    for data in tracks.procedures.values():
+        yield tracks.procedure(data)
 
 
 def _not_read(content: Content) -> Iterable[Issue]:
     """What is in the file and goes nowhere: whole features, and single elements of those that are read."""
     read = {"Airspace", "GeoBorder", "Navaid", "DesignatedPoint", *codes.EQUIPMENT}
+    read |= {*codes.PROCEDURES, *codes.LEGS}
     for name, count in content.features.most_common():
         if name not in read:
             label = codes.FEATURES.get(name, name)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { visibleFlights, type OpenDataset } from '@visualizair/sdk';
+import { visibleFlights, type AeroSetInfo, type OpenDataset } from '@visualizair/sdk';
 import { AirspacePanel } from './airspace/AirspacePanel';
 import type { AeroWork } from './airspace/useAeroWork';
 import { AnalysesPanel } from './analyses/AnalysesPanel';
@@ -29,7 +29,7 @@ interface SidebarProps {
   onExport: () => void;
   aeroWork: AeroWork;
   /** Null if no files can be chosen on this server. */
-  onAddAero: (() => void) | null;
+  onAddAero: ((replace?: AeroSetInfo) => void) | null;
 }
 
 /** What is looked for (always visible) and below it either more filters or the flights found. */

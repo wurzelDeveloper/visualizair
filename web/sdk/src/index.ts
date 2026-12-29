@@ -1,7 +1,7 @@
 export * from './types.ts';
 export type * from './plugin/types.ts';
 export type * from './aero/types.ts';
-export { DEFAULT_AERO, DEFAULT_KINDS } from './aero/kinds.ts';
+export { DEFAULT_AERO, DEFAULT_KINDS, DEFAULT_PROCEDURE_KINDS } from './aero/kinds.ts';
 export { chartNumber } from './aero/labels.ts';
 export { Api, ApiError, isAbort } from './api.ts';
 export type { AreaSearch, SavedView, ServerConfig, ServerEvent } from './api.ts';

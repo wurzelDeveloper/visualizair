@@ -13,9 +13,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..model import Activation, AeroError, Document, Issue, Limit
-from . import codes, shapes, times
+from . import codes, procedures, shapes, times
 from .curves import Position
+from .fields import limit, moment, number, validity, whole_number
 from .notes import Notes, read_notes
+from .procedures import LegData, ProcedureData
 from .xml import Node, read_features
 
 
@@ -102,6 +104,8 @@ class PointData:
     designator: str | None = None
     name: str = ""
     position: Position | None = None
+    airports: list[str] = field(default_factory=list)
+    remarks: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -125,6 +129,13 @@ class Content:
     navaids: list[NavaidData] = field(default_factory=list)
     equipment: list[EquipmentData] = field(default_factory=list)
     points: list[PointData] = field(default_factory=list)
+    procedures: list[ProcedureData] = field(default_factory=list)
+    #: What procedures refer to, by key. Runways are directions of runways.
+    legs: dict[str, LegData] = field(default_factory=dict)
+    holdings: dict[str, str] = field(default_factory=dict)
+    airports: dict[str, str] = field(default_factory=dict)
+    runways: dict[str, str] = field(default_factory=dict)
+    runway_points: dict[str, Position] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     #: ``gml:id`` to key, for references inside the file.
     ids: dict[str, str] = field(default_factory=dict)
@@ -143,6 +154,10 @@ class Content:
         return re.sub(r"^(#|urn:uuid:|uuid\.|urn\.uuid\.)+", "", target).lower()
 
 
+#: Features of which only a name or a place is needed, for procedures that refer to them.
+_HELPERS = ("AirportHeliport", "RunwayDirection", "RunwayCentrelinePoint", "HoldingPattern")
+
+
 def read_content(document: Document, version: str, check: Callable[[], None] = lambda: None) -> Content:
     """Reads a file once. The document gets publisher and dates from it, unless they are known already."""
     content = Content(document, version)
@@ -152,6 +167,9 @@ def read_content(document: Document, version: str, check: Callable[[], None] = l
         "Navaid": _navaid,
         "DesignatedPoint": _point,
         **dict.fromkeys(codes.EQUIPMENT, _equipment),
+        **dict.fromkeys(codes.PROCEDURES, _procedure),
+        **dict.fromkeys(codes.LEGS, _leg),
+        **dict.fromkeys(_HELPERS, _helper),
     }
 
     def feature(node: Node) -> None:
@@ -160,21 +178,28 @@ def read_content(document: Document, version: str, check: Callable[[], None] = l
             content.interpretations[(element.text or "").strip()] += 1
         if node.name not in kinds:
             return
+        issues = len(content.issues)
         key = (node.text("identifier") or node.gml_id or f"{node.name} {content.features[node.name]}").lower()
         if node.gml_id:
             content.ids[node.gml_id] = key
         chosen = _baseline(content, key, node)
+        if node.name in _HELPERS:
+            # They become no records, so what is odd about them is nobody's business.
+            del content.issues[issues:]
         if chosen is None:
             return
         try:
             kinds[node.name](content, key, chosen)
         except (ValueError, ArithmeticError, LookupError, TypeError) as error:
             name = chosen.text("name") or chosen.text("designator") or ""
-            _issue(content, "rejected", "unreadable", key, name, f"{node.name}: {error}")
-        for path, count in _unread(node, chosen).items():
-            content.unread[path] += count
+            if node.name not in _HELPERS:
+                _issue(content, "rejected", "unreadable", key, name, f"{node.name}: {error}")
+        if node.name not in _HELPERS:
+            for path, count in _unread(node, chosen).items():
+                content.unread[path] += count
 
     read_features(document.path, document.name, feature, lambda node: _metadata(content, node), check)
+    procedures.resolve(content.procedures, content.legs.values(), content.key_of)
     if not content.features:
         raise AeroError(f"{document.name} is an AIXM file without any content.")
     return content
@@ -218,10 +243,10 @@ def _baseline(content: Content, key: str, feature: Node) -> Node | None:
         begun = [
             one
             for one in states
-            if effective and (begin := _validity(one)[0]) is not None and begin.date() <= effective
+            if effective and (begin := validity(one)[0]) is not None and begin.date() <= effective
         ]
         chosen = begun[-1] if begun else states[-1]
-        begin = _validity(chosen)[0]
+        begin = validity(chosen)[0]
         _issue(
             content,
             "info",
@@ -245,33 +270,7 @@ def _baseline(content: Content, key: str, feature: Node) -> Node | None:
 
 
 def _order(state: Node) -> tuple[int, int]:
-    return _number(state.text("sequenceNumber")), _number(state.text("correctionNumber"))
-
-
-def _number(text: str | None) -> int:
-    return int(text) if text and text.isdecimal() else 0
-
-
-def _float(text: str | None) -> float:
-    try:
-        return float(text or "nan")
-    except ValueError:
-        return math.nan
-
-
-def _validity(state: Node) -> tuple[dt.datetime | None, dt.datetime | None]:
-    period = state.one("validTime", "TimePeriod")
-    if period is None:
-        return _moment(state.text("validTime", "TimeInstant", "timePosition")), None
-    return _moment(period.text("beginPosition")), _moment(period.text("endPosition"))
-
-
-def _moment(text: str | None) -> dt.datetime | None:
-    try:
-        found = dt.datetime.fromisoformat(text) if text else None
-    except ValueError:
-        return None
-    return found.replace(tzinfo=dt.UTC) if found and found.tzinfo is None else found
+    return whole_number(state.text("sequenceNumber")), whole_number(state.text("correctionNumber"))
 
 
 # ---------------------------------------------------------------- features
@@ -283,9 +282,8 @@ def _airspace(content: Content, key: str, state: Node) -> None:
     data.designator = state.text("designator")
     data.name = state.text("name") or data.designator or ""
     data.military = state.text("controlType") == "MIL"
-    data.valid_from, data.valid_to = _validity(state)
-    if data.valid_from and (content.latest_begin is None or data.valid_from > content.latest_begin):
-        content.latest_begin = data.valid_from
+    data.valid_from, data.valid_to = validity(state)
+    _begins(content, data.valid_from)
     content.airspaces.append(data)
 
     notes = read_notes(state)
@@ -305,6 +303,11 @@ def _airspace(content: Content, key: str, state: Node) -> None:
     data.remarks = "; ".join(dict.fromkeys([*notes.rest(), *extra])) or None
 
 
+def _begins(content: Content, moment: dt.datetime | None) -> None:
+    if moment and (content.latest_begin is None or moment > content.latest_begin):
+        content.latest_begin = moment
+
+
 def _component(node: Node, notes: Notes, extra: list[str]) -> Component:
     given = node.one("theAirspaceVolume", "AirspaceVolume")
     if given is None:
@@ -313,11 +316,11 @@ def _component(node: Node, notes: Notes, extra: list[str]) -> Component:
     own = read_notes(given)
     component = Component(
         operation=node.text("operation") or "",
-        sequence=_number(node.text("operationSequence")),
+        sequence=whole_number(node.text("operationSequence")),
         patches=shapes.surface(given.one("horizontalProjection")),
         contributors=[],
-        lower=_limit(given, "lower", [*own.limit("lower"), *notes.limit("lower")]),
-        upper=_limit(given, "upper", [*own.limit("upper"), *notes.limit("upper")]),
+        lower=limit(given, "lower", [*own.limit("lower"), *notes.limit("lower")]),
+        upper=limit(given, "upper", [*own.limit("upper"), *notes.limit("upper")]),
     )
     extra += own.rest()
     for part in given.all("contributorAirspace"):
@@ -340,42 +343,13 @@ def _layers(given: Node, extra: list[str]) -> list[Layer]:
         levels = [level for levels in one.all("associatedLevels") for level in levels.all("AirspaceLayer")]
         for level in levels:
             notes = read_notes(level)
-            lower = _limit(level, "lower", notes.limit("lower"))
-            upper = _limit(level, "upper", notes.limit("upper"))
+            lower = limit(level, "lower", notes.limit("lower"))
+            upper = limit(level, "upper", notes.limit("upper"))
             layers.append(Layer(icao_class, lower, upper))
             extra += [f"class {icao_class}: {text}" if icao_class else text for text in notes.rest()]
         if not levels:
             layers.append(Layer(icao_class, Limit(), Limit()))
     return layers
-
-
-def _limit(node: Node, side: str, notes: list[str]) -> Limit:
-    """A limit as published."""
-    text = node.text(f"{side}Limit")
-    unit = node.one(f"{side}Limit").attribute("uom") if text else None
-    ref = node.text(f"{side}LimitReference")
-    meaning, remark = codes.REFERENCES.get(ref or "", (ref, ""))
-    second = "minimumLimit" if side == "lower" else "maximumLimit"
-    if other := node.text(second):
-        words = "at least" if side == "lower" else "at most"
-        parts = (words, other, node.one(second).attribute("uom"), node.text(f"{second}Reference"))
-        notes = [" ".join(part for part in parts if part), *notes]
-    note = "; ".join(dict.fromkeys(filter(None, [remark, *notes]))) or None
-    if text is None:
-        return Limit(note=note)
-    if text == "UNL":
-        return Limit(note=note, unlimited=True)
-    if text == "GND":
-        return Limit(0, "FT", "SFC", note)
-    try:
-        value = float(text)
-    except ValueError:  # FLOOR and CEILING: that of the airspace around it
-        return Limit(note="; ".join(filter(None, [text.lower(), note])))
-    if unit == "FL":
-        return Limit(value, unit, meaning or "STD", note, unlimited=value in codes.UNLIMITED_FL)
-    if unit == "SM":  # standard metres: pressure altitude
-        return Limit(value, "M", "STD", note)
-    return Limit(value, unit, meaning, note)
 
 
 def _border(content: Content, key: str, state: Node) -> None:
@@ -393,9 +367,7 @@ def _navaid(content: Content, key: str, state: Node) -> None:
 
 
 def _equipment(content: Content, key: str, state: Node) -> None:
-    data = EquipmentData(
-        key, content.document, state.element.tag.rpartition("}")[2].removesuffix("TimeSlice")
-    )
+    data = EquipmentData(key, content.document, _feature(state))
     data.ident = state.text("designator")
     data.name = state.text("name") or data.ident or ""
     data.position = shapes.position(state.one("location"))
@@ -404,7 +376,7 @@ def _equipment(content: Content, key: str, state: Node) -> None:
     given = state.one("frequency") or state.one("ghostFrequency")
     if given is not None:
         unit = (given.attribute("uom") or "").upper()
-        frequency = _float(given.value) * codes.FREQUENCIES_KHZ.get(unit, math.nan)
+        frequency = number(given.value) * codes.FREQUENCIES_KHZ.get(unit, math.nan)
         low, high = codes.NDB_KHZ if data.feature == "NDB" else codes.OTHERS_KHZ
         if low <= frequency <= high:
             data.frequency_khz = round(frequency, 3)
@@ -418,7 +390,42 @@ def _point(content: Content, key: str, state: Node) -> None:
     data = PointData(key, content.document, state.text("type") or "", state.text("designator"))
     data.name = state.text("name") or data.designator or ""
     data.position = shapes.position(state.one("location"))
+    data.airports = [link.title for link in state.all("airportHeliport") if link.title]
+    data.remarks = read_notes(state).rest()
     content.points.append(data)
+
+
+def _procedure(content: Content, key: str, state: Node) -> None:
+    feature = _feature(state)
+    data = procedures.read_procedure(key, content.document, feature, state, _problem(content, key, state))
+    content.procedures.append(data)
+    _begins(content, data.valid_from)
+
+
+def _leg(content: Content, key: str, state: Node) -> None:
+    feature, problem = _feature(state), _problem(content, key, state)
+    content.legs[key] = procedures.read_leg(key, content.document, feature, state, problem)
+
+
+def _helper(content: Content, key: str, state: Node) -> None:
+    feature = _feature(state)
+    if feature == "HoldingPattern":
+        content.holdings[key] = procedures.read_holding(state)
+    elif feature == "AirportHeliport" and (code := procedures.read_airport(state)):
+        content.airports[key] = code
+    elif feature == "RunwayDirection" and (name := state.text("designator")):
+        content.runways[key] = name
+    elif feature == "RunwayCentrelinePoint" and (place := shapes.position(state.one("location"))):
+        content.runway_points[key] = place
+
+
+def _feature(state: Node) -> str:
+    return state.name.removesuffix("TimeSlice")
+
+
+def _problem(content: Content, key: str, state: Node) -> Callable[[str], None]:
+    name = state.text("name") or state.text("designator") or ""
+    return lambda why: _issue(content, "warning", "unreadable_line", key, name, f"{_feature(state)}: {why}")
 
 
 # ---------------------------------------------------------------- the file itself
@@ -439,8 +446,8 @@ def _metadata(content: Content, node: Node) -> None:
                 found.terms.append(text)
     extent = "{*}MD_Metadata/{*}identificationInfo/*/{*}extent//{*}TimePeriod"
     begin, end = (
-        _moment(_first(root, f"{extent}/{{*}}beginPosition")),
-        _moment(_first(root, f"{extent}/{{*}}endPosition")),
+        moment(_first(root, f"{extent}/{{*}}beginPosition")),
+        moment(_first(root, f"{extent}/{{*}}endPosition")),
     )
     document.publisher = document.publisher or found.publisher
     document.terms = document.terms or "; ".join(found.terms) or None

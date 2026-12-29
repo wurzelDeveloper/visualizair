@@ -5,11 +5,14 @@ import { AirspaceSet, type Emphasis, outlineLevel } from './airspaceSet.ts';
 import { AirspaceTable } from './airspaceTable.ts';
 import { flatMap, LabelBoard, tiltedMap } from './board.ts';
 import { type Choice, chosenVolumes, countAirspaces } from './choice.ts';
-import { DEFAULT_KINDS } from './kinds.ts';
+import { DEFAULT_KINDS, DEFAULT_PROCEDURE_KINDS, POINT_KINDS } from './kinds.ts';
 import { airspaceLabels, type Labels, LABELS_FROM, labelLayers } from './labels.ts';
 import { Loads } from './loads.ts';
 import { type AeroLayers, type AeroParts, type AeroScene, NO_LAYERS } from './parts.ts';
-import { Airports, navaids, type Places, points } from './places.ts';
+import { Airports, navaids, type Places, Points } from './places.ts';
+import { type EmphasizedProcedure, Procedures } from './procedures.ts';
+import { ProcedureSet } from './procedureSet.ts';
+import { ProcedureTable } from './procedureTable.ts';
 import { Region } from './region.ts';
 import { runwayLayers, Runways, type Strip } from './runways.ts';
 import { type PlacedSymbol, symbolColors, symbolLayer, symbolSheet } from './symbols.ts';
@@ -22,6 +25,9 @@ import type {
   AirportPlace,
   Airspace,
   AirspaceRef,
+  PointKind,
+  Procedure,
+  ProcedureRef,
 } from './types.ts';
 
 /** Around an airport, so that its runways and the way to them can be seen. */
@@ -60,17 +66,21 @@ export class Aero implements AeroApi {
   /** The sets with airspaces on the map, in the order of the state. */
   private shown: AirspaceSet[] = [];
   private navaids: Places[] = [];
-  private points: Places[] = [];
+  private points: Points[] = [];
+  private readonly procedures = new Procedures();
   private airports: Airports | null = null;
   private runways: Runways | null = null;
-  /** Somebody has searched for an airport, so the list stays. */
-  private searchesAirports = false;
+  /** Somebody has searched for an airport or wants to know the names of some, so the list stays. */
+  private needsAirports = false;
   private emphases: { emphasis: Emphasis; set: AirspaceSet; airspace: number }[] = [];
   private highlighted: AirspaceRef | null = null;
+  private highlightedProcedure: ProcedureRef | null = null;
 
   private marks: Marks | null = null;
   private waiting: ReturnType<typeof setTimeout> | null = null;
   private drawn: { scene: AeroScene; layers: AeroLayers } | null = null;
+  /** Of the last picture. */
+  private scene: AeroScene | null = null;
   private sheet: { style: ResolvedStyle; canvas: HTMLCanvasElement } | null = null;
 
   constructor(parts: AeroParts) {
@@ -131,7 +141,7 @@ export class Aero implements AeroApi {
     // Of two new dates the newest, which is the first in the list.
     const newest = added.filter(({ id }, i) => added.findIndex((set) => origin(set.id) === origin(id)) === i);
     const view = newest.reduce(withSet, aero);
-    store.set({ aero: { ...view, sets: [...others, ...newest.map(({ id }) => id)], airspaces: true } });
+    store.set({ aero: { ...view, sets: [...others, ...newest.map(({ id }) => id)] } });
     // Own areas can be anywhere. A country that was downloaded is known to be where it is.
     const own = newest.find((set) => set.added && set.box);
     if (own) this.parts.reveal(own.box!);
@@ -170,8 +180,10 @@ export class Aero implements AeroApi {
   private apply(): void {
     if (this.destroyed) return;
     const { store } = this.parts;
-    const state = store.get();
-    const { aero } = state;
+    const { aero } = store.get();
+    // This comes back here with the new state.
+    if (aero.selected && aero.selectedProcedure)
+      return store.set({ aero: { ...aero, ...this.lastSelected(aero) } });
     const infos = [...new Set(aero.sets.map((id) => this.infoOf(id)).filter((info) => info !== null))];
     if (this.answer) {
       const sets = [...new Set(aero.sets.map((id) => this.infoOf(id)?.id ?? id))];
@@ -186,7 +198,11 @@ export class Aero implements AeroApi {
       return this.loads.get(name, load);
     };
     const airspacesOf = (info: AeroSetInfo) => get(...this.airspacesOf(info));
-    const placesOf = (kind: 'navaids' | 'points', read: typeof points): Places[] =>
+    const proceduresOf = (info: AeroSetInfo) => get(...this.proceduresOfSet(info));
+    const placesOf = <T extends Places>(
+      kind: 'navaids' | 'points',
+      read: (set: string, bytes: Uint8Array) => T,
+    ): T[] =>
       infos
         .filter((info) => aero[kind] && info.counts[kind] > 0)
         .map((info) =>
@@ -196,19 +212,29 @@ export class Aero implements AeroApi {
         )
         .filter((places) => places !== null);
 
-    this.shown = aero.airspaces ? infos.map(airspacesOf).filter((set) => set !== null) : [];
+    const withAirspaces = aero.airspaces ? infos.filter(({ counts }) => counts.airspaces > 0) : [];
+    this.shown = withAirspaces.map(airspacesOf).filter((set) => set !== null);
     const choice = this.choice(aero);
     if (!equal(choice, this.chosen)) this.chosen = choice;
     for (const set of this.shown) set.choose(this.chosen!);
     this.navaids = placesOf('navaids', navaids);
-    this.points = placesOf('points', points);
-    const airports = aero.airports || this.searchesAirports ? get('airports', this.loadAirports) : null;
+    this.points = placesOf('points', (set, bytes) => new Points(set, bytes));
+    const withProcedures = aero.procedures ? infos.filter(({ counts }) => counts.procedures > 0) : [];
+    this.procedures.show(
+      withProcedures.map(proceduresOf).filter((set) => set !== null),
+      aero,
+    );
+    const airports = aero.airports || this.needsAirports ? get('airports', this.loadAirports) : null;
     this.airports = airports;
     this.runways = aero.runways ? get('runways', this.loadRunways) : null;
 
     for (const [, ref] of this.wantedEmphases()) {
       const info = ref && this.infoOf(ref.set);
       if (info) airspacesOf(info);
+    }
+    for (const [, ref] of this.wantedProcedures()) {
+      const info = ref && this.infoOf(ref.set);
+      if (info) proceduresOf(info);
     }
     this.loads.keep(new Set([...needed, ...this.pinned]));
     this.changed();
@@ -231,6 +257,33 @@ export class Aero implements AeroApi {
     ];
   }
 
+  /** Of an airspace and a procedure, the one that was chosen last. */
+  private lastSelected({ selected, selectedProcedure }: AeroView): Partial<AeroView> {
+    const isOld = equal(selectedProcedure, this.applied?.aero.selectedProcedure ?? null);
+    return isOld ? { selected, selectedProcedure: null } : { selected: null, selectedProcedure };
+  }
+
+  private wantedProcedures(): [EmphasizedProcedure['emphasis'], ProcedureRef | null][] {
+    const { aero } = this.parts.store.get();
+    return [
+      ['selected', aero.procedures ? aero.selectedProcedure : null],
+      ['highlighted', this.highlightedProcedure],
+    ];
+  }
+
+  /** Finds the procedures that stand out, as far as they are loaded. */
+  private emphasizeProcedures(): void {
+    const found: EmphasizedProcedure[] = [];
+    for (const [emphasis, ref] of this.wantedProcedures()) {
+      const info = ref && this.infoOf(ref.set);
+      const set = info && this.loads.get(...this.proceduresOfSet(info));
+      const procedure = set ? set.table.indexOf(ref!) : -1;
+      const isNew = !found.some((other) => other.set === set && other.procedure === procedure);
+      if (set && procedure >= 0 && isNew) found.push({ emphasis, set, procedure });
+    }
+    this.procedures.emphases = found;
+  }
+
   /** Finds the airspaces that stand out, as far as they are loaded. One that is chosen twice is drawn once. */
   private emphasize(): void {
     const found: typeof this.emphases = [];
@@ -242,6 +295,7 @@ export class Aero implements AeroApi {
       if (set && airspace >= 0 && isNew) found.push({ emphasis, set, airspace });
     }
     this.emphases = found;
+    this.emphasizeProcedures();
     this.drawn = null;
     this.parts.redraw();
   }
@@ -264,6 +318,25 @@ export class Aero implements AeroApi {
           this.drawn = null;
           this.parts.redraw();
         });
+      },
+    ];
+  }
+
+  /** The same for the procedures. Their two tables are only of use together. */
+  private proceduresOfSet({
+    id,
+    title,
+    version,
+  }: AeroSetInfo): [string, (signal: AbortSignal) => Promise<ProcedureSet>] {
+    return [
+      `${title}, procedures\n${id} ${version}`,
+      async (signal) => {
+        const { api } = this.parts;
+        const [procedures, legs] = await Promise.all([
+          api.aeroTable(id, 'procedures', version, signal),
+          api.aeroTable(id, 'procedure_legs', version, signal),
+        ]);
+        return new ProcedureSet(new ProcedureTable(id, procedures, legs));
       },
     ];
   }
@@ -299,14 +372,28 @@ export class Aero implements AeroApi {
   }
 
   private async locate(ref: AirspaceRef): Promise<{ set: AirspaceSet; airspace: number } | null> {
+    const set = await this.loadFor(ref, (info) => this.airspacesOf(info));
+    const airspace = set?.table.indexOf(ref) ?? -1;
+    return set && airspace >= 0 ? { set, airspace } : null;
+  }
+
+  private async locateProcedure(ref: ProcedureRef): Promise<{ set: ProcedureSet; procedure: number } | null> {
+    const set = await this.loadFor(ref, (info) => this.proceduresOfSet(info));
+    const procedure = set?.table.indexOf(ref) ?? -1;
+    return set && procedure >= 0 ? { set, procedure } : null;
+  }
+
+  /** Loads a part of the set that a reference names, also if it is not on the map. null: there is no such set. */
+  private async loadFor<T>(
+    ref: { set: string },
+    partOf: (info: AeroSetInfo) => [string, (signal: AbortSignal) => Promise<T>],
+  ): Promise<T | null> {
     await this.asked;
     const info = this.infoOf(ref.set);
     if (!info) return null;
-    const [name, load] = this.airspacesOf(info);
+    const [name, load] = partOf(info);
     this.pinned.add(name);
-    const set = await this.loads.load(name, load).finally(() => this.pinned.delete(name));
-    const airspace = set.table.indexOf(ref);
-    return airspace < 0 ? null : { set, airspace };
+    return this.loads.load(name, load).finally(() => this.pinned.delete(name));
   }
 
   find(text: string, limit: number): ReturnType<AeroApi['find']> {
@@ -335,14 +422,75 @@ export class Aero implements AeroApi {
     this.emphasize();
   }
 
+  // ---------------------------------------------------------------- procedures
+
+  get shownProcedures(): number {
+    return this.procedures.count;
+  }
+
+  proceduresOf(airport: string | null): Procedure[] {
+    return this.procedures.of(airport);
+  }
+
+  procedureAirports(): ReturnType<AeroApi['procedureAirports']> {
+    if (this.procedures.shown.length === 0) return [];
+    const airports = this.airportList();
+    return this.procedures.airports((code) => airports?.byCode(code)?.name ?? null);
+  }
+
+  procedureCounts(): ReturnType<AeroApi['procedureCounts']> {
+    return this.procedures.counts();
+  }
+
+  async getProcedure(ref: ProcedureRef): Promise<Procedure | null> {
+    const found = await this.locateProcedure(ref);
+    return found && found.set.table.wholeProcedure(found.procedure);
+  }
+
+  findProcedures(text: string, limit: number): ReturnType<AeroApi['findProcedures']> {
+    return this.procedures.find(text, limit);
+  }
+
+  flyToProcedure(ref: ProcedureRef): void {
+    void this.locateProcedure(ref).then(
+      (found) => {
+        if (!found) return;
+        const { table } = found.set;
+        const box = table.box(found.procedure);
+        const airport = table.airports[found.procedure];
+        if (box) this.parts.flyTo(box);
+        // One that is published in words only is flown near its airport all the same.
+        else if (airport) this.flyToAirport(airport);
+      },
+      (error: unknown) => this.parts.onError(error),
+    );
+  }
+
+  proceduresAt(x: number, y: number): Procedure[] {
+    return this.scene ? this.procedures.at(x, y, this.parts.store.get().camera, this.scene) : [];
+  }
+
+  highlightProcedure(ref: ProcedureRef | null): void {
+    if (equal(ref, this.highlightedProcedure)) return;
+    this.highlightedProcedure = ref;
+    this.emphasize();
+  }
+
+  // ---------------------------------------------------------------- airports
+
+  /** Null until it is loaded, which the first call begins. */
+  private airportList(): Airports | null {
+    this.needsAirports = true;
+    // Nobody is told of a change now: the page asks this while it draws itself.
+    return this.airports ?? this.loads.get('airports', this.loadAirports);
+  }
+
   findAirports(text: string, limit: number): AirportPlace[] {
-    this.searchesAirports = true;
-    if (!this.airports) this.apply();
-    return this.airports?.find(text, limit) ?? [];
+    return this.airportList()?.find(text, limit) ?? [];
   }
 
   flyToAirport(code: string): void {
-    this.searchesAirports = true;
+    this.needsAirports = true;
     void this.loads.load('airports', this.loadAirports).then(
       (airports) => {
         const place = airports.byCode(code);
@@ -393,10 +541,9 @@ export class Aero implements AeroApi {
 
   /** Something may be on the map, now or at another zoom level. */
   get isShown(): boolean {
-    const { shown, navaids, points, runways, emphases } = this;
-    return (
-      shown.length + navaids.length + points.length + emphases.length > 0 || !!runways || this.showsAirports
-    );
+    const { shown, navaids, points, runways, emphases, procedures } = this;
+    const lists = [shown, navaids, points, emphases, procedures.shown, procedures.emphases];
+    return lists.some((list) => list.length > 0) || !!runways || this.showsAirports;
   }
 
   private get showsAirports(): boolean {
@@ -412,6 +559,7 @@ export class Aero implements AeroApi {
 
   /** The same objects as before if nothing has changed. */
   layers(scene: AeroScene): AeroLayers {
+    this.scene = scene;
     if (!this.isShown) return NO_LAYERS;
     const { camera, aero } = this.parts.store.get();
     const { marks } = this;
@@ -437,8 +585,7 @@ export class Aero implements AeroApi {
     );
     const labels: Labels = { pieces: [], bars: [] };
     const symbols: PlacedSymbol[] = [];
-    const addPlaces = (places: Places): void => {
-      const chosen = places.choose(region, board, style);
+    const add = (chosen: { symbols: PlacedSymbol[]; pieces: Labels['pieces'] }): void => {
       symbols.push(...chosen.symbols);
       labels.pieces.push(...chosen.pieces);
     };
@@ -449,17 +596,27 @@ export class Aero implements AeroApi {
     };
     const chosen = this.emphases.filter(({ emphasis }) => emphasis !== 'highlighted');
     for (const { set, airspace } of chosen) addAirspaces(set, set.rowsOf(airspace), true);
-    if (this.showsAirports) addPlaces(this.airports!);
+    add(this.procedures.selectedLabels({ style, region, board }));
+    if (this.showsAirports) add(this.airports!.choose(region, board, style));
     const runways = this.runways?.choose(region, board, style);
     labels.pieces.push(...(runways?.pieces ?? []));
-    if (aero.labels && region.zoom >= LABELS_FROM)
+    const addPoints = (isWanted: (kind: PointKind) => boolean): void => {
+      const kinds = (aero.pointKinds ?? POINT_KINDS).filter(isWanted);
+      for (const places of this.points) add(places.choose(region, board, style, places.ofKinds(kinds)));
+    };
+    // The routes between them have their names where there is still room: without the points nobody can fly them.
+    addPoints((kind) => kind === 'vfr');
+    if (aero.labels && region.zoom >= LABELS_FROM) {
+      labels.pieces.push(...this.procedures.names({ style, region, board }));
       for (const set of this.shown) addAirspaces(set, set.labelRows(), false);
-    for (const places of [...this.navaids, ...this.points]) addPlaces(places);
+    }
+    for (const places of this.navaids) add(places.choose(region, board, style));
+    addPoints((kind) => kind !== 'vfr');
     return { region, style, altitudeScale, labels, symbols, strips: runways?.strips ?? [] };
   }
 
   private draw({ labels, symbols, strips }: Marks, scene: AeroScene): AeroLayers {
-    const { style, altitudeScale, beforeId } = scene;
+    const { style, altitudeScale } = scene;
     const fills: Layer[] = [];
     const lines: Layer[] = [];
     if (strips.length > 0) fills.push(...runwayLayers(strips, scene));
@@ -473,9 +630,10 @@ export class Aero implements AeroApi {
       fills.push(...drawn.fills);
       lines.push(...drawn.lines);
     }
+    lines.push(...this.procedures.layers(scene));
     if (symbols.length > 0) {
       if (this.sheet?.style !== style) this.sheet = { style, canvas: symbolSheet(...symbolColors(style)) };
-      lines.push(symbolLayer(symbols, this.sheet.canvas, beforeId));
+      lines.push(symbolLayer(symbols, this.sheet.canvas, scene));
     }
     const hasLabels = labels.pieces.length > 0;
     return { fills, lines, labels: hasLabels ? labelLayers('aero-names', labels, style, altitudeScale) : [] };
@@ -493,6 +651,7 @@ export class Aero implements AeroApi {
     this.loads.keep(new Set());
     this.listeners.clear();
     this.shown = this.navaids = this.points = this.emphases = [];
+    this.procedures.shown = this.procedures.emphases = [];
     this.airports = this.runways = null;
   }
 
@@ -502,15 +661,37 @@ export class Aero implements AeroApi {
   }
 }
 
-/** With the kinds and classes of a new set, if nothing of it would be on the map otherwise. */
-function withSet(view: AeroView, { kinds, classes }: AeroSetInfo): AeroView {
+/** With what a new set has, and with its kinds and classes if nothing of them would be on the map otherwise. */
+function withSet(view: AeroView, set: AeroSetInfo): AeroView {
+  const { counts, kinds, classes } = set;
   const chosen = view.kinds ?? DEFAULT_KINDS;
   const isKind = kinds.length === 0 || kinds.some(({ kind }) => chosen.includes(kind));
   const isClass = !view.classes || classes.some(({ icaoClass }) => view.classes!.includes(icaoClass));
+  const hasLines = counts.airspaces + counts.procedures > 0;
+  const showsPoints = counts.points > 0 && (set.added || !hasLines);
+  const pointKinds = set.pointKinds.map(({ kind }) => kind);
+  const isPointKind = !view.pointKinds || pointKinds.some((kind) => view.pointKinds!.includes(kind));
   return {
     ...view,
+    airspaces: view.airspaces || counts.airspaces > 0,
     kinds: isKind ? view.kinds : [...chosen, ...kinds.map(({ kind }) => kind)],
     classes: isClass ? view.classes : null,
+    points: view.points || showsPoints,
+    pointKinds: showsPoints && !isPointKind ? [...view.pointKinds!, ...pointKinds] : view.pointKinds,
+    ...withProcedures(view, set),
+  };
+}
+
+function withProcedures(view: AeroView, { procedures, added }: AeroSetInfo): Partial<AeroView> {
+  if (procedures.length === 0) return {};
+  const chosen = view.procedureKinds ?? DEFAULT_PROCEDURE_KINDS;
+  const kinds = procedures.filter(({ drawn }) => drawn > 0).map(({ kind }) => kind);
+  const isKind = kinds.length === 0 || kinds.some((kind) => chosen.includes(kind));
+  return {
+    procedures: true,
+    procedureKinds: isKind ? view.procedureKinds : [...chosen, ...kinds],
+    // Which airports a file has is not known yet, and an own one shall be seen.
+    ...(added && { procedureAirports: null, procedureRunways: null }),
   };
 }
 

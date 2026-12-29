@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from . import codes
@@ -35,15 +36,15 @@ class Notes:
         return rest
 
 
-def read_notes(node: Node) -> Notes:
-    """The annotations of an element."""
+def read_notes(node: Node, without: Collection[str] = ()) -> Notes:
+    """The annotations of an element. ``without``: purposes of notes that nobody needs."""
     pairs = []
     for note in (note for annotation in node.all("annotation") for note in annotation.all("Note")):
         about = (note.text("propertyName") or "").lower()
-        note.text("purpose")
+        purpose = note.text("purpose")
         for text in (text for given in note.all("translatedNote") for text in given.all("LinguisticNote")):
             words = _plain(text.text("note") or "")
-            if words and words not in codes.EMPTY_NOTES:
+            if words and words not in codes.EMPTY_NOTES and purpose not in without:
                 pairs.append((about, words))
     return Notes(pairs)
 

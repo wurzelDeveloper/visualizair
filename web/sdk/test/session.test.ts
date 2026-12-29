@@ -1,3 +1,4 @@
+import { DEFAULT_AERO } from '../src/aero/kinds.ts';
 import { describe, expect, it } from 'vitest';
 import { readSession, sessionOf } from '../src/session.ts';
 import { cameraFor, fitState, initialState } from '../src/state.ts';
@@ -44,7 +45,9 @@ const full: ViewerState = {
     sets: ['openaip/DE/2026-12-28'],
     ...{ airspaces: true, kinds: ['ctr', 'tma'], classes: ['C', null], labels: false },
     ...{ airports: true, runways: false, navaids: true, points: false },
-    selected: { set: 'openaip/DE/2026-12-28', uid: '62614a', name: 'CTR HAMBURG' },
+    ...{ pointKinds: ['vfr'], procedures: false, procedureKinds: ['approach', 'sid'] },
+    ...{ procedureAirports: ['EDDH'], procedureRunways: ['EDDH/23'], selected: null },
+    selectedProcedure: { set: 'files/DFS/2026-12-28', uid: 'a1', name: 'AMLUH 4B' },
   },
 };
 
@@ -72,6 +75,22 @@ describe('saved views', () => {
       surprise: true,
     };
     expect(Object.keys(readSession(broken)).sort()).toEqual(['dataset', 'filter', 'style']);
+  });
+
+  it('from before there were procedures show them as at first', () => {
+    const old = {
+      ...{ sets: ['a/b/c'], airspaces: true, kinds: null, classes: null, labels: true, airports: false },
+      ...{ runways: false, navaids: false, points: true, selected: { set: 'a/b/c', uid: '1', name: 'CTR' } },
+    };
+    expect(readSession({ aero: old }).aero).toEqual({ ...DEFAULT_AERO, ...old });
+    const odd = {
+      ...{ procedureKinds: ['sid', 'nix'], pointKinds: ['nix'], procedures: 1, procedureAirports: [7] },
+      selectedProcedure: { set: 'a/b/c' },
+    };
+    expect(readSession({ aero: { ...old, ...odd } }).aero).toMatchObject({
+      ...{ procedureKinds: ['sid'], pointKinds: null, procedures: true, procedureAirports: null },
+      selectedProcedure: null,
+    });
   });
 
   it('lose single conditions, areas and style values that make no sense', () => {

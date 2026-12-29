@@ -1,5 +1,5 @@
 import type { DatasetDetail, SourceInfo } from '@visualizair/sdk';
-import { aeroSourceText, shownSets, titleWithSource } from '../airspace/sets';
+import { aeroSourceText, contentWord, shownSets, titleWithSource } from '../airspace/sets';
 import { useAero } from '../airspace/useAero';
 import { useStateKey, useViewer } from '../hooks';
 import { Popover } from '../ui/Popover';
@@ -33,7 +33,7 @@ export function Attribution({ detail }: { detail: DatasetDetail }) {
                 key={set.id}
                 terms={set.terms}
                 source={{
-                  name: `Airspaces: ${titleWithSource(set, answer!)}`,
+                  name: `${contentWord(set)}: ${titleWithSource(set, answer!)}`,
                   licence: set.licence,
                   attribution: set.attribution,
                   url: answer!.sources.find(({ id }) => id === set.source)?.url ?? null,

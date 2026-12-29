@@ -61,6 +61,16 @@ def _height(limit: Limit) -> str:
     return f"{number} {unit} {_REFERENCES.get(limit.ref, limit.ref)}"
 
 
+def with_rule(lower: str | None, upper: str | None, rule: str | None) -> str | None:
+    """The heights of a leg of a procedure in words, from their texts: "at or above 5000 ft MSL". None if there are none."""
+    if lower and upper and lower != upper:
+        return f"between {lower} and {upper}" if rule == "between" else f"{lower} to {upper}"
+    only = lower or upper
+    if rule == "between":
+        rule = "at" if lower and upper else "at_or_above" if lower else "at_or_below"
+    return f"{rule.replace('_', ' ')} {only}" if only and rule else only
+
+
 def problems(limit: Limit) -> list[tuple[str, str]]:
     """Code and explanation for everything about a limit that is odd. The limit is made safe to calculate with."""
     found = []

@@ -156,7 +156,7 @@ test('asks what the numbers of a GeoJSON file mean', async ({ page, map }) => {
   await toCheck.getByLabel('Unit of heights that have none').selectOption('m');
   await toCheck.getByLabel('Heights without a reference are measured from').selectOption('AGL');
   await dialog.getByText('More options for this file').click();
-  await dialog.getByLabel('Kind of all others').selectOption('protected');
+  await dialog.getByLabel('Kind of all other areas').selectOption('protected');
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(set(page, 'noise').getByRole('checkbox')).toBeChecked();
 

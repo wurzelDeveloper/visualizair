@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { AeroAnswer, AeroSetInfo, DatasetDetail } from '@visualizair/sdk';
+import type { AeroAnswer, AeroSetInfo, AeroView, DatasetDetail } from '@visualizair/sdk';
 import { setFilter } from '../filters/filterState';
 import { count, plural } from '../format';
 import { useStateKey, useViewer } from '../hooks';
@@ -16,7 +16,7 @@ import {
   shortLicence,
   sourceName,
 } from './sets';
-import { setAero } from './useAero';
+import { NOTHING_MARKED, setAero } from './useAero';
 import type { AeroWork } from './useAeroWork';
 
 interface SetRowProps {
@@ -24,10 +24,12 @@ interface SetRowProps {
   answer: AeroAnswer;
   work: AeroWork;
   recording: DatasetDetail;
+  /** Puts new files in the place of a set of the user. Null if no files can be chosen on this server. */
+  onReplace: ((set: AeroSetInfo) => void) | null;
 }
 
 /** One country or file: shown or not, from where and when, and what to be careful about. */
-export function SetRow({ set, answer, work, recording }: SetRowProps) {
+export function SetRow({ set, answer, work, recording, onReplace }: SetRowProps) {
   const viewer = useViewer();
   const { sets } = useStateKey('aero');
   const [open, setOpen] = useState(false);
@@ -44,7 +46,8 @@ export function SetRow({ set, answer, work, recording }: SetRowProps) {
     const isOther = (other: string) => other !== set.id && !isSameData(other, set.id);
     setAero(viewer, {
       sets: shown ? sets.filter((entry) => entry !== set.id) : [...sets.filter(isOther), set.id],
-      selected: null,
+      ...NOTHING_MARKED,
+      ...(!shown && onlyPlaces(set)),
     });
   };
   return (
@@ -56,7 +59,7 @@ export function SetRow({ set, answer, work, recording }: SetRowProps) {
             {set.title}
           </span>
         </label>
-        <span className="count">{count(set.counts.airspaces)}</span>
+        <Amount counts={set.counts} />
         <IconButton
           icon={open ? 'up' : 'down'}
           label={`More about ${set.title}`}
@@ -80,12 +83,28 @@ export function SetRow({ set, answer, work, recording }: SetRowProps) {
       {shown && isElsewhere(set.box, recording.box) && (
         <p className="hint">Outside the area of this recording.</p>
       )}
-      {open && <More set={set} answer={answer} work={work} />}
+      {open && <More {...{ set, answer, work, onReplace }} />}
     </li>
   );
 }
 
-function More({ set, answer, work }: Pick<SetRowProps, 'set' | 'answer' | 'work'>) {
+/** What has to be switched on to see anything of a set without airspaces and procedures. */
+function onlyPlaces({ counts }: AeroSetInfo): Partial<AeroView> {
+  if (counts.airspaces + counts.procedures > 0) return {};
+  return { ...(counts.points > 0 && { points: true }), ...(counts.navaids > 0 && { navaids: true }) };
+}
+
+/** How many airspaces and procedures are in a set, or points if it has nothing else. */
+function Amount({ counts }: { counts: AeroSetInfo['counts'] }) {
+  const { airspaces, procedures, navaids, points } = counts;
+  return (
+    <span className="count" title={contentText(counts)}>
+      {count(airspaces + procedures || navaids + points)}
+    </span>
+  );
+}
+
+function More({ set, answer, work, onReplace }: Pick<SetRowProps, 'set' | 'answer' | 'work' | 'onReplace'>) {
   const viewer = useViewer();
   const { aero } = viewer;
   const { area } = useStateKey('filter');
@@ -165,6 +184,11 @@ function More({ set, answer, work }: Pick<SetRowProps, 'set' | 'answer' | 'work'
               Update
             </button>
           )}
+          {set.added && onReplace && (
+            <button type="button" onClick={() => onReplace(set)}>
+              Replace with a new file…
+            </button>
+          )}
           <button type="button" onClick={() => setAsking(true)}>
             Remove…
           </button>
@@ -174,9 +198,11 @@ function More({ set, answer, work }: Pick<SetRowProps, 'set' | 'answer' | 'work'
   );
 }
 
-function contentText({ airspaces, navaids, points }: AeroSetInfo['counts']): string {
+function contentText({ airspaces, procedures, navaids, points }: AeroSetInfo['counts']): string {
+  const isEmpty = airspaces + procedures + navaids + points === 0;
   return [
-    plural(airspaces, 'airspace'),
+    (airspaces > 0 || isEmpty) && plural(airspaces, 'airspace'),
+    procedures > 0 && plural(procedures, 'procedure'),
     navaids > 0 && plural(navaids, 'navaid'),
     points > 0 && plural(points, 'point'),
   ]

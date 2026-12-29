@@ -145,7 +145,7 @@ You ask for data in SQL, with `ctx.sql(...)` in an analysis and with `ds.sql(...
 | `coverage` | hour and input folder: `hour`, `input_group`, `rows`. No rows means no data, not no traffic |
 | `airports` | airport of the world |
 | `runways` | direction of a runway: 07L and 25R are two rows |
-| `airspaces`, `airspace_volumes`, `navaids`, `aero_points` | what you have added with `visualizair aero`, empty until then |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs` | what you have added with `visualizair aero`, empty until then |
 | `scoped_flights`, `scoped_points`, `scoped_points_5s`, `scoped_points_30s` | the same with the filters of the page. Only in an analysis |
 | `scoped_times` | stretch of time that the filters let through: `start` belongs to it, `"end"` does not. Only in an analysis |
 
@@ -203,8 +203,18 @@ editions can be there, so say which one you mean:
   as WKB.
 - `navaids` has `set`, `uid`, `name`, `ident`, `kind`, `frequency_khz`, `channel`, `longitude`, `latitude`, `country`,
   `source_type` and `document`.
-- `aero_points` has `set`, `uid`, `name`, `kind`, `compulsory`, `longitude`, `latitude`, `country`, `source_type` and
-  `document`.
+- `aero_points` has `set`, `uid`, `name`, `kind`, `compulsory`, `longitude`, `latitude`, `country`, `source_type`,
+  `document`, the short name `ident`, the list `airports` and `remarks`.
+- `procedures` has one row for each departure, arrival, approach or VFR route: `set`, `uid`, `name`, `designator`, `kind`,
+  `airport`, the list `runways`, `rnav`, `country`, `source_type`, `description`, `remarks`, `incomplete`, `has_path`
+  (false if it is published in words only), `length_m` of all its parts together, the box `west`, `south`, `east`,
+  `north`, `valid_from`, `valid_to` and `document`.
+- `procedure_legs` has the steps of each `uid`, in the order of `part` and `leg`: `set`, `uid`, `part`, `part_name`,
+  `part_role`, `part_runways`, `leg`, `type`, `start_fix` and `end_fix`, `longitude` and `latitude` of the fix at the end,
+  `lower_value`, `lower_unit`, `lower_ref`, `lower_note`, `lower_m`, `lower_basis`, `lower_text`, `upper_value`,
+  `upper_unit`, `upper_ref`, `upper_note`, `upper_m`, `upper_basis` and `upper_text` as for volumes, `height_rule`,
+  `speed_kt`, `speed_rule`, `course`, `length_m`, `turn`, `fly_over`, `remarks`, `start_height_m` and `end_height_m`, which
+  are assumed for drawing where nothing is published, and `geometry`, the path as WKB.
 
 `ds.flights_through(set, uid)` gives the ids of the flights that were inside an airspace, in area and height at the same
 time. In a plugin the dataset is `ctx.dataset`, and you have to pass on the limits of the filters yourself. Whoever uses

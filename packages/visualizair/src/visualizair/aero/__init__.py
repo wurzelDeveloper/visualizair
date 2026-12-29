@@ -1,4 +1,4 @@
-"""Aeronautical data: airspaces, navaids and points, from downloads and own files.
+"""Aeronautical data: airspaces, navaids, points and procedures, from downloads and own files.
 
 from visualizair import aero
 
@@ -23,6 +23,9 @@ from .model import (
     CLASSES,
     GROUPS,
     KINDS,
+    PART_ROLES,
+    PROCEDURE_KINDS,
+    RULES,
     Activation,
     AeroError,
     AeroMissing,
@@ -32,6 +35,7 @@ from .model import (
     Document,
     FetchContext,
     Issue,
+    Leg,
     Licence,
     Limit,
     Match,
@@ -40,6 +44,8 @@ from .model import (
     Period,
     Point,
     Probe,
+    Procedure,
+    ProcedurePart,
     Progress,
     Record,
     SetFields,
@@ -61,6 +67,9 @@ __all__ = [
     "CLASSES",
     "GROUPS",
     "KINDS",
+    "PART_ROLES",
+    "PROCEDURE_KINDS",
+    "RULES",
     "Activation",
     "AeroError",
     "AeroMissing",
@@ -70,6 +79,7 @@ __all__ = [
     "Document",
     "FetchContext",
     "Issue",
+    "Leg",
     "Licence",
     "Limit",
     "Match",
@@ -78,6 +88,8 @@ __all__ = [
     "Period",
     "Point",
     "Probe",
+    "Procedure",
+    "ProcedurePart",
     "Record",
     "SetFields",
     "Volume",
@@ -92,6 +104,10 @@ __all__ = [
     "sources",
     "volumes_of",
 ]
+
+
+#: What ``page_table`` has.
+PageTable = Literal["airspaces", "navaids", "points", "procedures", "procedure_legs"]
 
 
 def _nothing(fraction: float, text: str) -> None:
@@ -168,15 +184,19 @@ def add(
     fields: SetFields | Mapping[str, Any] | None = None,
     progress: Progress = _nothing,
     cancel: Cancel | None = None,
+    replace: str | None = None,
 ) -> AeroSet:
     """Reads files of the user and stores them as a set.
 
     ``fields`` replaces what the files say about themselves: a ``SetFields``, or a dict with names like ``title`` or
     ``effectiveFrom``. ``AeroError`` if an option that has to be confirmed is not in ``options``.
+
+    ``replace`` is the id of a set of own files that the new one takes the place of. Its title, country, publisher and
+    licence are kept if ``fields`` does not say something else. If anything fails, it stays as it was.
     """
     from .imports import add
 
-    return add(paths, options or {}, fields, progress, cancel)
+    return add(paths, options or {}, fields, progress, cancel, replace)
 
 
 def volumes_of(set: AeroSet | str, uid: str, match_key: str | None = None) -> list[SearchVolume]:
@@ -217,15 +237,16 @@ def source_answer(source: AeroSource) -> dict[str, Any]:
     return source_answer(source)
 
 
-def page_table(set: AeroSet | str, name: Literal["airspaces", "navaids", "points"]) -> pa.Table:
-    """What the page loads. ``airspaces`` has one row per volume, see ``page.AIRSPACES``."""
+def page_table(set: AeroSet | str, name: PageTable) -> pa.Table:
+    """What the page loads. The columns are in ``page``: ``AIRSPACES`` with one row per volume, ``PROCEDURE_LEGS``, ..."""
     from .page import page_table
 
     return page_table(open_set(set) if isinstance(set, str) else set, name)
 
 
 def views(con: duckdb.DuckDBPyConnection) -> None:
-    """Creates the views ``airspaces``, ``airspace_volumes``, ``navaids`` and ``aero_points`` in a DuckDB connection.
+    """Creates the views ``airspaces``, ``airspace_volumes``, ``navaids``, ``aero_points``, ``procedures`` and
+    ``procedure_legs`` in a DuckDB connection.
 
     They cover the newest date of every source and country; the column ``set`` says which. No file is opened before a
     query needs it.

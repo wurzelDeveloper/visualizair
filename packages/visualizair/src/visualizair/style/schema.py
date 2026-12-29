@@ -377,6 +377,23 @@ class Airspaces(Section):
     groups: AirspaceGroups | None = Field(None, description="Colours")
 
 
+class ProcedureKinds(Section):
+    """One colour for each of ``visualizair.aero.PROCEDURE_KINDS``."""
+
+    sid: Color | None = Field(None, description="Departures")
+    star: Color | None = Field(None, description="Arrivals")
+    approach: Color | None = Field(None, description="Instrument approaches")
+    vfr_route: Color | None = Field(None, description="Dashed on the map")
+    other: Color | None = Field(None, description="Any other line, for example of your own file")
+
+
+class Procedures(Section):
+    line_width: Pixels | None = Field(None, description="Pixels")
+    opacity: Share | None = None
+    label_size: Annotated[float, Field(ge=6, le=40)] | None = Field(None, description="Pixels")
+    kinds: ProcedureKinds | None = Field(None, description="Colours")
+
+
 class Sections(Section):
     palette: Annotated[dict[Name, Color], Field(max_length=200)] | None = Field(
         None, description="Names for colours, to be used everywhere below"
@@ -387,6 +404,7 @@ class Sections(Section):
     )
     tracks: Tracks | None = None
     airspaces: Airspaces | None = None
+    procedures: Procedures | None = Field(None, description="Departures, arrivals, approaches and routes")
     basemap: Basemap | None = Field(None, description="Background map")
     plugins: Annotated[dict[Name, PluginSettings], Field(max_length=200)] | None = Field(
         None, description="Settings of plugins, by the id of the plugin. Each plugin has names of its own"

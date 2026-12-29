@@ -1,0 +1,55 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "NOVEMBER", "kind": "VRP", "airport": "XXFE", "compulsory": true },
+      "geometry": { "type": "Point", "coordinates": [8.9, 51.8] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "WHISKEY", "kind": "VRP", "airport": "XXFE", "compulsory": false },
+      "geometry": { "type": "Point", "coordinates": [8.4, 51.5] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "SIERRA", "kind": "VRP", "airport": "XXFE", "compulsory": false },
+      "geometry": { "type": "Point", "coordinates": [9.0, 51.25] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Feldheim north",
+        "kind": "VFR route",
+        "airport": "XXFE",
+        "upper": "2000 ft MSL",
+        "remarks": "Not over the town"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [8.4, 51.5],
+          [8.6, 51.75],
+          [8.9, 51.8],
+          [8.9, 51.55]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Feldheim RMZ", "kind": "RMZ", "lower": "GND", "upper": "1700 ft MSL" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.7, 51.4],
+            [9.1, 51.4],
+            [9.1, 51.65],
+            [8.7, 51.65],
+            [8.7, 51.4]
+          ]
+        ]
+      }
+    }
+  ]
+}

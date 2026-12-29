@@ -24,6 +24,8 @@ from .vocabulary import (
 
 #: "opacity" can be "auto".
 _TEXT_KEYS = ("font", "opacity")
+#: Tables of colours inside a section, whose entries are merged one by one.
+_COLOR_TABLES = {"airspaces": ("groups",), "procedures": ("kinds",)}
 
 
 def resolve(
@@ -49,15 +51,16 @@ class _Resolver:
         self.broken_scales: set[str] = set()
 
     def resolve(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
-        merged: dict[str, dict[str, Any]] = {"palette": {}, "page": {}, "basemap": {}, "airspaces": {}}
+        merged: dict[str, dict[str, Any]] = {
+            section: {} for section in ("palette", "page", "basemap", "airspaces", "procedures")
+        }
         for part in parts:
             for section, values in merged.items():
-                before = values.get(
-                    "groups", {}
-                )  # of airspaces: a file can change the colour of one group only
+                before = dict(values)
                 values |= part.get(section, {})
-                if before:
-                    values["groups"] = before | values["groups"]
+                # A file can change the colour of one group of airspaces or one kind of procedures only.
+                for table in _COLOR_TABLES.get(section, ()):
+                    values[table] = before.get(table, {}) | values.get(table, {})
         self.raw_palette = merged["palette"]
         palette = {name: self._color(("palette", name), color) for name, color in self.raw_palette.items()}
         scales = self._scales([part.get("scales", {}) for part in parts])
@@ -70,6 +73,7 @@ class _Resolver:
             "tracks": self._colors(("tracks",), {**tracks, "color": color}) | {"rules": rules},
             "basemap": self._colors(("basemap",), merged["basemap"]),
             "airspaces": self._colors(("airspaces",), merged["airspaces"]),
+            "procedures": self._colors(("procedures",), merged["procedures"]),
         }
 
     def settings(self, parts: list[dict[str, Any]], plugins: Settings, built_in: Collection[str]) -> dict:

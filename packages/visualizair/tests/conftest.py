@@ -162,3 +162,40 @@ def load(tmp_path):
 
 def table(relation) -> list[dict]:
     return relation.to_arrow_table().to_pylist()
+
+
+@pytest.fixture
+def records(monkeypatch, tmp_path):
+    """Stores made-up records as a set, through a reader that yields them: ``records(...)``."""
+
+    from visualizair import aero
+    from visualizair.aero import registry
+    from visualizair.aero.model import Match, NoOptions
+
+    def make(*found, documents=1, title="Made up", **fields):
+        files = []
+        for number in range(documents):
+            files.append(tmp_path / f"file{number}.made-up")
+            files[-1].write_text(str(number))
+
+        class Reader:
+            id, title, Options = "made-up", "Made up", NoOptions
+
+            def detect(self, probe):
+                mine = [document for document in probe.documents if document.name.endswith(".made-up")]
+                return (
+                    Match(0.9, "Made up", fields=aero.SetFields(title=title), documents=mine)
+                    if mine
+                    else None
+                )
+
+            def read(self, documents, options):
+                for record in found:
+                    if isinstance(record.document, int):
+                        record.document = documents[record.document]
+                    yield record
+
+        monkeypatch.setattr(registry, "readers", lambda: {"made-up": Reader()})
+        return aero.add(files, fields=fields)
+
+    return make

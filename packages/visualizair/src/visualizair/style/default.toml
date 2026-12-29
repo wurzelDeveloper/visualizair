@@ -174,6 +174,26 @@ region       = "#11171a"
 planning     = "#4a3b4d"
 other        = "#2500b8"
 
+# ---------------------------------------------------------------- procedures: departures, arrivals, approaches, VFR routes
+[procedures]
+line_width = 2.25               # pixels
+opacity    = 0.9
+label_size = 11
+
+[dark.procedures.kinds]         # apart from each other, from the altitude scale and from the airspaces, also with red-green
+sid       = "#3aead2"           # colour blindness
+star      = "#ce1dff"
+approach  = "#f96508"
+vfr_route = "#fdff57"           # dashed
+other     = "#89afff"           # any other line, for example of your own file
+
+[light.procedures.kinds]
+sid       = "#42945c"
+star      = "#9900ff"
+approach  = "#8d0063"
+vfr_route = "#3a41b9"
+other     = "#22143c"
+
 # ---------------------------------------------------------------- background map
 [basemap]
 label_halo = "paper"

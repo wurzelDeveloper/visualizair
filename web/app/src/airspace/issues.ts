@@ -41,6 +41,7 @@ export function issueGroups(issues: AeroIssue[]): IssueGroup[] {
 const TITLES: Record<string, string> = {
   no_shape: 'Without a shape',
   no_area: 'Not an area',
+  no_path: 'Without coordinates of the way',
   no_position: 'Without a position',
   no_state: 'Without a state that can be used',
   double: 'In the files more than once',

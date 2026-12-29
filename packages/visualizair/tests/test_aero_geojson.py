@@ -1,6 +1,7 @@
 """Own GeoJSON files: what is proposed, what must be confirmed, and what becomes of it."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -34,7 +35,7 @@ def file(tmp_path):
 
 def test_the_properties_are_proposed(file):
     path = file(
-        feature(**{"Name": "A", "Lower Limit": "GND", "ceiling": "FL 100", "Class": "D", "note": 1}),
+        feature(**{"Name": "A", "Lower Limit": "GND", "ceiling": "FL 100", "Class": "D", "colour": 1}),
         feature({"type": "Point", "coordinates": [9, 53]}, Name="P"),
     )
     seen = aero.inspect([path])
@@ -44,7 +45,7 @@ def test_the_properties_are_proposed(file):
     assert (options["name"], options["lower"], options["upper"]) == ("Name", "Lower Limit", "ceiling")
     assert options["icao_class"] == "Class"
     assert "ceiling" in seen.options["properties"]["upper"]["enum"]
-    assert any("note" in note for note in seen.notes)
+    assert any("colour" in note for note in seen.notes)
     found = aero.add([path])
     (volume,) = found.table("volumes").to_pylist()
     assert (volume["lower_text"], volume["upper_text"], volume["icao_class"]) == ("GND", "FL 100", "D")
@@ -127,8 +128,8 @@ def test_kinds_are_recognised_and_others_named_once(file):
 
 
 def test_records_that_are_no_areas(file):
-    line = {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}
-    path = file(feature(name="A"), feature(line, name="B"), feature(None, name="C"), "nothing")
+    several = {"type": "MultiPoint", "coordinates": [[0, 0], [1, 1]]}
+    path = file(feature(name="A"), feature(several, name="B"), feature(None, name="C"), "nothing")
     found = aero.add([path])
     assert found.answer()["counts"]["airspaces"] == 1
     assert found.answer()["counts"]["rejected"] == 3
@@ -162,3 +163,200 @@ def test_the_id_of_an_area_does_not_depend_on_its_place(file):
 def test_wrong_options_are_explained(file):
     with pytest.raises(Exception, match="unit"):
         aero.add([file(feature(name="A", lower=1, upper=2))], {"unit": "miles", "reference": "MSL"})
+
+
+# --- Lines and points --------------------------------------------------------------------------------------------
+
+
+def line(*corners, **properties):
+    kind = "MultiLineString" if isinstance(corners[0][0], list | tuple) else "LineString"
+    return feature({"type": kind, "coordinates": corners}, **properties)
+
+
+def point(x, y, **properties):
+    return feature({"type": "Point", "coordinates": [x, y]}, **properties)
+
+
+def legs_of(found):
+    return [
+        (row["part"], row["start_fix"], row["end_fix"]) for row in found.table("procedure_legs").to_pylist()
+    ]
+
+
+def test_a_line_becomes_a_procedure(file):
+    path = file(
+        line(
+            *((9, 53), (9.1, 53.1), (9.3, 53.1)),
+            **{"Name": "Route West", "Art": "VFR-Route", "Flugplatz": "xxmf", "Piste": "RWY 5/23"},
+            **{"upper": "2000 ft MSL", "Bemerkung": "not at night"},
+        )
+    )
+    seen = aero.inspect([path])
+    assert (seen.contents, seen.confirm, seen.notes) == ([("routes and other lines", 1)], [], [])
+    found = aero.add([path])
+    (row,) = found.table("procedures").to_pylist()
+    assert (row["name"], row["kind"], row["airport"]) == ("Route West", "vfr_route", "XXMF")
+    assert (row["runways"], row["remarks"], row["source_type"]) == (["05", "23"], "not at night", "VFR-Route")
+    # One leg for the whole line, however many corners it has.
+    (leg,) = found.table("procedure_legs").to_pylist()
+    assert (leg["height_rule"], leg["upper_text"], leg["end_height_m"]) == (
+        *("at_or_below", "2000 ft MSL"),
+        pytest.approx(609.6),
+    )
+    assert found.issues() == []
+
+
+@pytest.mark.parametrize(
+    ("limits", "rule", "metres"),
+    [
+        ({"lower": "1000 ft MSL"}, "at_or_above", 304.8),
+        ({"upper": "1000 ft MSL"}, "at_or_below", 304.8),
+        ({"lower": "1000 ft MSL", "upper": "1000 ft MSL"}, "at", 304.8),
+        ({"lower": "1000 ft MSL", "upper": "2000 ft MSL"}, "between", 304.8),
+        # From the ground up to a height is no lowest height, so it is not drawn on the ground.
+        ({"lower": "GND", "upper": "2000 ft MSL"}, "at_or_below", 609.6),
+        ({"lower": "1000 ft MSL", "upper": "UNL"}, "at_or_above", 304.8),
+        ({}, None, None),
+    ],
+)
+def test_the_limits_of_a_line(file, limits, rule, metres):
+    path = file(line((9, 53), (9, 54), name="A", **limits))
+    assert aero.inspect([path]).confirm == []
+    (leg,) = aero.add([path]).table("procedure_legs").to_pylist()
+    assert leg["height_rule"] == rule
+    assert leg["start_height_m"] == leg["end_height_m"] == (metres and pytest.approx(metres))
+
+
+def test_units_of_lines_must_be_confirmed_but_no_second_limit(file):
+    assert aero.inspect([file(line((9, 53), (9, 54), name="A", upper=2000))]).confirm == ["unit", "reference"]
+
+
+def test_heights_in_the_line(file):
+    """Metres above the sea. Zero everywhere is what map programs write if they know none."""
+    path = file(
+        line((9, 53, 100), (9, 54, 700), name="high", upper="2000 ft MSL"),
+        line((9, 53, 0), (9, 54, 0), name="flat", upper="1000 ft MSL"),
+    )
+    rows = aero.add([path]).table("procedure_legs").to_pylist()
+    assert [(row["start_height_m"], row["end_height_m"]) for row in rows] == [
+        (100, 700),
+        (pytest.approx(304.8), pytest.approx(304.8)),
+    ]
+
+
+def test_points_on_corners_divide_the_line(file):
+    west, middle, east = (9, 53), (9.2, 53.0005), (9.4, 53)
+    path = file(
+        line(west, (9.1, 53), (9.2, 53), (9.2005, 53), (9.3, 53), east, name="A"),
+        line([west, east], [east, (9.5, 53)], name="B"),
+        point(*west, name="WHISKEY"),
+        point(9.301, 53.01, name="FAR"),
+        point(9.1, 53),  # without a name
+        name="lines.geojson",
+    )
+    points = file(point(*middle, name="MIKE"), point(*east, name="ECHO"), name="points.geojson")
+    found = aero.add([path, points])
+    assert legs_of(found) == [
+        (0, "WHISKEY", "MIKE"),
+        (0, "MIKE", "ECHO"),
+        (0, "WHISKEY", "ECHO"),
+        (1, "ECHO", None),
+    ]
+    assert sum(row["length_m"] for row in found.table("procedure_legs").to_pylist()[:2]) == pytest.approx(
+        found.table("procedures")["length_m"][0].as_py(), abs=1
+    )
+
+
+def test_a_circuit_can_come_back_to_its_point(file):
+    round_trip = line((9, 53), (9.1, 53), (9.1, 53.1), (9, 53), name="Platzrunde", kind="Platzrunde")
+    found = aero.add([file(round_trip, point(9, 53, name="N"))])
+    assert legs_of(found) == [(0, "N", "N")]
+    assert found.table("procedures")["kind"].to_pylist() == ["other"]
+
+
+def test_kinds_of_lines_and_points(file):
+    path = file(
+        *(line((9, 53), (9, 54), name=kind, kind=kind) for kind in ("SID", "star", "Approach", "towpath")),
+        *(point(9, 53, name=kind, kind=kind) for kind in ("VRP", "Waypoint", "compulsory", "on request")),
+        point(9, 53, name="none"),
+        feature(name="area", kind="CTR"),
+    )
+    found = aero.add([path], {"default_line_kind": "other", "default_point_kind": "other"})
+    assert found.table("procedures")["kind"].to_pylist() == ["sid", "star", "approach", "other"]
+    points = [(row["kind"], row["compulsory"]) for row in found.table("points").to_pylist()]
+    assert points == [("vfr", None), ("ifr", None), ("vfr", True), ("vfr", False), ("other", None)]
+    assert found.table("airspaces")["kind"].to_pylist() == ["ctr"]
+    (issue,) = found.issues()
+    assert issue["detail"].endswith('no kinds of route or procedure, stored as "other": towpath')
+
+
+def test_everything_of_a_point(file):
+    path = file(
+        point(
+            *(9, 53),
+            **{"name": "NOVEMBER 1", "ident": "N1", "airport": ["XXMF", "xxab"], "Pflicht": "ja"},
+            description="bridge over the river",
+        ),
+        point(9, 53, name="S", Pflicht=False),
+    )
+    first, second = aero.add([path]).table("points").to_pylist()
+    assert (first["name"], first["ident"], first["airports"]) == ("NOVEMBER 1", "N1", ["XXMF", "XXAB"])
+    assert (first["compulsory"], first["remarks"], first["kind"]) == (True, "bridge over the river", "vfr")
+    assert second["compulsory"] is False
+
+
+def test_lines_that_cannot_be_drawn(file):
+    path = file(
+        line((9, 53), (9, 54), name="good", airport="XXMF, XXAB"),
+        feature({"type": "LineString", "coordinates": [[9, 53]]}, name="one corner"),
+        line((9, 53), (9, 153), name="nowhere"),
+    )
+    found = aero.add([path])
+    drawn = {row["name"]: row["has_path"] for row in found.table("procedures").to_pylist()}
+    assert drawn == {"good": True, "nowhere": False}
+    assert {(issue["severity"], issue["code"]) for issue in found.issues()} == {
+        ("rejected", "unreadable"),
+        ("warning", "several_airports"),
+        ("warning", "impossible_position"),
+        ("info", "no_path"),
+    }
+
+
+def test_the_example_of_the_documentation():
+    """Everything in it is understood without a question, and nothing is left out or repaired."""
+    path = Path(__file__).parents[3] / "docs" / "examples" / "vfr-procedures.geojson"
+    seen = aero.inspect([path])
+    assert (seen.confirm, seen.notes) == ([], [])
+    assert seen.contents == [("areas", 1), ("routes and other lines", 3), ("points", 4)]
+    found = aero.add([path])
+    assert found.issues() == []
+    assert [
+        (row["name"][11:], row["kind"], row["airport"]) for row in found.table("procedures").to_pylist()
+    ] == [
+        ("route north", "vfr_route", "XXMF"),
+        ("route south", "vfr_route", "XXMF"),
+        ("traffic circuit", "other", "XXMF"),
+    ]
+    legs = aero.page_table(found, "procedure_legs").to_pylist()
+    assert [(leg["start_fix"], leg["end_fix"], leg["height_text"]) for leg in legs] == [
+        ("WHISKEY", "NOVEMBER", "at or below 2000 ft MSL"),
+        ("NOVEMBER", None, "at or below 2000 ft MSL"),
+        ("ECHO", "SIERRA", "between 1500 ft MSL and 2500 ft MSL"),
+        ("SIERRA", None, "between 1500 ft MSL and 2500 ft MSL"),
+        (None, None, "at 1200 ft MSL"),
+    ]
+    points = aero.page_table(found, "points").to_pylist()
+    assert {(row["kind"], row["airports"]) for row in points} == {("vfr", "XXMF")}
+    assert [(row["ident"], row["compulsory"]) for row in points] == [
+        ("N", True),
+        ("S", True),
+        ("E", False),
+        ("W", False),
+    ]
+    assert found.table("airspaces")["kind"].to_pylist() == ["rmz"]
+
+
+def test_the_file_can_be_a_single_line(tmp_path):
+    path = tmp_path / "Route.json"
+    path.write_text(json.dumps({"type": "LineString", "coordinates": [[9, 53], [9, 54]]}))
+    assert aero.add([path]).table("procedures")["name"].to_pylist() == ["Route 1"]

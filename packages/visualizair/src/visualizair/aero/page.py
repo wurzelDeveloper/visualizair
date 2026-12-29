@@ -9,7 +9,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from .model import AeroMissing
+from . import heights
+from .model import AeroMissing, Limit
 from .store import AeroSet, newest_like, open_set
 
 if TYPE_CHECKING:
@@ -33,8 +34,49 @@ AIRSPACES = pa.schema(
         ("ring_polygon", pa.list_(pa.int32())),
     ]
 )
+#: Columns of ``page_table(set, "procedures")``: one row per procedure.
+PROCEDURES = pa.schema(
+    [
+        ("number", pa.int32()),  # of the procedure in the set, from 0: the number of its row
+        *((name, pa.string()) for name in ("uid", "name", "designator", "kind", "airport")),
+        ("runways", pa.string()),  # "05/23", null if there are none
+        ("rnav", pa.bool_()),
+        *((name, pa.string()) for name in ("description", "remarks", "incomplete", "source_type")),
+        ("has_path", pa.bool_()),
+    ]
+)
+#: Columns of ``page_table(set, "procedure_legs")``: one row per leg, ordered by procedure, part and leg.
+PROCEDURE_LEGS = pa.schema(
+    [
+        *(
+            (name, pa.int32()) for name in ("procedure", "part")
+        ),  # ``procedure`` is ``number`` of ``PROCEDURES``
+        *((name, pa.string()) for name in ("part_name", "part_role")),
+        ("part_runways", pa.string()),  # like ``runways``
+        ("leg", pa.int32()),
+        *((name, pa.string()) for name in ("type", "start_fix", "end_fix")),
+        *((name, pa.float64()) for name in ("longitude", "latitude")),  # of the fix at the end
+        ("height_text", pa.string()),  # "at or above 5000 ft MSL", null if nothing is published
+        *((name, pa.string()) for name in ("lower_text", "upper_text")),  # the same without the rule
+        ("height_rule", pa.string()),
+        ("speed_text", pa.string()),  # "max 220 kt"
+        *((name, pa.float64()) for name in ("course", "length_m")),
+        ("turn", pa.string()),
+        ("fly_over", pa.bool_()),
+        ("remarks", pa.string()),
+        # Heights for drawing, metres. Also a leg without a path can have them: that is the height at its fix.
+        *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),
+        ("path", pa.list_(_CORNER)),  # empty if there is none
+        # Where the pieces of ``path`` begin: [0], or [0, 14] if it is cut at 180 degrees. Empty without a path.
+        ("path_starts", pa.list_(pa.int32())),
+        ("heights", pa.list_(pa.float64())),  # one for each corner of ``path``; null if no height is known
+    ]
+)
 _NAVAIDS = ("uid", "name", "ident", "kind", "frequency_khz", "channel", "longitude", "latitude")
-_POINTS = ("uid", "name", "kind", "compulsory", "longitude", "latitude")
+_POINTS = (
+    *("uid", "name", "kind", "compulsory", "longitude", "latitude"),
+    *("ident", "airports", "remarks"),
+)
 
 
 def page_table(found: AeroSet, name: str) -> pa.Table:
@@ -52,8 +94,88 @@ def page_table(found: AeroSet, name: str) -> pa.Table:
         place = table.schema.get_field_index("frequency_khz")
         return _one_batch(table.set_column(place, "frequency", texts).drop_columns("channel"))
     if name == "points":
-        return _one_batch(found.table("points", _POINTS))
-    raise AeroMissing(f"There is no table {name!r}, only airspaces, navaids and points.")
+        table = found.table("points", _POINTS)
+        place = table.schema.get_field_index("airports")
+        return _one_batch(table.set_column(place, "airports", _joined(table["airports"])))
+    if name == "procedures":
+        return _procedures(found)
+    if name == "procedure_legs":
+        return _procedure_legs(found)
+    raise AeroMissing(
+        f"There is no table {name!r}, only airspaces, navaids, points, procedures and procedure_legs."
+    )
+
+
+def _procedures(found: AeroSet) -> pa.Table:
+    table = found.table("procedures", PROCEDURES.names[1:])
+    columns = {
+        **{name: table[name] for name in table.schema.names},
+        "number": pa.array(range(len(table)), pa.int32()),
+        "runways": _joined(table["runways"]),
+    }
+    return _one_batch(pa.table([columns[name] for name in PROCEDURES.names], schema=PROCEDURES))
+
+
+def _procedure_legs(found: AeroSet) -> pa.Table:
+    legs = found.table("procedure_legs")
+    path, starts, along = _paths(legs["geometry"])
+    lower, upper = (_published(legs, side) for side in ("lower", "upper"))
+    texts = zip(lower, upper, legs["height_rule"].to_pylist(), strict=True)
+    speeds = zip(legs["speed_kt"].to_pylist(), legs["speed_rule"].to_pylist(), strict=True)
+    special: dict[str, Any] = {
+        "procedure": pc.index_in(legs["uid"], found.table("procedures", ("uid",))["uid"].combine_chunks()),
+        "part_runways": _joined(legs["part_runways"]),
+        "height_text": pa.array([heights.with_rule(*one) for one in texts], pa.string()),
+        "lower_text": pa.array(lower, pa.string()),
+        "upper_text": pa.array(upper, pa.string()),
+        "speed_text": pa.array([_speed(*one) for one in speeds], pa.string()),
+        "path": path,
+        "path_starts": starts,
+        "heights": along,
+    }
+    columns = [special[name] if name in special else legs[name] for name in PROCEDURE_LEGS.names]
+    return _one_batch(pa.table(columns, schema=PROCEDURE_LEGS))
+
+
+def _joined(lists: pa.ChunkedArray) -> pa.Array:
+    return pa.array(["/".join(one) if one else None for one in lists.to_pylist()], pa.string())
+
+
+def _published(legs: pa.Table, side: str) -> list[str | None]:
+    """The text of a height, None instead of "not published"."""
+    nothing = heights.text(Limit())
+    return [None if text == nothing else text for text in legs[f"{side}_text"].to_pylist()]
+
+
+def _speed(knots: float | None, rule: str | None) -> str | None:
+    if knots is None:
+        return None
+    word = {"at_or_above": "min ", "at_or_below": "max "}.get(rule or "", "")
+    return f"{word}{knots:.10g} kt"
+
+
+def _paths(geometry: pa.ChunkedArray) -> tuple[pa.Array, pa.Array, pa.Array]:
+    """The corners of each path, where its pieces begin, and the height at each corner."""
+    import shapely
+
+    shapes = shapely.from_wkb(np.array(geometry.to_pylist(), object))  # None for legs without a path
+    lines, leg_of_line = shapely.get_parts(shapes, return_index=True)
+    corners, line_of_corner = shapely.get_coordinates(lines, include_z=True, return_index=True)
+    leg_of_corner = leg_of_line[line_of_corner]
+    legs = np.arange(len(shapes) + 1)
+    corner_starts = np.searchsorted(leg_of_corner, legs).astype(np.int32)
+    line_starts = np.searchsorted(leg_of_line, legs).astype(np.int32)
+    begins = np.searchsorted(line_of_corner, np.arange(len(lines))) - corner_starts[leg_of_line]
+    has_heights = np.zeros(len(shapes), bool)
+    has_heights[leg_of_corner[np.isfinite(corners[:, 2])]] = True
+    places = pa.FixedSizeListArray.from_arrays(pa.array(corners[:, :2].ravel()), 2)
+    kept = corners[has_heights[leg_of_corner], 2]
+    height_starts = np.append(0, np.cumsum(np.where(has_heights, np.diff(corner_starts), 0))).astype(np.int32)
+    return (
+        pa.ListArray.from_arrays(corner_starts, places),
+        pa.ListArray.from_arrays(line_starts, pa.array(begins.astype(np.int32))),
+        pa.ListArray.from_arrays(pa.array(height_starts), pa.array(kept), mask=pa.array(~has_heights)),
+    )
 
 
 def _airspaces(found: AeroSet) -> pa.Table:

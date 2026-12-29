@@ -76,6 +76,14 @@ NAVAID_KINDS = (
     *("ils", "loc", "mls", "marker", "df", "other"),
 )
 POINT_KINDS = ("ifr", "vfr", "other")
+#: "other" is any line that is not one of these, such as a line of a study.
+PROCEDURE_KINDS = ("sid", "star", "approach", "vfr_route", "other")
+#: What a part of a procedure is for. "common": for all runways and directions.
+PART_ROLES = ("common", "runway", "enroute", "approach", "final", "missed")
+#: How a height or speed that is published for a leg is meant.
+RULES = ("at", "at_or_above", "at_or_below", "between")
+#: Types of ``Leg`` that are a hold: until a height, once around, until told otherwise.
+HOLDS = ("HA", "HF", "HM")
 
 Unit = Literal["FT", "M", "FL"]
 #: SFC: above ground. MSL: above mean sea level. STD: pressure altitude. W84: above the WGS84 ellipsoid.
@@ -258,6 +266,87 @@ class Point:
     document: Document | None = None
     compulsory: bool | None = None
     country: str | None = None
+    #: The short name if ``name`` is a longer one: "NOVEMBER 1" has "N1".
+    ident: str | None = None
+    #: ICAO codes of the airports that it belongs to.
+    airports: Sequence[str] = ()
+    remarks: str | None = None
+
+
+@dataclass(slots=True)
+class Leg:
+    """One piece of a procedure, from one fix to the next or to a height."""
+
+    #: Shapely line, longitude and latitude in degrees (WGS84), in the direction of flight; a third coordinate is the
+    #: height in metres above mean sea level. None: there is none, as for the first fix of a procedure, or it is not
+    #: published. Do not cut it at 180 degrees: the core does.
+    path: BaseGeometry | None = None
+    #: The two letters of ARINC 424, such as "TF" or "CA".
+    type: str | None = None
+    #: Names of the fixes, as on the chart.
+    start: str | None = None
+    end: str | None = None
+    #: Longitude and latitude of the fix at the end, if there is one. For a leg without a path: of its fix.
+    position: tuple[float, float] | None = None
+    #: The heights at the end of the leg.
+    lower: Limit = field(default_factory=Limit)
+    upper: Limit = field(default_factory=Limit)
+    #: One of ``RULES``: the heights are binding. None: they only say how high an aircraft is expected to be.
+    height_rule: str | None = None
+    speed_kt: float | None = None
+    #: One of ``RULES``, without "between".
+    speed_rule: str | None = None
+    #: Degrees from true north.
+    course: float | None = None
+    length_m: float | None = None
+    #: "left" or "right"
+    turn: str | None = None
+    #: True: the fix has to be flown over before the turn. None: the source does not say.
+    fly_over: bool | None = None
+    remarks: str | None = None
+
+
+@dataclass(slots=True)
+class ProcedurePart:
+    """Legs that follow each other: the way from one runway, the common part, the way in from one direction."""
+
+    legs: list[Leg]
+    #: "RW25C", "SULUS"
+    name: str | None = None
+    #: One of ``PART_ROLES``.
+    role: str = "common"
+    #: Runways that this part is for: ["25C"].
+    runways: Sequence[str] = ()
+
+
+@dataclass(slots=True)
+class Procedure:
+    """A published way to fly: a departure, an arrival, an approach, a VFR route. Also any other line on the map."""
+
+    native_id: str
+    #: As pilots call it: "AMLUH 4B", "ILS CAT I RWY 23".
+    name: str
+    #: One of ``PROCEDURE_KINDS``.
+    kind: str
+    source_type: str
+    #: May be empty: some procedures are published in words only.
+    parts: list[ProcedurePart]
+    document: Document | None = None
+    designator: str | None = None
+    #: ICAO code.
+    airport: str | None = None
+    #: All runways that it is for: ["25C", "25L"]. Empty: not known, or for all.
+    runways: Sequence[str] = ()
+    country: str | None = None
+    #: Area navigation is needed. None: not known.
+    rnav: bool | None = None
+    #: The way in words, as published.
+    description: str | None = None
+    remarks: str | None = None
+    #: What of its way is not in the files, in words. Shown with the procedure.
+    incomplete: str | None = None
+    valid_from: dt.datetime | None = None
+    valid_to: dt.datetime | None = None
 
 
 @dataclass(slots=True)
@@ -273,7 +362,7 @@ class Issue:
     document: Document | None = None
 
 
-Record = Airspace | Navaid | Point | Issue
+Record = Airspace | Navaid | Point | Procedure | Issue
 
 
 # ---------------------------------------------------------------- files

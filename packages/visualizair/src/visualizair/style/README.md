@@ -118,6 +118,22 @@ transponder needed), `aerodrome`, `information`, `atc` (sectors), `activity` (gl
 `label_size`, from here. The built-in colours differ from each other and from the altitude scale, also with red-green
 colour blindness.
 
+## Procedures
+
+```toml
+[procedures]
+line_width = 3
+opacity    = 0.7
+
+[procedures.kinds]
+sid       = "green"             # departures
+vfr_route = "#ffd400"
+```
+
+There is one colour for each kind: `sid` (departures), `star` (arrivals), `approach`, `vfr_route` and `other`, which is
+any other line, for example one from your own file. VFR routes are dashed. While a procedure is selected, it is drawn
+wider and the others step back.
+
 ## Settings of plugins
 
 A plugin can have settings, whose defaults are in a `style.toml` in its own folder. That file is a plain list without

@@ -7,7 +7,7 @@ import type {
   AirspaceVolume,
 } from '@visualizair/sdk';
 import { describe, expect, it } from 'vitest';
-import { shownGroups } from '../src/airspace/AirspaceLegend';
+import { shownGroups, shownProcedureKinds } from '../src/airspace/AirspaceLegend';
 import { issueGroups } from '../src/airspace/issues';
 import { limitsOf, openLimits } from '../src/airspace/limits';
 import { aeroSourceText, dateWarning, doubled, isElsewhere, licenceWarning } from '../src/airspace/sets';
@@ -19,7 +19,8 @@ const set = (change: Partial<AeroSetInfo>): AeroSetInfo =>
   ({
     ...{ id: 'openaip/DE/2026-12-24', source: 'openaip', title: 'Germany', country: 'DE', added: false },
     ...{ retrieved: '2026-12-24', effectiveFrom: null, effectiveTo: null, publisher: null },
-    ...{ licence: 'CC BY-NC 4.0: not for commercial use', terms: null, kinds: [] },
+    ...{ licence: 'CC BY-NC 4.0: not for commercial use', terms: null, kinds: [], procedures: [] },
+    counts: { airspaces: 3, navaids: 0, points: 0, procedures: 0, rejected: 0, warnings: 0 },
     ...change,
   }) as AeroSetInfo;
 const answer = (...sets: AeroSetInfo[]) =>
@@ -40,6 +41,16 @@ describe('warnings', () => {
     expect(dateWarning(set({}), recording)).toBe('Airspaces of 24 Dec 2026, recording of Fri 18 Sep 2026.');
     expect(dateWarning(set({ retrieved: '2026-10-20' }), recording)).toBeNull();
     expect(dateWarning(set({ retrieved: '2026-05-01' }), recording)).toContain('1 May 2026');
+  });
+  it('say what the data is about', () => {
+    const counts = (airspaces: number, procedures: number, points: number) =>
+      dateWarning(
+        set({ counts: { airspaces, procedures, points, navaids: 0, rejected: 0, warnings: 0 } }),
+        recording,
+      )!.split(' of ')[0];
+    expect(counts(0, 12, 4)).toBe('Procedures');
+    expect(counts(3, 12, 4)).toBe('Airspaces and procedures');
+    expect(counts(0, 0, 4)).toBe('Navaids and points');
   });
   it('do not come for old data that was still valid', () => {
     const old = { effectiveFrom: '2026-01-01' };
@@ -70,6 +81,11 @@ it('names the sources of what is shown, each once', () => {
   expect(aeroSourceText(answer({ ...own, terms: 'Ask us' }), view({ sets: ['own/x/1'] }))).toBe(
     'Airspaces: DFS (see the terms in the file)',
   );
+  const counts = { airspaces: 0, procedures: 2, navaids: 0, points: 4, rejected: 0, warnings: 0 };
+  const shown = view({ sets: ['openaip/DE/2026-12-24', 'own/x/1'] });
+  expect(aeroSourceText(answer(set({}), { ...own, counts }), shown)).toBe(
+    'Airspaces: openAIP (CC BY-NC 4.0). Procedures: DFS (licence not stated)',
+  );
 });
 
 it('says when a country is shown twice', () => {
@@ -77,6 +93,9 @@ it('says when a country is shown twice', () => {
     'Germany',
   ]);
   expect(doubled([set({ country: null }), set({ country: null })])).toEqual([]);
+  // Own routes in the country of a download cover no airspace.
+  const counts = { airspaces: 0, procedures: 2, navaids: 0, points: 4, rejected: 0, warnings: 0 };
+  expect(doubled([set({}), set({ id: 'files/routes/1', counts })])).toEqual([]);
 });
 
 it('explains only groups of which something can be on the map', () => {
@@ -93,6 +112,22 @@ it('explains only groups of which something can be on the map', () => {
   expect(groups({ kinds: ['fir'] })).toEqual(['region']);
   expect(groups({ airspaces: false })).toEqual([]);
   expect(groups({ sets: [] })).toEqual([]);
+});
+
+it('explains only procedures of which something can be on the map', () => {
+  const procedures: AeroSetInfo['procedures'] = [
+    { kind: 'sid', procedures: 9, drawn: 4 },
+    { kind: 'star', procedures: 3, drawn: 0 },
+    { kind: 'approach', procedures: 5, drawn: 5 },
+  ];
+  const kinds = (change: Partial<AeroView>) =>
+    shownProcedureKinds(
+      answer(set({ procedures })),
+      view({ sets: ['openaip/DE/2026-12-24'], procedures: true, procedureKinds: null, ...change }),
+    ).map(({ kind }) => kind);
+  expect(kinds({})).toEqual(['sid']);
+  expect(kinds({ procedureKinds: ['approach', 'star'] })).toEqual(['approach']);
+  expect(kinds({ procedures: false })).toEqual([]);
 });
 
 const limit = (metres: number | null, text: string, basis = 'pressure') =>

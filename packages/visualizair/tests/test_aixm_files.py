@@ -1,14 +1,15 @@
 """The AIXM reader with files of real publishers, which must not be in this repository.
 
 ``VISUALIZAIR_AERO_SAMPLES`` names a folder with ``dfs/ED_Airspace_StrokedBorders.xml``, ``dfs/ED_Airspace_ReferencedBorders.xml``,
-``dfs/ED_Navaids.xml``, ``enaire/airspace.xml`` and ``nats/nats.zip``, all in force on 24 December 2026. Without it these tests are
-skipped. The numbers were compared with openAIP and with the files themselves when the reader was written.
+``dfs/ED_Navaids.xml``, ``dfs/ED_Procedure.xml``, ``dfs/ED_Waypoints.xml``, ``enaire/airspace.xml`` and ``nats/nats.zip``, all in
+force on 24 December 2026. Without it these tests are skipped, and without one of the files its tests. The numbers were compared with openAIP and with the files themselves when the reader was written.
 """
 
 from __future__ import annotations
 
 import os
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,17 @@ from aixm.builder import levels
 from pyproj import Geod
 
 from visualizair.aero.aixm import AixmReader
-from visualizair.aero.model import AeroError, Airspace, Document, Issue, Navaid, NoOptions, Point, Probe
+from visualizair.aero.model import (
+    AeroError,
+    Airspace,
+    Document,
+    Issue,
+    Navaid,
+    NoOptions,
+    Point,
+    Probe,
+    Procedure,
+)
 from visualizair.aero.times import describe
 
 SAMPLES = os.environ.get("VISUALIZAIR_AERO_SAMPLES")
@@ -34,6 +45,7 @@ class Records:
         self.airspaces = [one for one in records if isinstance(one, Airspace)]
         self.navaids = [one for one in records if isinstance(one, Navaid)]
         self.points = [one for one in records if isinstance(one, Point)]
+        self.procedures = [one for one in records if isinstance(one, Procedure)]
         self.issues = [one for one in records if isinstance(one, Issue)]
 
     def one(self, designator: str, source_type: str | None = None) -> Airspace:
@@ -52,6 +64,14 @@ def sample(name: str) -> Path:
 @pytest.fixture(scope="module")
 def germany() -> Records:
     return Records(sample("dfs/ED_Airspace_StrokedBorders.xml"), sample("dfs/ED_Navaids.xml"))
+
+
+@pytest.fixture(scope="module")
+def procedures() -> Records:
+    files = [sample(f"dfs/ED_{name}.xml") for name in ("Procedure", "Waypoints", "Navaids")]
+    if not all(map(Path.exists, files)):
+        pytest.skip("the files with procedures are not there")
+    return Records(*files)
 
 
 @pytest.fixture(scope="module")
@@ -132,6 +152,39 @@ def test_german_navaids(germany):
     (hamburg,) = [one for one in germany.navaids if one.ident == "HAM" and one.kind == "vor_dme"]
     assert (hamburg.frequency_khz, hamburg.channel) == (113_100, "78X")
     assert (hamburg.longitude, hamburg.latitude) == pytest.approx((10.205, 53.6856), abs=0.001)
+
+
+def test_german_procedures_are_complete_or_say_what_is_missing(procedures):
+    found = Counter()
+    for one in procedures.procedures:
+        drawn = any(leg.path is not None for part in one.parts for leg in part.legs)
+        found[one.kind, "partly" if drawn and one.incomplete else "whole" if drawn else "none"] += 1
+    assert found == {
+        **{("sid", "whole"): 437, ("sid", "partly"): 5, ("sid", "none"): 379},
+        **{("star", "whole"): 141, ("star", "partly"): 2, ("star", "none"): 98},
+        **{("approach", "whole"): 562, ("approach", "partly"): 9, ("approach", "none"): 285},
+    }
+    assert not rejected(procedures)
+    assert procedures.fields.country == "DE"
+    assert sum(point.kind == "vfr" for point in procedures.points) == 189
+
+
+def test_german_legs_have_the_published_length_and_follow_each_other(procedures):
+    """The length was calculated by the publisher from fix to fix, so it proves that the lines are joined rightly."""
+    off, gaps, legs = 0, 0, 0
+    for part in (part for one in procedures.procedures for part in one.parts):
+        before = None
+        for leg in part.legs:
+            if leg.path is None:
+                before = leg.position
+                continue
+            if leg.type == "TF" and leg.length_m:
+                legs += 1
+                off += abs(WGS84.geometry_length(leg.path) - leg.length_m) > 100
+            if before and leg.type != "HM":
+                gaps += WGS84.inv(*before, *leg.path.coords[0])[2] > 100
+            before = leg.path.coords[-1]
+    assert (legs, off, gaps) == (6063, 4, 14)
 
 
 # ---------------------------------------------------------------- Spain

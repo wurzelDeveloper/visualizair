@@ -4,6 +4,7 @@ import {
   ApiError,
   cssVariables,
   legend,
+  type AeroSetInfo,
   type DatasetSummary,
   type ImportSettings,
   type LoadProgress,
@@ -13,9 +14,10 @@ import {
   type ViewerState,
 } from '@visualizair/sdk';
 import { AddDialog } from './airspace/AddDialog';
-import { AirspaceCard, type Place } from './airspace/AirspaceCard';
-import { AirspaceLegend } from './airspace/AirspaceLegend';
-import { keepAero, setAero } from './airspace/useAero';
+import { AirspaceLegend, ProcedureLegend } from './airspace/AirspaceLegend';
+import { MapCard, type Click } from './airspace/MapCard';
+import { ProcedureLabel } from './airspace/ProcedureLabel';
+import { keepAero, NOTHING_MARKED, setAero } from './airspace/useAero';
 import { useAeroAdd } from './airspace/useAeroAdd';
 import { useAeroWork } from './airspace/useAeroWork';
 import { Drawer } from './analyses/Drawer';
@@ -231,24 +233,39 @@ function Page({ map }: { map: HTMLElement }) {
     else inform('The aeronautical data is ready.');
   });
   const add = useAeroAdd(() => setAdding(false));
-  const onAddAero = settings.folders.length > 0 ? () => setAdding(true) : null;
-  const [place, setPlace] = useState<Place | null>(null);
-  /** Shows what airspaces are there, and returns how many. */
-  const lookAt = (longitude: number, latitude: number): number => {
-    const found = viewer.aero.at(longitude, latitude);
-    setPlace(found.length > 0 ? { longitude, latitude } : null);
+  const onAddAero =
+    settings.folders.length > 0
+      ? (replace?: AeroSetInfo) => {
+          add.prepare(replace ?? null);
+          setAdding(true);
+        }
+      : null;
+  const [clicked, setClicked] = useState<Click | null>(null);
+  /** Shows what is there, and returns how much. Procedures are lines, so they are looked for around the pixel. */
+  const lookAt = (longitude: number, latitude: number, pixel?: [x: number, y: number]): number => {
+    const procedures = pixel ? viewer.aero.proceduresAt(...pixel) : [];
+    const airspaces = viewer.aero.at(longitude, latitude);
+    const found = procedures.length + airspaces.length;
+    const shows = procedures.length > 0 ? 'procedures' : 'airspaces';
+    setClicked(found > 0 ? { longitude, latitude, procedures, shows } : null);
+    const { selected, selectedProcedure } = viewer.store.get().aero;
     // One alone needs no further click.
-    const selected = found.length === 1 ? found[0]!.ref : null;
-    if (selected || viewer.store.get().aero.selected) setAero(viewer, { selected });
-    if (found.length > 0 && !roomy) setSidebar(false);
-    return found.length;
+    const next =
+      procedures.length === 1
+        ? { ...NOTHING_MARKED, selectedProcedure: procedures[0]!.ref }
+        : procedures.length === 0 && airspaces.length === 1
+          ? { ...NOTHING_MARKED, selected: airspaces[0]!.ref }
+          : NOTHING_MARKED;
+    if (next !== NOTHING_MARKED || selected || selectedProcedure) setAero(viewer, next);
+    if (found > 0 && !roomy) setSidebar(false);
+    return found;
   };
-  useViewerEvent('click', ({ longitude, latitude }) => void lookAt(longitude, latitude));
-  useViewerEvent('dataset', () => setPlace(null));
-  const marked = useSelect('aero', (state) => state.aero.selected !== null);
+  useViewerEvent('click', ({ longitude, latitude, x, y }) => void lookAt(longitude, latitude, [x, y]));
+  useViewerEvent('dataset', () => setClicked(null));
+  const marked = useSelect('aero', ({ aero }) => aero.selected !== null || aero.selectedProcedure !== null);
   const closeCard = () => {
-    setPlace(null);
-    if (marked) setAero(viewer, { selected: null });
+    setClicked(null);
+    if (marked) setAero(viewer, NOTHING_MARKED);
   };
 
   const isOpening =
@@ -302,7 +319,7 @@ function Page({ map }: { map: HTMLElement }) {
           Escape: () => {
             if (drawing) viewer.cancelDrawing();
             else if (viewer.store.get().selection.length > 0) viewer.store.set({ selection: [] });
-            else if (place || marked) closeCard();
+            else if (clicked || marked) closeCard();
             else setLarge(null);
           },
         }
@@ -354,6 +371,7 @@ function Page({ map }: { map: HTMLElement }) {
         <main className="stage" data-details={hasSelection && !bare}>
           {current && !bare && !drawing && <HoverLabel current={current} map={map} />}
           {current && !bare && !drawing && <ResultLabel map={map} />}
+          {current && !bare && !drawing && <ProcedureLabel map={map} />}
           <div className="notices">
             {drawing && (
               <NoticeBox kind="info">
@@ -390,8 +408,12 @@ function Page({ map }: { map: HTMLElement }) {
             ))}
           </div>
           <Foot current={current} bare={bare} drawing={drawing} look={look} />
-          {current && !bare && !drawing && (place || marked) && (
-            <AirspaceCard place={place} onClose={closeCard} />
+          {current && !bare && !drawing && (clicked || marked) && (
+            <MapCard
+              click={clicked}
+              onShow={(shows) => setClicked(clicked && { ...clicked, shows })}
+              onClose={closeCard}
+            />
           )}
           {current && hasSelection && !bare && <Details current={current} onNotice={inform} />}
           {current && !bare && <Drawer />}
@@ -496,6 +518,7 @@ function Foot(props: { current: OpenDataset | null; bare: boolean; drawing: bool
         {!bare && (
           <div className="legends">
             <ResultLegends />
+            <ProcedureLegend />
             <AirspaceLegend />
             <LegendOnMap answer={look.answer} look={look.count} />
           </div>

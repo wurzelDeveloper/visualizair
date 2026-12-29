@@ -52,7 +52,18 @@ export interface AeroSetInfo {
   /** A file of the user, not a download. */
   added: boolean;
   version: string;
-  counts: { airspaces: number; navaids: number; points: number; rejected: number; warnings: number };
+  counts: {
+    airspaces: number;
+    navaids: number;
+    points: number;
+    procedures: number;
+    rejected: number;
+    warnings: number;
+  };
+  /** Kinds of procedures that occur; `drawn` is how many of them have a path. The others are published in words only. */
+  procedures: { kind: ProcedureKind; procedures: number; drawn: number }[];
+  /** Kinds of points that occur. */
+  pointKinds: { kind: PointKind; points: number }[];
   /** Kinds and classes that occur, with the number of airspaces. */
   kinds: { kind: AirspaceKind; group: AirspaceGroup; airspaces: number }[];
   classes: { icaoClass: string | null; airspaces: number }[];
@@ -75,6 +86,11 @@ export type AirspaceGroup =
 
 /** The list is in `visualizair/aero/model.py`. */
 export type AirspaceKind = string;
+
+/** "other" is any line that is not one of these, such as a line of a study. */
+export type ProcedureKind = 'sid' | 'star' | 'approach' | 'vfr_route' | 'other';
+
+export type PointKind = 'ifr' | 'vfr' | 'other';
 
 /** What an import could not use, or had to repair. */
 export interface AeroIssue {
@@ -117,6 +133,8 @@ export interface AeroSetFields {
 
 export interface AeroImportRequest extends AeroInspectRequest {
   set: AeroSetFields;
+  /** Id of an own set that is removed as soon as the new one is stored. If something fails, it stays. */
+  replace?: string;
 }
 
 // ---------------------------------------------------------------- state
@@ -136,7 +154,25 @@ export interface AeroView {
   runways: boolean;
   navaids: boolean;
   points: boolean;
+  /** null: all. */
+  pointKinds: PointKind[] | null;
+  procedures: boolean;
+  /** null: DEFAULT_PROCEDURE_KINDS, which is all but approaches. */
+  procedureKinds: ProcedureKind[] | null;
+  /** ICAO codes. null: all. Procedures without an airport are always shown. */
+  procedureAirports: string[] | null;
+  /** "EDDF/25C". null: all. A procedure that names no runway is always shown. */
+  procedureRunways: string[] | null;
+  /** An airspace and a procedure are never selected at the same time. */
   selected: AirspaceRef | null;
+  selectedProcedure: ProcedureRef | null;
+}
+
+export interface ProcedureRef {
+  set: string;
+  uid: string;
+  /** For texts while the data is not loaded. */
+  name: string;
 }
 
 export interface AirspaceRef {
@@ -178,6 +214,54 @@ export interface Airspace {
   coveredBy: string | null;
 }
 
+/** How a height or speed of a leg is meant. null: only how high an aircraft is expected to be. */
+export type LegRule = 'at' | 'at_or_above' | 'at_or_below' | 'between';
+
+export interface ProcedureLeg {
+  /** The two letters of ARINC 424. */
+  type: string | null;
+  start: string | null;
+  end: string | null;
+  /** As published, with the rule in words: "at or above 5000 ft MSL". null: nothing published. */
+  height: string | null;
+  heightRule: LegRule | null;
+  /** "max 220 kt" */
+  speed: string | null;
+  /** Degrees from true north. */
+  course: number | null;
+  /** Metres. */
+  length: number | null;
+  turn: 'left' | 'right' | null;
+  flyOver: boolean | null;
+  remarks: string | null;
+  hasPath: boolean;
+}
+
+export interface Procedure {
+  ref: ProcedureRef;
+  name: string;
+  designator: string | null;
+  kind: ProcedureKind;
+  airport: string | null;
+  runways: string[];
+  rnav: boolean | null;
+  /** The way in words, as published. */
+  description: string | null;
+  remarks: string | null;
+  /** What of its way is not in the data. */
+  incomplete: string | null;
+  sourceType: string;
+  /** False: it is published in words only, so nothing of it is on the map. */
+  hasPath: boolean;
+  /** Empty in lists, see `AeroApi.getProcedure`. */
+  parts: {
+    name: string | null;
+    role: 'common' | 'runway' | 'enroute' | 'approach' | 'final' | 'missed';
+    runways: string[];
+    legs: ProcedureLeg[];
+  }[];
+}
+
 export interface AirportPlace {
   /** ICAO code, or that of the country if it has none. */
   code: string;
@@ -209,6 +293,30 @@ export interface AeroApi {
    */
   find(text: string, limit: number): { airspaces: Airspace[]; more: number };
   flyTo(ref: AirspaceRef): void;
+  /** Procedures on the map now, after kinds, airports and runways. */
+  readonly shownProcedures: number;
+  /** All procedures of the shown sets at an airport (null: those without one), with those that are filtered out. */
+  proceduresOf(airport: string | null): Procedure[];
+  /** Airports with procedures in the shown sets, in the order of their codes. Counts are those of the chosen kinds. */
+  procedureAirports(): {
+    code: string | null;
+    name: string | null;
+    procedures: number;
+    /** Without those that are published in words only. */
+    drawn: number;
+    runways: { name: string; procedures: number }[];
+  }[];
+  /** How many procedures of the shown sets have each kind, with the filters for airports and runways applied. */
+  procedureCounts(): Map<ProcedureKind, number>;
+  /** With its parts and legs. null if it is gone. */
+  getProcedure(ref: ProcedureRef): Promise<Procedure | null>;
+  /** Text in name, designator, airport or the names of its fixes. */
+  findProcedures(text: string, limit: number): { procedures: Procedure[]; more: number };
+  flyToProcedure(ref: ProcedureRef): void;
+  /** Procedures drawn at this place on the screen, the nearest first. */
+  proceduresAt(x: number, y: number): Procedure[];
+  /** Marks a procedure as long as the pointer is on its name in the page. */
+  highlightProcedure(ref: ProcedureRef | null): void;
   /** Marks an airspace as long as the pointer is on its name in the page. */
   highlight(ref: AirspaceRef | null): void;
   /**

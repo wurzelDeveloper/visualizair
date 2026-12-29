@@ -24,7 +24,9 @@ _LONG = 300
 
 
 def add_aero(parser: argparse.ArgumentParser, make_progress: Callable[[], Progress]) -> None:
-    parser.description = "Airspaces, navaids and points: download them by country, or add own files."
+    parser.description = (
+        "Airspaces, navaids, points and procedures: download them by country, or add own files."
+    )
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
 
     known = commands.add_parser("list", help="show what is on this computer")
@@ -56,6 +58,11 @@ def add_aero(parser: argparse.ArgumentParser, make_progress: Callable[[], Progre
         ("effective-from", "first day on which the data holds, such as 2026-12-24"),
     ):
         add.add_argument(f"--{name}", metavar="TEXT", help=text)
+    add.add_argument(
+        "--replace",
+        metavar="SET",
+        help="a set of own files that this one takes the place of, such as files/vfr-hamburg/2026-12-29",
+    )
     add.set_defaults(run=_add, make_progress=make_progress)
 
     issues = commands.add_parser("issues", help="show what could not be read, and why")
@@ -183,7 +190,9 @@ def _add(args: argparse.Namespace) -> int:
     fields = {name: value for name in names if (value := getattr(args, name)) is not None}
     progress = args.make_progress()
     try:
-        found = aero.add(_expanded(args.files), dict(args.set), fields, progress=progress)
+        found = aero.add(
+            _expanded(args.files), dict(args.set), fields, progress=progress, replace=args.replace
+        )
     finally:
         progress.close()
     print(found)

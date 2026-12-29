@@ -1,0 +1,159 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "NOVEMBER",
+        "kind": "VRP",
+        "ident": "N",
+        "airport": "XXMF",
+        "compulsory": true,
+        "remarks": "Church in the north of the town"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [12.16, 53.45]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "SIERRA",
+        "kind": "VRP",
+        "ident": "S",
+        "airport": "XXMF",
+        "compulsory": true,
+        "remarks": "Bridge over the canal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [12.13, 53.26]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "ECHO",
+        "kind": "VRP",
+        "ident": "E",
+        "airport": "XXMF",
+        "compulsory": false,
+        "remarks": "Motorway junction"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [12.34, 53.33]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "WHISKEY",
+        "kind": "VRP",
+        "ident": "W",
+        "airport": "XXMF",
+        "compulsory": false,
+        "remarks": "South end of the lake"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.94, 53.38]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Musterfeld route north",
+        "kind": "VFR route",
+        "airport": "XXMF",
+        "runways": "09/27",
+        "upper": "2000 ft MSL",
+        "remarks": "Arrival from the west over NOVEMBER. Invented for this example. Not for navigation."
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [11.94, 53.38],
+          [12.0, 53.41],
+          [12.08, 53.437],
+          [12.16, 53.45],
+          [12.17, 53.41],
+          [12.18, 53.37]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Musterfeld route south",
+        "kind": "VFR route",
+        "airport": "XXMF",
+        "runways": "09/27",
+        "lower": "1500 ft MSL",
+        "upper": "2500 ft MSL",
+        "remarks": "Arrival from the east over SIERRA. Invented for this example. Not for navigation."
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [12.34, 53.33],
+          [12.27, 53.29],
+          [12.2, 53.265],
+          [12.13, 53.26],
+          [12.12, 53.3],
+          [12.11, 53.33]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Musterfeld traffic circuit",
+        "kind": "traffic circuit",
+        "airport": "XXMF",
+        "runways": ["09"],
+        "lower": "1200 ft MSL",
+        "upper": "1200 ft MSL",
+        "remarks": "Left-hand circuit of runway 09. Invented for this example. Not for navigation."
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [12.135, 53.35],
+          [12.185, 53.35],
+          [12.195, 53.355],
+          [12.195, 53.365],
+          [12.185, 53.37],
+          [12.115, 53.37],
+          [12.105, 53.365],
+          [12.105, 53.355],
+          [12.115, 53.35],
+          [12.135, 53.35]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Musterfeld RMZ",
+        "kind": "RMZ",
+        "lower": "GND",
+        "upper": "1700 ft MSL",
+        "remarks": "Invented for this example. Not for navigation."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [12.02, 53.31],
+            [12.28, 53.31],
+            [12.28, 53.39],
+            [12.02, 53.39],
+            [12.02, 53.31]
+          ]
+        ]
+      }
+    }
+  ]
+}

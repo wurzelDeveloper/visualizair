@@ -17,7 +17,7 @@ from ..plugins.errors import ParameterError
 from ..plugins.parameters import check_parameters, plain_parameters, schema_of
 from . import files, registry, store
 from .countries import NAMES
-from .model import AeroError, AeroReader, Document, Licence, Match, Probe, Progress, SetFields
+from .model import AeroError, AeroMissing, AeroReader, Document, Licence, Match, Probe, Progress, SetFields
 
 if TYPE_CHECKING:
     from ..plugins import Cancel
@@ -96,7 +96,9 @@ def add(
     given: SetFields | Mapping[str, Any] | None,
     progress: Progress,
     cancel: Cancel | None,
+    replaced: str | None = None,
 ) -> store.AeroSet:
+    old = _own(replaced) if replaced else None
     with _workplace() as folder:
         progress(0.0, "Looking at the files")
         documents, _ = files.collect(paths, folder, cancel.check if cancel else lambda: None)
@@ -111,12 +113,12 @@ def add(
                 + ", ".join(f"{name} ({proposed[name].get('title', name)})" for name in open_ones)
                 + f". The file does not say it. The proposal is: {shell.join(settings)}"
             )
-        wanted = _fields(match.fields, given)
+        wanted = _fields(_kept(match.fields, old) if old else match.fields, given)
         _apply(documents, match.fields, wanted)
         used = documents if match.documents is None else match.documents
         date = wanted.effective_from or dt.datetime.now(dt.UTC).date()
-        name, wanted.title = _free(wanted.title, date, used)
-        return _make(
+        name, wanted.title = _free(wanted.title, date, used, old)
+        made = _make(
             reader,
             match,
             used,
@@ -129,6 +131,33 @@ def add(
             progress,
             cancel,
         )
+        if old and made.id != old.id:
+            _remove_replaced(old, made)
+        return made
+
+
+def _own(id: str) -> store.AeroSet:
+    """The set that is to be replaced. Downloads are replaced by a newer download, and never by a file of the user."""
+    if id.split("/")[0] != ADDED:
+        raise AeroError(f"{id} is a download. Only sets of own files can be replaced by a file.")
+    return store.open_set(id)
+
+
+def _kept(proposed: SetFields, old: store.AeroSet) -> SetFields:
+    """What the old set says about itself goes on to the new one, but not from which day on it holds."""
+    names = ("title", "country", "publisher", "licence", "attribution")
+    return replace(proposed, **{name: value for name in names if (value := old.facts["info"][name])})
+
+
+def _remove_replaced(old: store.AeroSet, made: store.AeroSet) -> None:
+    """If the old one cannot go, the new one goes, so that nobody has both without knowing it."""
+    try:
+        store.remove(old.id)
+    except AeroMissing:  # somebody else has removed it in the meantime
+        pass
+    except BaseException:
+        store.remove(made.id)
+        raise
 
 
 def fetch(source_id: str, country: str, progress: Progress, cancel: Cancel | None) -> store.AeroSet:
@@ -303,8 +332,11 @@ def _noncommercial(licence: str) -> bool | None:
     return False if any(text.startswith(name) for name in free) else None
 
 
-def _free(title: str, date: dt.date, documents: Sequence[Document]) -> tuple[str, str]:
-    """Name and title, with a number if another set has them. Only the same files with the same title replace a set."""
+def _free(
+    title: str, date: dt.date, documents: Sequence[Document], old: store.AeroSet | None
+) -> tuple[str, str]:
+    """Name and title, with a number if another set has them. Only the same files with the same title replace a set, or
+    any files the set ``old``."""
     mine = sorted(map(_digest, documents))
     known = {found.id: found for found in store.stored()}
     name, number = store.part(title), 1
@@ -313,6 +345,8 @@ def _free(title: str, date: dt.date, documents: Sequence[Document]) -> tuple[str
         free, called = store.as_stored(store.aero_folder() / ADDED, name + end[0]), title + end[1]
         folder = store.aero_folder() / ADDED / free / date.isoformat()
         same = known.get(f"{ADDED}/{free}/{date.isoformat()}")
+        if same and old and same.id == old.id:
+            return free, called
         if same and same.title == called:
             if sorted(document["sha256"] for document in same.facts["documents"]) == mine:
                 return free, called
@@ -355,7 +389,7 @@ def _make(
         if number % 200 == 0:
             share = min(1.0, number / expected) if expected else 0.5
             progress(share * _READ_SHARE, f"Reading, {number:,} records")
-    if not (checked.airspaces or checked.navaids or checked.points):
+    if not (checked.airspaces or checked.navaids or checked.points or checked.procedures):
         reasons = Counter(f"{issue['code']}: {issue['detail']}" for issue in checked.issues).most_common(3)
         raise AeroError(
             "There is nothing in these files that can be used."
