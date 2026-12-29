@@ -1,0 +1,35 @@
+# Only what the image is made of. Everything else, above all recordings beside the sources, never gets into a build.
+# scripts/check_wheels.py finds what lies between the sources themselves.
+*
+!LICENSE
+!package.json
+!package-lock.json
+!tsconfig.json
+!assets
+!docker
+# No `*` here: then Podman does not look into the folder.
+!packages/visualizair/src
+!packages/visualizair/LICENSE
+!packages/visualizair/README.md
+!packages/visualizair/pyproject.toml
+!packages/visualizair-server/src
+!packages/visualizair-server/LICENSE
+!packages/visualizair-server/README.md
+!packages/visualizair-server/pyproject.toml
+!packages/visualizair-server/hatch_build.py
+!packages/visualizair-server/uv.lock
+!packages/visualizair-testdata/src
+!packages/visualizair-testdata/LICENSE
+!packages/visualizair-testdata/README.md
+!packages/visualizair-testdata/pyproject.toml
+!scripts/check_wheels.py
+!web/app
+!web/sdk
+!web/tracks
+
+**/node_modules
+**/__pycache__
+**/dist
+**/tests
+**/.env
+packages/visualizair-server/src/visualizair_server/static

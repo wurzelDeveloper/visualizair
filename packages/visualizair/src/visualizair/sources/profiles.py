@@ -28,6 +28,8 @@ AIRCRAFT_ROLES = ("registration", "typecode", "emitter_category")
 #: Roles that describe a flight, in tables joined with a list of flights. They are used together or not at all.
 FLIGHT_ROLES = ("flight_start", "flight_end", "origin", "destination")
 REQUIRED_ROLES = ("time", "latitude", "longitude")
+#: Roles that only our own exports have.
+EXPORT_ROLES = ("position_age", "gap_before")
 ROLES = (
     *REQUIRED_ROLES,
     "position_time",
@@ -40,6 +42,7 @@ ROLES = (
     "source_flight",
     *FLIGHT_ROLES,
     *AIRCRAFT_ROLES,
+    *EXPORT_ROLES,
 )
 
 
@@ -76,6 +79,11 @@ class Profile(BaseModel):
     licence: Licence | None = None
     notes: list[str] = Field(default_factory=list)
     ignore: list[str] = Field(default_factory=list, description="Known columns that are not worth keeping")
+    exported: bool = Field(
+        False,
+        description="An export of our own: the names of the columns are certain, so nothing is measured, and track_key"
+        " tells the tracks apart",
+    )
     match: Match
     columns: dict[str, Annotated[list[Candidate], BeforeValidator(_as_candidates)]]
 

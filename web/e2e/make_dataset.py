@@ -5,6 +5,7 @@
 ``day``: the flights that the tests look for (ACR1, LOW2, HOP3) and 40 more in the north. ``evening``: three flights.
 ``landings``: nine flights between three airports. ``incoming`` is imported by the page itself.
 ``more/days``: two flights on each of four days, a Friday to a Monday.
+``private/unknown``: like ``evening``, but nobody has said what may be done with it.
 """
 
 import datetime as dt
@@ -162,6 +163,7 @@ def main(folder: Path) -> None:
         "datasets/evening": evening(),
         "datasets/landings": landings(),
         "more/days": days(),
+        "private/unknown": evening(),
     }
     for name, rows in recordings.items():
         source = folder / "sources" / f"{Path(name).name}.parquet"
@@ -172,7 +174,7 @@ def main(folder: Path) -> None:
             folder / name,
             overwrite=True,
             source_name="Invented flights",
-            licence="CC0-1.0",
+            licence=None if name == "private/unknown" else "CC0-1.0",
         )
 
 

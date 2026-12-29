@@ -3,6 +3,8 @@ import type {
   AeroInspection,
   AeroInspectRequest,
   DatasetSummary,
+  ExportPreview,
+  ExportRequest,
   FolderAnswer,
   ImportRequest,
   ImportSettings,
@@ -19,6 +21,7 @@ export interface Services {
   datasets(): Promise<DatasetSummary[]>;
   views: SavedViews;
   imports: Imports;
+  exports: Exports;
   aero: AeroFiles;
   downloads: Downloads;
 }
@@ -31,6 +34,18 @@ export interface Imports {
   inspect(request: ImportRequest, signal: AbortSignal): Promise<InspectionAnswer>;
   start(request: ImportRequest): Promise<Job>;
   cancel(job: string): Promise<void>;
+}
+
+/** Flights and positions as files for other programs. */
+export interface Exports {
+  preview(dataset: string, request: ExportRequest, signal: AbortSignal): Promise<ExportPreview>;
+  start(dataset: string, request: ExportRequest): Promise<Job>;
+  job(id: string): Promise<Job>;
+  cancel(job: string): Promise<void>;
+  /** Size of the finished file in bytes. Fails if it is not there any more. */
+  size(id: string): Promise<number>;
+  /** Address of the finished file. */
+  address(id: string): string;
 }
 
 /** Files with aeronautical data. Downloads go through `viewer.aero`. */

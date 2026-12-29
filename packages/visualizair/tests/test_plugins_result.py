@@ -14,6 +14,7 @@ import pytest
 from conftest import track
 
 import visualizair as vz
+from visualizair.exports.terms import Terms
 from visualizair.plugins import PluginError, Result, results_folder, servers_folder
 from visualizair.plugins.export import export
 from visualizair.plugins.tables import table_of
@@ -468,16 +469,19 @@ def test_an_empty_result(tmp_path):
 
 def test_export_for_other_programs(result, tmp_path):
     result.charts.append(vz.Chart._of_image(b"\x89PNG", "Picture"))
-    files = export(result, tmp_path / "out")
+    terms = Terms(True, ({"name": "adsb.example", "licence": {"name": "ODbL-1.0"}},), ("May be passed on.",))
+    files = export(result, tmp_path / "out", terms)
     names = "cells.csv cells.parquet pairs.csv pairs.parquet chart-1.vl.json chart-2.png about.json"
     assert [file.name for file in files] == names.split()
     chart = json.loads(files[4].read_text())
     assert len(chart["datasets"]["cells"]) == 200
-    assert json.loads(files[-1].read_text())["facts"]["Flights"] == 12
+    about = json.loads(files[-1].read_text())
+    assert about["facts"]["Flights"] == 12
+    assert about["sources"] == list(terms.sources) and about["terms"] == ["May be passed on."]
     with pytest.raises(ValueError, match="not empty.*--overwrite"):
-        export(result, tmp_path / "out")
+        export(result, tmp_path / "out", terms)
     (tmp_path / "out" / "mine.txt").write_text("stays")
-    export(result, tmp_path / "out", overwrite=True)
+    export(result, tmp_path / "out", terms, overwrite=True)
     assert (tmp_path / "out" / "mine.txt").exists()
 
 

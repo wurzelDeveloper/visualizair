@@ -26,7 +26,7 @@ def _page(title: str, text: str) -> str:
 LOCKED_PAGE = _page(
     "This address needs a token",
     """<p>Open the complete address that <code>visualizair serve</code> printed. It ends with <code>?token=...</code>
-and changes with every start of the server.</p>
+and changes with every start of the server. For a container, <code>docker logs</code> shows it.</p>
 <p>If you have just followed a link here, reload this page once.</p>""",
 )
 MISSING_PAGE = _page(

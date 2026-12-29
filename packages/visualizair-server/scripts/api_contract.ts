@@ -38,6 +38,8 @@ same<Same<Server['Job'], plugins.Job>>();
 same<Same<Server['ColumnInfo'], plugins.ColumnInfo>>();
 same<Same<Server['TableInfo'], plugins.TableInfo>>();
 same<Same<Server['ResultInfo'], plugins.ResultInfo>>();
+same<Same<Server['ExportRequest'], plugins.ExportRequest>>();
+same<Same<Server['ExportPreview'], plugins.ExportPreview>>();
 same<Same<Server['FolderAnswer'], plugins.FolderAnswer>>();
 same<Same<Server['ImportRequest'], plugins.ImportRequest>>();
 same<Same<Server['InspectionAnswer'], plugins.InspectionAnswer>>();

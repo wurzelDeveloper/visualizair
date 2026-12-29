@@ -16,6 +16,7 @@ from typing import Any
 from visualizair.ingest.inputs import make_options
 from visualizair.sources.base import ReaderError
 
+from .container import in_container
 from .models import FileEntry, FolderAnswer, FolderEntry
 
 #: More files or folders than this are not listed.
@@ -25,6 +26,8 @@ _NO_FOLDERS = (
     "Other computers can reach this server, so it needs to know which files may be imported: "
     "start it with --import-from FOLDER"
 )
+_ANOTHER_FOLDER = "The option --import-from of visualizair serve allows another folder."
+_MOUNT = "Mount the folder with your files at /import when you start the container."
 #: The fields of ``ImportOptions`` that the page may set. The others decide how much of the computer an import takes.
 OPTIONS = frozenset(
     (
@@ -101,7 +104,7 @@ class Imports:
             raise Refused(
                 403,
                 f"{text} cannot be used. Files can be imported from {_list(self.folders)}, but not from hidden folders. "
-                "The option --import-from of visualizair serve allows another folder.",
+                + (_MOUNT if in_container() else _ANOTHER_FOLDER),
             )
         if not path.exists():
             raise Refused(404, f"{text} does not exist")

@@ -1,7 +1,8 @@
-"""What a worker can do: load the plugins, run an analysis, look at files, import them, download."""
+"""What a worker can do: load the plugins, run an analysis, look at files, import them, export, download."""
 
 from __future__ import annotations
 
+import shutil
 import signal
 import time
 from collections.abc import Callable, Iterator
@@ -11,16 +12,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import visualizair as vz
-from visualizair import aero, plugins, style
+from visualizair import aero, exports, limits, plugins, style
 from visualizair.sources.base import Inspection
+from visualizair.sql import is_disk_full
 
 from .models import AeroSourceInfo
+from .packing import disk_is_full_text, pack
 
 if TYPE_CHECKING:
     from .worker import Connection
 
-#: For DuckDB, per analysis. The engine limits the threads.
-MEMORY = "4GB"
+#: Bytes for DuckDB per task, and the largest share of what there is. The engine limits the threads.
+MEMORY, MEMORY_SHARE = 4_000_000_000, 1 / 3
 
 _loaded: plugins.Plugins
 _settings: dict[str, dict[str, Any]]
@@ -76,8 +79,7 @@ def calculate(task: dict[str, Any], connection: Connection) -> None:
     """An analysis, or attributes of flights. Writes the result into ``task["folder"]``."""
     cancel = plugins.Cancel()
     connection.on_cancel = cancel.cancel
-    dataset = vz.open(task["dataset"])
-    dataset.sql(f"SET memory_limit = '{MEMORY}'")
+    dataset = _open(task)
     surroundings = {
         "progress": connection.progress,
         "style": style.load(task["style"], plugins=_settings),
@@ -98,6 +100,12 @@ def calculate(task: dict[str, Any], connection: Connection) -> None:
         problem = plugins.problem_of(error, found.plugin.folder, found.plugin.id)
         place = f" ({Path(problem.file).name}, line {problem.line})" if problem.file else ""
         raise Failure(problem.message + place, problem.detail) from None
+
+
+def _open(task: dict[str, Any]) -> vz.Dataset:
+    dataset = vz.open(task["dataset"])
+    dataset.sql(f"SET memory_limit = '{limits.memory(MEMORY, MEMORY_SHARE)} B'")
+    return dataset
 
 
 def inspect(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
@@ -165,6 +173,73 @@ def _unfinished(out: Path) -> set[Path]:
     return {path for path in out.parent.iterdir() if path.name.startswith(beginning)}
 
 
+# --- Exports ----------------------------------------------------------------------------------------------------
+
+#: With all processors an export of a country takes 15 seconds instead of 19, but the playback of the map loses a fifth of
+#: its frames meanwhile.
+EXPORT_THREADS = 2
+#: What the engine writes takes most of the time, except where a lot of text has to be packed.
+WRITING_SHARE = 0.8
+#: So much smaller texts become in the zip file, as measured with real recordings.
+TEXT_SHRINKS = {"csv": 5.3, "geojson": 3.2}
+
+
+def export_preview(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
+    with _cancellable(connection) as cancel:
+        dataset, choice = _export_choice(task)
+        found = exports.preview(dataset, **choice, cancel=cancel)
+        terms = exports.terms(dataset)
+    return {
+        "flights": found.flights,
+        "rows": found.rows,
+        "bytes": int(found.bytes / TEXT_SHRINKS.get(task["format"], 1)),
+        "unpacked": found.bytes,
+        "redistributable": terms.redistributable is True,
+        "licence": terms.sentences,
+    }
+
+
+def export_files(task: dict[str, Any], connection: Connection) -> str:
+    """Writes the files into ``task["folder"]`` and packs them there. Returns the path of the zip file."""
+    folder, name = Path(task["folder"]), task["name"]
+    packed = folder / f"{name}.zip"
+
+    def writing(fraction: float, text: str) -> None:
+        connection.progress(WRITING_SHARE * fraction, text)
+
+    def packing(fraction: float) -> None:
+        cancel.check()
+        connection.progress(WRITING_SHARE + (1 - WRITING_SHARE) * fraction, "Packing")
+
+    try:
+        with _cancellable(connection) as cancel:
+            dataset, choice = _export_choice(task)
+            dataset.sql(f"SET threads = {min(EXPORT_THREADS, limits.processors())}")
+            exports.export(
+                dataset, folder / name, **choice, filters=task["filters"], progress=writing, cancel=cancel
+            )
+            pack(folder / name, packed, name, packing)
+    except BaseException as error:
+        # The server does this too, but it may be gone.
+        shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(error, OSError) and is_disk_full(error):
+            raise Failure(disk_is_full_text(folder.parent.parent), None) from None
+        raise
+    return str(packed)
+
+
+def _export_choice(task: dict[str, Any]) -> tuple[vz.Dataset, dict[str, Any]]:
+    """The recording, and what of it is wanted."""
+    dataset = _open(task)
+    return dataset, {
+        "scope": plugins.Scope.from_page(dataset, task["scope"]),
+        "format": task["format"],
+        "level": task["level"],
+        "points": task["points"],
+        "whole_flights": task["wholeFlights"],
+    }
+
+
 # --- Aeronautical data ------------------------------------------------------------------------------------------
 
 
@@ -202,6 +277,8 @@ TASKS = {
     "attributes": calculate,
     "inspect": inspect,
     "import": import_files,
+    "export-preview": export_preview,
+    "export": export_files,
     "aero-inspect": aero_inspect,
     "aero-fetch": aero_fetch,
     "aero-import": aero_import,

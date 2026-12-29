@@ -55,7 +55,7 @@
 .flight-count .hint {
   display: block;
 }
-.flight-count button {
+.flight-count .actions {
   flex: none;
 }
 .flight-count strong {

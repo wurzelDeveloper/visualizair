@@ -1,0 +1,44 @@
+# A tag such as v0.1.0 leads to a DRAFT of a release with the packages in it. Nobody sees it until you publish it by hand,
+# and nothing goes to PyPI or to a registry for containers.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: The tag fits the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_versions.py "$GITHUB_REF_NAME"
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: Draft of the release
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # to create the draft
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - run: sha256sum -- * > SHA256SUMS
+        working-directory: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes --title "visualizAIR $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

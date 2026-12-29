@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import BEARER, HOST, write_csv
+from conftest import BEARER, HOST, not_on_windows, write_csv
 from starlette.testclient import TestClient
 from test_analyses import DS, PLUGINS, is_alive, serve, until, wait_until
 from test_command import start as start_command
@@ -21,6 +21,7 @@ from visualizair import cli
 
 from visualizair_server import jobs
 from visualizair_server.app import create_app
+from visualizair_server.container import example_command
 from visualizair_server.imports import Imports, Refused
 from visualizair_server.library import Library
 
@@ -210,6 +211,7 @@ def test_an_inspection_that_nobody_waits_for_is_ended(data, files):
         stop_command(server)
 
 
+@not_on_windows
 def test_a_server_that_ends_or_is_killed_leaves_no_unfinished_import(data, files):
     for how in (signal.SIGINT, signal.SIGKILL):
         server, address = real_server(data, files)
@@ -245,7 +247,8 @@ def tree(tmp_path) -> Path:
     (home / "data" / "secret").symlink_to(home / ".ssh" / "key")
     (home / "data" / "circle").symlink_to(home / "data" / "circle")
     (home / "data" / "nowhere").symlink_to(home / "data" / "gone")
-    os.mkfifo(home / "data" / "pipe")
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(home / "data" / "pipe")
     return home
 
 
@@ -327,6 +330,8 @@ def test_from_where_and_whereto(tree, data, monkeypatch):
     assert refused.value.status == 403
     assert Library([data / "small day"]).folder_for_new() is None
     assert Library([data / "small day", tree, data]).folder_for_new() == tree
+    if os.name == "nt":  # there it is still possible to write
+        return
     data.chmod(0o500)
     try:
         assert "cannot be written" in Imports.allowed(data, [data], True).reason
@@ -387,9 +392,11 @@ def test_files_that_nobody_can_read_are_explained(client, files):
     assert client.post("/api/imports/inspect", json={"paths": [], "options": {}}).status_code == 422
 
 
-def test_the_page_knows_where_it_may_import_from(client, files):
+def test_the_page_knows_where_it_may_import_from(client, data, files):
     assert client.get("/api/config").json()["imports"] == {
         "enabled": True,
         "reason": None,
         "folders": [str(files)],
+        "container": False,
+        "example": example_command(data),
     }

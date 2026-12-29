@@ -24,11 +24,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import visualizair as vz
-from conftest import BEARER, HOST
+from conftest import BEARER, HOST, not_on_windows
 from starlette.testclient import TestClient
 from test_command import start as start_command
 from test_command import stop as stop_command
-from test_guard import TRICKS, raw_request
+from test_guard import TRICKS, is_the_page, raw_request
 from visualizair import plugins
 
 from visualizair_server import tasks
@@ -110,9 +110,16 @@ def process(client) -> dict:
 
 
 def is_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        command = ["tasklist", "/NH", "/FO", "CSV", "/FI", f"PID eq {pid}"]
+        return f'"{pid}"' in subprocess.run(command, capture_output=True, text=True).stdout
+    if sys.platform != "linux":
+        command = ["ps", "-o", "stat=", "-p", str(pid)]  # empty if there is none, Z if it has ended
+        state = subprocess.run(command, capture_output=True, text=True).stdout.strip()
+        return state != "" and not state.startswith("Z")
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # the second one if it ends while the file is read
         return False
 
 
@@ -267,7 +274,9 @@ def test_no_name_leads_to_other_files(shared):
             *(f"/api/jobs/{trick}", f"/api/results/{trick}/tables/flights.csv"),
         ):
             status, body = raw_request(shared, "GET", address)
-            assert status in (307, 404, 405, 422) or address.endswith("/"), (address, status)
+            assert status in (307, 404, 405, 422) or address.endswith("/") or is_the_page(address, body), (
+                address
+            )
             assert b"vz.Plugin" not in body and b"root:" not in body and b"datasetVersion" not in body
     assert shared.get(f"{result}/charts/0.png").status_code == 404  # that one is no image
 
@@ -528,7 +537,7 @@ def test_a_plugin_that_ends_or_hangs_the_process_only_harms_itself(own, tmp_path
         assert "culprit" in [plugin["id"] for plugin in answer["plugins"]] and answer["problems"] == []
 
 
-def test_a_plugin_that_breaks_and_is_repaired(own, tmp_path):
+def test_a_plugin_that_breaks_and_is_repaired(own, tmp_path, capsys):
     simple = tmp_path / "plugins" / "simple" / "plugin.py"
     (tmp_path / "plugins" / "hazards" / "plugin.py").unlink()
     with serve(own) as client, client.websocket_connect(f"ws://{HOST}/api/events") as socket:
@@ -544,6 +553,8 @@ def test_a_plugin_that_breaks_and_is_repaired(own, tmp_path):
         assert "simple" not in [p["id"] for p in answer["plugins"]]
         (problem,) = answer["problems"]
         assert (problem["file"], problem["line"]) == (str(simple), 6) and "NameError" in problem["message"]
+        printed = capsys.readouterr().err
+        assert "a plugin cannot be used" in printed and f"{simple}, line 6: NameError" in printed
         # The process does not even start any more.
         change(simple, "plugin == ", "import os; print('bye'); os._exit(7)\nplugin = ")
         (problem,) = next_plugins()["problems"]
@@ -587,6 +598,7 @@ def test_a_dataset_that_is_replaced_while_a_job_runs(own, data, tmp_path):
     assert len([f for f in (tmp_path / "results").iterdir() if not f.name.startswith(".")]) == 1
 
 
+@not_on_windows
 def test_a_folder_for_results_that_cannot_be_written(own, tmp_path):
     (tmp_path / "results").mkdir(mode=0o500)
     with serve(own) as client:
@@ -642,6 +654,7 @@ def test_all_processes_end_with_the_server(own):
     wait_until(lambda: not any(map(is_alive, pids)), 2)
 
 
+@not_on_windows
 def test_ctrl_c_ends_analyses_at_once(data):
     """The real command, with one analysis that does not listen and one that waits for its turn."""
     process, printed = start_command(data, "--plugins", PLUGINS)
@@ -658,6 +671,7 @@ def test_ctrl_c_ends_analyses_at_once(data):
     assert not any(map(is_alive, pids))
 
 
+@not_on_windows
 def test_a_process_that_vanishes_while_nobody_uses_it(shared):
     before = process(shared)["pid"]
     os.kill(before, signal.SIGKILL)
@@ -737,6 +751,9 @@ def test_the_map_does_not_wait_for_analyses(shared):
 def test_a_notebook_shows_a_result_in_the_page(own, data, tmp_path, monkeypatch):
     """With the real server, because the notebook has to find it by its file."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    monkeypatch.setenv(
+        "XDG_CACHE_HOME", str(tmp_path / "cache")
+    )  # other tests leave results in the shared one
     loaded = plugins.load([PLUGINS / "simple"])
     result = plugins.execute(loaded.analysis("simple.flights"), vz.open(data / "small day"))
     with pytest.raises(plugins.PluginError, match="No visualizair server is running"):
@@ -746,7 +763,8 @@ def test_a_notebook_shows_a_result_in_the_page(own, data, tmp_path, monkeypatch)
         port, token = re.search(r":(\d+)/\?token=(\S+)", printed).groups()
         file = tmp_path / "share" / "visualizair" / "servers" / f"{port}.json"
         wait_until(file.exists)
-        assert file.stat().st_mode & 0o777 == 0o600
+        if os.name == "posix":
+            assert file.stat().st_mode & 0o777 == 0o600
         assert json.loads(file.read_text()) == {
             "address": f"http://127.0.0.1:{port}",
             "token": token,

@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 _TOLERANCE = 1e-6
 #: The raw level has implausible altitudes too, with a mark.
 _PLAUSIBLE_ALTITUDE = "CASE WHEN altitude_plausible THEN altitude_m END"
+#: The raw rows of the scope with everything that is marked as implausible, for exports that ask for it.
+MARKED_POINTS = "_marked_points"
 #: No recording is from before 1973, but 20250710 would be a day of 1970.
 _FIRST_SECOND = 100_000_000
 
@@ -162,14 +164,19 @@ def create_views(
     for name in ("altitude", "geoaltitude"):  # these are calculated from the altitude and need the same care
         altitudes[f"{name}_ft"] = f"CASE WHEN altitude_plausible THEN {name}_ft END AS {name}_ft"
     for level, view in VIEWS.items():
-        columns, conditions = "*", _row_conditions(scope, recording)
-        if level == "raw":  # the coarser levels hold only plausible values
-            columns = f"* REPLACE ({', '.join(altitudes.values())})"
-            conditions = ["plausible", *_row_conditions(scope, recording, _PLAUSIBLE_ALTITUDE)]
+        altitude = _PLAUSIBLE_ALTITUDE if level == "raw" else "altitude_m"
+        conditions = _row_conditions(scope, recording, altitude)
         if scope.limits_flights:
             conditions.append("flight_id IN (SELECT flight_id FROM _scope)")
         where = " AND ".join(conditions) or "true"
-        con.execute(f"CREATE TEMP VIEW scoped_{view} AS SELECT {columns} FROM {view} WHERE {where}")
+        if level == "raw":  # the coarser levels hold only plausible values
+            con.execute(f"CREATE TEMP VIEW {MARKED_POINTS} AS FROM {view} WHERE {where}")
+            select = (
+                f"SELECT * REPLACE ({', '.join(altitudes.values())}) FROM {MARKED_POINTS} WHERE plausible"
+            )
+        else:
+            select = f"FROM {view} WHERE {where}"
+        con.execute(f"CREATE TEMP VIEW scoped_{view} AS {select}")
     return con.execute("SELECT count(*) FROM scoped_flights").fetchall()[0][0]
 
 

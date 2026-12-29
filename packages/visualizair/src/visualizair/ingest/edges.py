@@ -5,6 +5,7 @@ A track that stops there was cut by the data and did not land or vanish.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 
 import duckdb
@@ -196,8 +197,12 @@ def _margin(prefix: str = "") -> str:
     return f"greatest({BORDER_MARGIN_M}, {REACH_S} * coalesce({prefix}groundspeed_ms, 0))"
 
 
-def reason_sql(end: str, edges: dict[int, Edges], options: ImportOptions) -> str:
+def reason_sql(
+    end: str, edges: dict[int, Edges], options: ImportOptions, areas: Mapping[int, Area | None]
+) -> str:
     """SQL for why a flight starts (``end="first"``) or ends (``"last"``) where it does.
+
+    ``areas``: to which the data of a group had been cut before this import.
 
     The on-ground flag comes first, because an aircraft on the ground did land, wherever that is.
     """
@@ -212,7 +217,8 @@ def reason_sql(end: str, edges: dict[int, Edges], options: ImportOptions) -> str
             f"abs(epoch({moment} - TIMESTAMPTZ {literal(value)})) <= {TIME_MARGIN_S}" for value in moments
         )
         by_time.append(f"({here} AND ({near}))")
-        borders = [(side, found.box[side]) for side in found.borders] + _borders_of(options.area)
+        borders = [(side, found.box[side]) for side in found.borders]
+        borders += _borders_of(options.area) + _borders_of(areas.get(group))
         by_area += [
             f"({here} AND {_distance_to(side, value, prefix)} <= {_margin(prefix)}"
             f" AND {_heads_for(side, _course_out(end))})"

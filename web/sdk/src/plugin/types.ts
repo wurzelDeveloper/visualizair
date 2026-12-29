@@ -9,6 +9,7 @@ import type {
   ColumnCondition,
   FlightDetail,
   FlightFilter,
+  Level,
   Moments,
   OpenDataset,
   RecurringTime,
@@ -83,13 +84,13 @@ export interface AnalysisRequest {
 
 export interface Job {
   id: string;
-  kind: 'analysis' | 'import' | 'attributes' | 'aero';
+  kind: 'analysis' | 'import' | 'attributes' | 'aero' | 'export';
   title: string;
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
   /** 0 to 1. */
   progress: number;
   text: string;
-  /** When done: id of the result, of the imported dataset, or of the last set of aeronautical data. */
+  /** When done: id of the result, of the imported dataset, of the last set of aeronautical data, or of the zip file. */
   result: string | null;
   error: { message: string; detail: string | null } | null;
 }
@@ -247,6 +248,36 @@ export interface AttributeTable {
   flightsWithRow(moments?: Moments | null): Uint8Array;
 }
 
+// ---------------------------------------------------------------- export
+
+export interface ExportRequest {
+  /** `DatasetDetail.version` of the recording for which the flights were chosen. */
+  version: string;
+  scope: AnalysisScope;
+  /** `traffic`: one table with the names and units of the Python library traffic. */
+  format: 'parquet' | 'csv' | 'geojson' | 'traffic';
+  level: Level;
+  /** false: only the table of flights. GeoJSON and traffic are always with positions. */
+  points: boolean;
+  /** All positions of the flights that pass, also those outside time window, recurring times and altitude band. */
+  wholeFlights: boolean;
+  /** Why these flights were chosen, in words, for whoever reads the files. */
+  filters: string[];
+}
+
+export interface ExportPreview {
+  flights: number;
+  /** Positions. */
+  rows: number;
+  /** About the size of the zip file, and of the files in it. */
+  bytes: number;
+  unpacked: number;
+  /** false also if it is not known. */
+  redistributable: boolean;
+  /** Sources, licences and what follows from them. The first one says whether the data may be passed on. */
+  licence: string[];
+}
+
 // ---------------------------------------------------------------- import from the page
 
 export interface FolderAnswer {
@@ -291,6 +322,10 @@ export interface ImportSettings {
   reason: string | null;
   /** Where choosing files starts. */
   folders: string[];
+  /** The server runs in a container, where /import holds the files of the user and /data the recordings. */
+  container: boolean;
+  /** Command that makes a recording to try the page with, null if that is not installed. */
+  example: string | null;
 }
 
 // ---------------------------------------------------------------- state

@@ -183,6 +183,8 @@ class Survey:
         If the user has to name a key, the possible columns are returned too, and the first of them serves as key for
         measuring units in the meantime.
         """
+        if part.exported and part.key:
+            return part, None
         if "icao24" in part.roles:
             problem = self._address_problem(part)
             if not problem:

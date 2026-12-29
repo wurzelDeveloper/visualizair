@@ -536,6 +536,7 @@ from visualizair.sources.readsb import ReadsbReader, workers
 def run(path):
     workers.GROUP_BYTES = 1
     con, reader, options = duckdb.connect(), ReadsbReader(), ImportOptions()
+    con.execute("SET enable_progress_bar = false")  # DuckDB would print one after two seconds
     context = ReadContext(con, Path(), 2, lambda *_: None, lambda *_: None)
     points = reader.read(reader.inspect(con, [Path(path)], options), options, context).points
     print("rows", con.execute("SELECT count(*) FROM points").fetchall()[0][0], flush=True)

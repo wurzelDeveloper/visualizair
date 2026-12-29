@@ -8,13 +8,15 @@ ds = vz.open("eddh")
 ds.sql("SELECT callsign, start FROM flights WHERE altitude_max_m > 3000")
 
 vz.run("density.map", ds, scope=vz.Scope(altitude_max_m=3000))    # an analysis of a plugin; own ones: docs/plugins.md
+vz.export(ds, "low", scope=vz.Scope(altitude_max_m=3000), format="csv")    # files for other programs
 """
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 from . import aero, hexagons, style
 from .dataset import Dataset
 from .dataset import open_dataset as open
+from .exports import export
 from .ingest.run import OpenQuestions, import_tracks
 from .ingest.run import inspect_tracks as inspect
 from .plugins import (
@@ -49,6 +51,7 @@ __all__ = [
     "Table",
     "aero",
     "attributes",
+    "export",
     "hexagons",
     "import_tracks",
     "inspect",

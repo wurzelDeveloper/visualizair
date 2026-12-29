@@ -9,6 +9,8 @@ import type {
 } from './aero/types.ts';
 import type {
   AnalysisRequest,
+  ExportPreview,
+  ExportRequest,
   FolderAnswer,
   ImportRequest,
   ImportSettings,
@@ -172,6 +174,35 @@ export class Api {
   /** The picture of a chart, `index` counted from 0 in `ResultInfo.charts`. */
   chartAddress(result: string, index: number): string {
     return `${this.address}/api/results/${encodeURIComponent(result)}/charts/${index}.png`;
+  }
+
+  /** How much an export would contain, and what may be done with it. */
+  previewExport(dataset: string, request: ExportRequest, signal?: AbortSignal): Promise<ExportPreview> {
+    const path = `/api/datasets/${encodeURIComponent(dataset)}/exports/preview`;
+    return this.json(path, { ...send('POST', request), signal });
+  }
+
+  /** The result of the job is the id of a zip file. */
+  startExport(dataset: string, request: ExportRequest): Promise<Job> {
+    return this.json(`/api/datasets/${encodeURIComponent(dataset)}/exports`, send('POST', request));
+  }
+
+  /** For a link that saves the file. */
+  exportAddress(id: string): string {
+    return `${this.address}/api/exports/${encodeURIComponent(id)}.zip`;
+  }
+
+  /** Its size in bytes. Fails if the server has removed it in the meantime. */
+  async exportSize(id: string): Promise<number> {
+    try {
+      const answer = await this.request(`/api/exports/${encodeURIComponent(id)}.zip`, { method: 'HEAD' });
+      return Number(answer.headers.get('Content-Length'));
+    } catch (error) {
+      // An answer to HEAD has no text that would say so.
+      if (error instanceof ApiError && error.status === 404)
+        throw new ApiError('The file is no longer stored. Export it again.', 404);
+      throw error;
+    }
   }
 
   /** Without a path: where choosing files starts. */

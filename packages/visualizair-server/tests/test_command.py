@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 
 import pytest
+from conftest import not_on_windows
 from visualizair import cli
 from visualizair.sources.base import ReaderError
 
@@ -39,6 +40,9 @@ def start(*arguments, **variables) -> tuple[subprocess.Popen, str]:
 
 
 def stop(process: subprocess.Popen) -> str:
+    if sys.platform == "win32":  # there no program can press Ctrl+C for another one alone
+        process.kill()
+        return process.communicate(timeout=10)[1]
     process.send_signal(signal.SIGINT)
     _, errors = process.communicate(timeout=10)
     assert process.returncode == 0
@@ -46,6 +50,7 @@ def stop(process: subprocess.Popen) -> str:
     return errors
 
 
+@not_on_windows
 def test_the_real_command(data):
     process, printed = start(data)
     try:

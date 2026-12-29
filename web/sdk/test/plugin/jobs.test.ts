@@ -54,6 +54,33 @@ describe('Jobs', () => {
     await end;
   });
 
+  it('say that the server does not answer, and go on when it does', async () => {
+    let isAway = true;
+    const { jobs } = asking(() =>
+      isAway
+        ? Promise.reject(new ApiError('The server does not answer.', 0))
+        : Promise.resolve(job('1', 'running', { text: 'Counting' })),
+    );
+    const seen: string[] = [];
+    void jobs.follow(job('1', 'running', { progress: 0.5 }), ({ text, progress }) =>
+      seen.push(`${progress} ${text}`),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen).toEqual(['0.5 The server does not answer.']);
+    isAway = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen.at(-1)).toMatch(/Counting$/);
+  });
+
+  it('end if the server was started again with a new key', async () => {
+    const { jobs } = asking(() => Promise.reject(new ApiError('Not signed in.', 401)));
+    const end = expect(jobs.follow(job('1', 'running'))).rejects.toThrow('Not signed in.');
+    await vi.advanceTimersByTimeAsync(200);
+    await end;
+  });
+
   it('stop asking after an abort', async () => {
     const { api, jobs } = asking(() => Promise.resolve(job('1', 'running')));
     const controller = new AbortController();

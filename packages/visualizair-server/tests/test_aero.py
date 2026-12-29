@@ -18,7 +18,7 @@ import httpx
 import pyarrow as pa
 import pytest
 from chart_office import CTR, TMA, write
-from conftest import BEARER, HOST
+from conftest import BEARER, HOST, not_on_windows
 from test_analyses import DS, EVERYTHING, PLUGINS, change, is_alive, serve, start, until, wait_until
 from test_command import start as start_command
 from test_command import stop as stop_command
@@ -329,6 +329,7 @@ def test_tracks_and_other_work_do_not_wait_for_a_download(client, office):
     until(client, job)
 
 
+@not_on_windows
 def test_nothing_is_left_if_the_server_ends_or_is_killed(data, office, tmp_path):
     (office / "DE.txt").write_text("wait")
     for how in (signal.SIGINT, signal.SIGKILL):
@@ -423,6 +424,7 @@ def test_every_country_can_be_chosen_for_own_files(client):
     assert {"code": "AS", "name": "American Samoa"} in countries
 
 
+@not_on_windows
 def test_a_process_that_has_looked_at_a_file_still_ends_with_the_server(own, files, tmp_path):
     """While it handles files it may finish its work; later, in an analysis, it must not."""
     code = f"""

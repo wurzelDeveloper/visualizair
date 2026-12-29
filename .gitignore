@@ -9,3 +9,7 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 packages/visualizair-server/src/visualizair_server/static/
+# Folders of compose.yaml
+/recordings/
+/plugins/
+.env

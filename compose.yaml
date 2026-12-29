@@ -1,0 +1,37 @@
+# visualizAIR with Docker Compose. From this folder:
+#
+#   docker compose run --rm visualizair testdata example    a made-up day to try it with, once
+#   docker compose up                                       prints the address to open
+#
+# Settings, in front of the command or in a file .env beside this one:
+#   VISUALIZAIR_RECORDINGS   folder with your recordings; the page finds them under /import   [./recordings]
+#   VISUALIZAIR_PLUGINS      folder with your plugins                                         [./plugins]
+#   VISUALIZAIR_PORT         port on this computer                                            [8765]
+#   VISUALIZAIR_TOKEN        a fixed token of at least 16 characters                          [a new one at every start]
+services:
+  visualizair:
+    image: visualizair
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    # The server uses the same port inside, so that the address it prints is right.
+    command: serve --port ${VISUALIZAIR_PORT:-8765}
+    ports:
+      # Without 127.0.0.1 everybody in your network could connect, without encryption.
+      - 127.0.0.1:${VISUALIZAIR_PORT:-8765}:${VISUALIZAIR_PORT:-8765}
+    environment:
+      VISUALIZAIR_TOKEN: ${VISUALIZAIR_TOKEN:-}
+    volumes:
+      - vz-data:/data
+      - ${VISUALIZAIR_RECORDINGS:-./recordings}:/import:ro
+      - ${VISUALIZAIR_PLUGINS:-./plugins}:/plugins
+    # Everything that is written goes to /data or /tmp, and nothing needs special rights.
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    # Fedora, RHEL and others with SELinux: ["no-new-privileges:true", "label=disable"], or it cannot read your folders.
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  vz-data:
+    name: vz-data

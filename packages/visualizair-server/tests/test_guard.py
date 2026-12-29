@@ -279,6 +279,8 @@ def test_no_name_leads_out_of_the_datasets(client, secrets, trick):
 
 
 def is_the_page(address: str, body: bytes) -> bool:
+    if body == pages.MISSING_PAGE.encode():  # it stands for the start page as long as that is not built
+        return True
     return not address.startswith(("/api", "/basemap")) and body.lstrip().lower().startswith(
         b"<!doctype html>"
     )

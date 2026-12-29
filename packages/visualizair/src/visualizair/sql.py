@@ -70,10 +70,25 @@ def columns_of(con: duckdb.DuckDBPyConnection, source: str) -> dict[str, str]:
     return {row[0]: row[1] for row in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
 
 
+def switch_off_progress_bar(con: duckdb.DuckDBPyConnection) -> None:
+    """In notebooks and child processes DuckDB would print its own bar for slow queries between the lines of ours."""
+    try:
+        con.execute("SET enable_progress_bar = false")
+    except duckdb.InvalidInputException:
+        # In Jupyter without ipywidgets DuckDB cannot draw a bar, has none, and refuses to talk about it.
+        pass
+
+
 def drop_tables(con: duckdb.DuckDBPyConnection, names: Iterable[str]) -> None:
     for name in names:
         con.execute(f"DROP TABLE IF EXISTS {ident(name)}")
 
 
-def is_disk_full(error: duckdb.Error) -> bool:
+#: The disk is full, or the part of it that this user may have.
+_FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
+
+
+def is_disk_full(error: duckdb.Error | OSError) -> bool:
+    if isinstance(error, OSError):
+        return error.errno in _FULL
     return any(text in str(error) for text in (os.strerror(errno.ENOSPC), "not enough space on the disk"))

@@ -142,14 +142,23 @@ RUNWAYS = """
         -- Over the threshold: between two points, or as far from the nearest one as the speed says.
         -- Lift-off: where the height begins to rise, reckoned back from the first point above that at 10 m/s. "On the
         -- ground" is no help, because many transponders end it at a certain speed, long before.
+        -- In a circuit the laps before and after are near too: behind is the first point after ahead, and the end of the
+        -- roll that before the climb, or a little later because heights can be wrong.
         SELECT move, arg_max((second, along, speed_ms), second) FILTER (along < 0) AS ahead,
-            arg_min((second, along, speed_ms), second) FILTER (along >= 0) AS behind,
-            max(second) FILTER (on_runway AND (grounded OR height_m <= level_m + 10)) AS rolling,
-            arg_min((second, height_m - level_m), second) FILTER (NOT grounded AND height_m > level_m + 10) AS climbing
+            arg_min((second, along, speed_ms), second)
+                FILTER (along >= 0 AND (last_ahead IS NULL OR second > last_ahead)) AS behind,
+            max(second) FILTER (is_low AND (first_high IS NULL OR second < first_high + $same_contact_s)) AS rolling,
+            arg_min((second, height_m - level_m), second) FILTER (is_high) AS climbing
         FROM (
-            SELECT *, coalesce(
-                min(height_m) FILTER (on_runway AND NOT grounded AND height_m < 60) OVER (PARTITION BY move), 0) AS level_m
-            FROM fitting JOIN chosen USING (move, runway)
+            SELECT *, on_runway AND (grounded OR height_m <= level_m + 10) AS is_low,
+                NOT grounded AND height_m > level_m + 10 AS is_high,
+                max(second) FILTER (along < 0) OVER (PARTITION BY move) AS last_ahead,
+                min(second) FILTER (is_high) OVER (PARTITION BY move) AS first_high
+            FROM (
+                SELECT *, coalesce(
+                    min(height_m) FILTER (on_runway AND NOT grounded AND height_m < 60) OVER (PARTITION BY move), 0) AS level_m
+                FROM fitting JOIN chosen USING (move, runway)
+            )
         ) GROUP BY move
     )
     SELECT flight_id, CASE movement WHEN 'arrival' THEN 'landing' ELSE 'take-off' END AS movement, airport, runway, sure,

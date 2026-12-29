@@ -1,11 +1,11 @@
 [project]
 name = "visualizair-server"
-version = "0.1.0.dev0"
+dynamic = ["version"]
 description = "Show recorded air traffic in the browser: the local server of visualizAIR"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["visualizair", "fastapi>=0.168,<0.169", "uvicorn[standard]>=0.40"]
+dependencies = ["visualizair==0.1.*", "fastapi>=0.168,<0.169", "uvicorn[standard]>=0.40"]
 
 [project.entry-points."visualizair.commands"]
 serve = "visualizair_server.command:serve"
@@ -17,12 +17,25 @@ dev = ["pytest>=8", "ruff>=0.8", "httpx>=0.28"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "src/visualizair_server/__init__.py"
+
 [tool.uv.sources]
 visualizair = { path = "../visualizair", editable = true }
 
+[tool.hatch.build]
+# Git ignores the built page, but the packages need it.
+artifacts = ["src/visualizair_server/static/**"]
+
+# Not the whole folder: a recording or an account file that somebody has left there would be published with it.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "scripts", "hatch_build.py", "README.md", "LICENSE"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/visualizair_server"]
-artifacts = ["src/visualizair_server/static/**"]
+
+# Refuses to build a package without the page.
+[tool.hatch.build.hooks.custom]
 
 [tool.ruff]
 line-length = 110

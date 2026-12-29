@@ -1,0 +1,157 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # the release runs the same
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The versions in uv.lock count. A change of them has to be on purpose.
+  UV_FROZEN: 1
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }}, ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    # Windows and macOS have never run yet, so for now they only inform: a failure there stops no change and no release.
+    # Take this line out once both have passed.
+    continue-on-error: ${{ matrix.system != 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04]
+        python: ['3.11', '3.12', '3.13', '3.14']
+        include:
+          - { system: windows-2025, python: '3.13' }
+          - { system: macos-15, python: '3.13' }
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          cache-dependency-glob: packages/*/uv.lock
+      - name: Engine
+        run: uv run pytest -q
+        working-directory: packages/visualizair
+      - name: Server
+        if: ${{ !cancelled() }}
+        run: uv run pytest -q
+        working-directory: packages/visualizair-server
+      - name: Test data
+        if: ${{ !cancelled() }}
+        run: uv run pytest -q
+        working-directory: packages/visualizair-testdata
+
+  style:
+    name: Format, types, versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: python3 scripts/check_versions.py
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Python
+        run: |
+          for package in visualizair visualizair-server visualizair-testdata; do
+              (cd "packages/$package" && uv run ruff check && uv run ruff format --check)
+          done
+          ruff() { uv run --project packages/visualizair ruff "$@" --config packages/visualizair/pyproject.toml; }
+          ruff check scripts docker && ruff format --check scripts docker
+      - name: The checks of packages and image
+        run: uv run --project packages/visualizair pytest -q scripts/tests
+      - run: npm run format:check
+      - run: npm run typecheck
+      - name: The page and the server agree about the interface
+        run: uv run python scripts/api_types.py --check
+        working-directory: packages/visualizair-server
+
+  page:
+    name: Page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: uv sync
+        working-directory: packages/visualizair-server
+      # There is no graphics card, so the browser calculates every picture itself, which takes three times as long.
+      # `npm run test:gpu` compares pixels of a real card and is left to your own computer.
+      - run: npm run test:e2e -- --timeout 90000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: pictures-of-failed-tests
+          path: test-results
+          retention-days: 7
+
+  packages:
+    name: Packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: scripts/build-wheels.sh
+      - name: They work without the repository
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/new"
+          uv pip install --python "$RUNNER_TEMP/new" dist/*.whl
+          cd "$RUNNER_TEMP"
+          new/bin/visualizair testdata example --out example-day
+          new/bin/visualizair info example-day
+          new/bin/visualizair serve --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  container:
+    name: Container, ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f docker/Dockerfile -t visualizair .
+      - run: docker/smoke.sh visualizair

@@ -4,16 +4,27 @@ The Python engine of visualizAIR. It imports recorded air traffic, cleans it, sp
 Parquet files, and answers queries. The reasons behind the design are in
 [the architecture](../../docs/architecture.md), section 3.
 
+This is the reference for notebooks and the command line. If you are new, start with
+[Getting started](../../docs/getting-started.md).
+
 ## Install
 
+[Getting started](../../docs/getting-started.md#3-with-python) installs the engine together with the page. For notebooks alone the
+engine is enough. In the root of the repository, with Python 3.11 or newer:
+
 ```sh
-cd packages/visualizair
-uv venv && uv pip install -e .        # or: python -m venv .venv && .venv/bin/pip install -e .
+python3 -m venv ~/visualizair-env
+. ~/visualizair-env/bin/activate
+pip install ./packages/visualizair
 ```
 
-Needs Python 3.11 or newer. The command below is then `.venv/bin/visualizair`.
+With Docker, every command below works behind `docker run --rm -v vz-data:/data visualizair`, see
+[Docker](../../docs/docker.md#commands).
 
 ## Import OpenSky files
+
+For a dataset to try things with, `visualizair testdata example` of the package
+[visualizair-testdata](../visualizair-testdata/README.md) makes an invented day.
 
 Any table with one row per position works: CSV (also `.csv.gz`), Parquet or Feather, straight from OpenSky or saved by
 `traffic` or `pyopensky`. First look, then import:
@@ -52,6 +63,8 @@ whole world, so cut out what you need:
 ```sh
 visualizair import adsblol/2026-09-18 --out germany --area 5.5,47,15.5,55.5
 ```
+
+`visualizair testdata adsblol 2026-09-18 --area 5.5,47,15.5,55.5 --out germany` does both, download and import.
 
 Several processes read the archive. Scripts and notebooks need nothing special for this.
 
@@ -148,6 +161,45 @@ in a notebook, in the shell and in the page. `visualizair plugin new my-analysis
 [the guide](../../docs/plugins.md) explains it. The two analyses above are written the same way; they are in
 [`src/visualizair/bundled`](src/visualizair/bundled).
 
+`about.json` in the folder of `--out` names the source, its licence and the filters.
+
+## Export flights and positions
+
+What the filters leave, as files for other programs. The filters are those of `run`:
+
+```sh
+visualizair export eddh --out low --altitude-max-ft 3000 --days Mon-Fri --time 06:00-09:00 --zone Europe/Berlin --whole-flights
+visualizair export eddh --out for-qgis --format geojson --level 30s
+```
+
+```python
+vz.export(ds, "low", scope=vz.Scope(altitude_max_m=1000), whole_flights=True)
+```
+
+| Option | Meaning |
+|---|---|
+| `--format` | `parquet` (default) or `csv`: tables `flights` and `points`, which can be imported again. `geojson`: one line per flight. `traffic`: one Parquet file for `Traffic.from_file` of the library `traffic` |
+| `--level` | `raw` (default), `5s` or `30s` |
+| `--flights-only` | without positions |
+| `--whole-flights` | all positions of each flight that passes, not only those inside the limits of time and altitude |
+| `--implausible` | keep impossible positions and altitudes, with their marks. Only with `raw` |
+| `--overwrite` | replace an older export. Refused if other files, or the dataset itself, lie in its folder |
+
+`README.txt` in the folder explains every column with its unit, and says source, licence and filters. If the data must not be
+passed on, this is its first line. `about.json` says the same for programs.
+
+`visualizair import low --out again` reads a Parquet or CSV export without a question, with the same flights, sources and
+licences. Take the folder, not a single file. What you state with `--source-name` or `--licence` adds to what the export knows
+about its origin and never replaces it. Three traps:
+
+- Other programs take `icao24`, `track_key` and `squawk` in a CSV file for numbers and change them. Read them as text, as
+  `README.txt` shows, or use Parquet.
+- With an altitude filter, export with `--whole-flights` if you want to analyse the export again. Positions on the ground
+  often have no altitude, so they are cut away, and with them the evidence for a landing.
+- A folder that contains several exports becomes one dataset. It names all their sources, and the strictest licence decides.
+
+Real days with 6 million positions take 3 seconds as Parquet and 6 as CSV.
+
 ## Airspaces and navaids
 
 ```sh
@@ -186,8 +238,8 @@ In Python they are arguments (`gap_s=300`), on the command line flags (`--gap-s 
 | `line_gap_s` | 120 | a longer hole inside a flight is not drawn |
 | `include_vehicles` | no | keep ground vehicles |
 | `include_never_airborne` | yes | keep aircraft that were only seen on the ground |
-| `licence`, `source_name` | by reader | stored with the data; state them if the reader cannot know |
-| `memory_limit`, `threads` | 4GB, automatic | reading archives needs up to about 0.3 GB per thread on top |
+| `licence`, `source_name` | by reader | stored with the data; state them if the reader cannot know. An export keeps its own |
+| `memory_limit`, `threads` | 4GB, or half of what the computer or container has if that is less; automatic | reading archives needs up to about 0.3 GB per thread on top |
 
 The folder of a dataset appears only when the import is complete. `manifest.json` in it holds every option, unit and
 licence, and how many rows each step removed. During the import, the disk needs free space of about three to six times
@@ -284,10 +336,12 @@ as a package with an entry point in the group `visualizair.trajectory_readers`.
 
 ## Develop
 
+In this folder:
+
 ```sh
-uv pip install pytest ruff
-.venv/bin/python -m pytest
-.venv/bin/ruff check && .venv/bin/ruff format --check
+uv sync
+uv run pytest
+uv run ruff check && uv run ruff format --check
 ```
 
 Tests use small synthetic tracks and made-up airspaces only. Never add recorded data: most of it may not be passed on,

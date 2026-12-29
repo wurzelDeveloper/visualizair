@@ -20,6 +20,8 @@ import duckdb
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..limits import processors
+
 
 class Area(BaseModel):
     """A box in degrees. ``west > east`` means the box crosses the 180th meridian."""
@@ -90,7 +92,9 @@ class ImportOptions(BaseModel):
 
     # Resources
     threads: int | None = Field(None, ge=1, description="At most the number of processors; default: chosen")
-    memory_limit: str = "4GB"
+    memory_limit: str | None = Field(
+        None, description="Such as 2GB; default: 4GB, or half of what the computer has if that is less"
+    )
 
     @field_validator("profile", mode="before")
     @classmethod
@@ -112,7 +116,7 @@ class ImportOptions(BaseModel):
     @classmethod
     def _threads_fit_the_computer(cls, value: int | None) -> int | None:
         # Every thread is really started, and some readers start as many processes: 100,000 would freeze a computer.
-        available = os.cpu_count() or 1
+        available = processors()
         if value is not None and value > available:
             raise ValueError(f"this computer has {available} processors, so use at most {available}")
         return value
@@ -156,6 +160,14 @@ class Licence:
     redistributable: bool | None = None  # None: unknown, treated as "no"
 
 
+@dataclass(frozen=True)
+class Origin:
+    """Where data comes from. None: nobody has said so."""
+
+    name: str | None = None
+    licence: Licence | None = None
+
+
 @dataclass(repr=False)
 class Inspection:
     """What a reader found out without reading everything. Must be cheap and must not write."""
@@ -173,6 +185,11 @@ class Inspection:
     notes: list[str] = field(default_factory=list)  # for the user to know
     source_name: str | None = None
     licence: Licence | None = None
+    # The sources one by one, if the files say themselves which they are, as exports of visualizAIR do. The two fields above
+    # then only sum them up, and what the user has said about source and licence is already in all three.
+    origins: list[Origin] = field(default_factory=list)
+    # The area to which the data was cut before, if the files say so.
+    area: Area | None = None
     row_estimate: int | None = None
     details: dict = field(default_factory=dict)  # reader-private; passed back to read()
 
@@ -228,6 +245,9 @@ class TrackData:
     # Called after points were consumed, because archives know these only at the end.
     aircraft: Callable[[], pa.Table | None] = lambda: None
     flights: Callable[[], pa.Table | None] = lambda: None
+    # The rows come from a finished recording, as in our own exports: what looks like a repeated position is real, and rows
+    # with the same flight key are one flight, however long the pause between them.
+    settled: bool = False
 
 
 @runtime_checkable

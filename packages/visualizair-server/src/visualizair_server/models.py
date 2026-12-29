@@ -300,7 +300,7 @@ class JobError(Model):
 
 class Job(Model):
     id: str
-    kind: Literal["analysis", "import", "attributes", "aero"]
+    kind: Literal["analysis", "import", "attributes", "aero", "export"]
     title: str
     state: Literal["waiting", "running", "done", "failed", "cancelled"]
     progress: float
@@ -461,6 +461,32 @@ class ShowRequest(Model):
     dataset: str = Field(description="path of its folder")
 
 
+# --- Export -----------------------------------------------------------------------------------------------------
+
+
+class ExportRequest(Model):
+    version: str = Field(max_length=100, description="that of the dataset for which the flights were chosen")
+    scope: AnalysisScope
+    format: Literal["parquet", "csv", "geojson", "traffic"]
+    level: Level
+    points: bool = Field(description="false: only the table of flights")
+    whole_flights: bool = Field(
+        description="all positions of the flights that pass, also those outside the limits"
+    )
+    filters: list[Annotated[str, Field(max_length=1000)]] = Field(
+        max_length=100, description="why these flights were chosen, in words, for whoever reads the files"
+    )
+
+
+class ExportPreview(Model):
+    flights: int
+    rows: int = Field(description="positions")
+    bytes: int = Field(description="about the size of the zip file")
+    unpacked: int = Field(description="about the size of the files in it")
+    redistributable: bool = Field(description="false also if it is not known")
+    licence: list[str] = Field(description="sources, licences and what follows from them, in sentences")
+
+
 # --- Import -----------------------------------------------------------------------------------------------------
 
 
@@ -526,6 +552,10 @@ class ImportSettings(Model):
     enabled: bool
     reason: str | None
     folders: list[str]
+    container: bool = Field(
+        description="the server runs in a container, where /import holds the files of the user"
+    )
+    example: str | None = Field(description="command that makes a recording to try the page with")
 
 
 # --- Aeronautical data ------------------------------------------------------------------------------------------

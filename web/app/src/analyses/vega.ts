@@ -2,6 +2,7 @@
 import embed, { type Result, type VisualizationSpec } from 'vega-embed';
 import type { Loader, LoggerInterface } from 'vega';
 import type { Spec } from './chartSpec';
+import { canvasWithNote, svgWithNote } from './sourceNote';
 
 export interface DrawnChart {
   /** Columns that should be drawn as numbers, but have none. */
@@ -56,8 +57,17 @@ export async function drawChart(
   };
 }
 
-/** The chart as a file. It is drawn anew, because paper is white, also when the page is dark. */
-export async function chartPicture(spec: Spec, config: Spec, format: 'svg' | 'png'): Promise<Blob> {
+/**
+ * The chart as a file, with source and licence below it. It is drawn anew, because paper is white, also when the page
+ * is dark.
+ */
+export async function chartPicture(
+  spec: Spec,
+  config: Spec,
+  format: 'svg' | 'png',
+  note: string,
+  fontFamily: string,
+): Promise<Blob> {
   const options = { ast: true, defaultStyle: false, actions: false, loader: NOTHING_FROM_OUTSIDE };
   const { view, finalize } = await embed(
     document.createElement('div'),
@@ -65,8 +75,10 @@ export async function chartPicture(spec: Spec, config: Spec, format: 'svg' | 'pn
     { ...options, config: { ...config, background: '#ffffff' } as never, logger: collector([]) },
   );
   try {
-    if (format === 'svg') return new Blob([await view.toSVG()], { type: 'image/svg+xml' });
-    const canvas = (await view.toCanvas(PNG_SCALE)) as HTMLCanvasElement;
+    if (format === 'svg')
+      return new Blob([svgWithNote(await view.toSVG(), note, fontFamily)], { type: 'image/svg+xml' });
+    const chart = (await view.toCanvas(PNG_SCALE)) as HTMLCanvasElement;
+    const canvas = canvasWithNote(chart, PNG_SCALE, note, fontFamily);
     return await new Promise((resolve, reject) =>
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The picture is too large')))),
     );

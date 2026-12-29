@@ -1,4 +1,4 @@
-"""Command line: ``visualizair inspect | import | info | run | attributes | plugin | aero``, and commands that other packages add.
+"""Command line: ``visualizair inspect | import | info | run | attributes | export | plugin | aero``, and commands that other packages add.
 
 A package adds a command with an entry point in the group ``visualizair.commands``: the name of the command, and a
 function that gets its parser, adds the arguments and sets ``run``. It is loaded only when the command is used.
@@ -21,6 +21,8 @@ import visualizair as vz
 
 from . import plugins
 from .aero import commands as aero_commands
+from .exports import command as export_command
+from .exports.terms import sources_of
 from .plugins import commands as plugin_commands
 from .sources.base import ImportOptions, Question, ReaderError
 
@@ -82,6 +84,9 @@ def _parser(wanted: str = "") -> argparse.ArgumentParser:
     plugin_commands.add_run(commands.add_parser("run", help="run an analysis on a dataset"), _ProgressLine)
     plugin_commands.add_attributes(
         commands.add_parser("attributes", help="show what a plugin knows about each flight"), _ProgressLine
+    )
+    export_command.add_export(
+        commands.add_parser("export", help="write flights and positions for other programs"), _ProgressLine
     )
     plugin_commands.add_plugin(commands.add_parser("plugin", help="list, create and check plugins"))
     aero_commands.add_aero(
@@ -304,12 +309,13 @@ def _print_dataset(dataset: vz.Dataset) -> None:
     )
     print("\nSources")
     for source in manifest["sources"]:
-        licence = source["licence"]["name"] if source["licence"] else "licence unknown"
-        print(
-            f"  {source['input_group']}: {source['name'] or 'unknown source'}, {licence}, {source['variant']}"
-        )
-        if source["licence"] and source["licence"]["attribution"]:
-            print(f"    Attribution: {source['licence']['attribution']}")
+        for origin in sources_of({"sources": [source]}):
+            licence = origin["licence"]["name"] if origin["licence"] else "licence unknown"
+            print(
+                f"  {source['input_group']}: {origin['name'] or 'unknown source'}, {licence}, {source['variant']}"
+            )
+            if origin["licence"] and origin["licence"]["attribution"]:
+                print(f"    Attribution: {origin['licence']['attribution']}")
     for note in dict.fromkeys(note for source in manifest["sources"] for note in source["notes"]):
         print(f"\nNote: {note}")
 

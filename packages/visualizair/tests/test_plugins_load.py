@@ -94,6 +94,26 @@ def test_a_folder_that_holds_no_plugin_is_named(tmp_path):
     ]
 
 
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="nobody can be kept out")
+def test_a_plugin_that_must_not_be_read_is_named_and_the_others_work(tmp_path):
+    """So it is with a folder of another user, and with the SELinux label of another container."""
+    write(tmp_path / "good", {"plugin.py": HEAD.format(id="good")})
+    closed = write(tmp_path / "closed", {"plugin.py": HEAD.format(id="closed")})
+    (tmp_path / "lost+found").mkdir(0)
+    closed.chmod(0)
+    try:
+        loaded = load([tmp_path])
+        assert own(loaded) == ["good"]
+        assert f"The folder {closed} cannot be read: Permission denied" in only_problem(loaded).message
+        with pytest.raises(PluginError, match="cannot be read"):
+            loaded.analysis("closed.it")
+        assert "cannot be read" in next(check_plugin(closed)).text
+        assert "cannot be read" in only_problem(load([closed])).message
+    finally:
+        closed.chmod(0o700)
+    assert own(load([tmp_path])) == ["closed", "good"]
+
+
 def test_a_plugin_can_be_left_out_with_a_reason(tmp_path):
     first = write(tmp_path / "first", {"plugin.py": HEAD.format(id="first")})
     second = write(tmp_path / "second", {"plugin.py": HEAD.format(id="second")})

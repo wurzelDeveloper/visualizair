@@ -98,7 +98,7 @@ FOUND = """
             FROM fields WHERE abs(latitude) < 89
         )
     ), near_ground AS MATERIALIZED (
-        SELECT flight_id, timestamp, any_value(groundspeed_ms) AS groundspeed_ms,
+        SELECT flight_id, timestamp, any_value(groundspeed_ms) AS groundspeed_ms, min(distance) AS nearest,
             arg_min(airport, distance) AS airport, arg_min(kind, distance) = 'heliport' AS heliport
         FROM (
             SELECT flight_id, timestamp, groundspeed_ms, airport, kind,
@@ -126,10 +126,12 @@ FOUND = """
         WHERE epoch(nearby.timestamp - before) > $same_contact_s
             AND NOT grounded AND rows.timestamp > before AND rows.timestamp < nearby.timestamp
     ), contacts AS (
-        -- Who was at a heliport came for it, however long the way to it led through the reach of an airport.
+        -- Who was at a heliport came for it, however long the way to it led through the reach of an airport. Of two
+        -- airports with as many points, mode takes the first one in the order.
         SELECT flight_id, coalesce(any_value(first_away) < min(timestamp), false) AS came,
             coalesce(any_value(last_away) > max(timestamp), false) AS left_again,
-            coalesce(mode(airport) FILTER (heliport), mode(airport)) AS airport,
+            coalesce(mode(airport ORDER BY nearest, airport) FILTER (heliport), mode(airport ORDER BY nearest, airport))
+                AS airport,
             min(timestamp) AS from_time, max(timestamp) AS to_time,
             coalesce(min(groundspeed_ms) < $stopped_ms, false)
                 OR epoch(max(timestamp) - min(timestamp)) >= $stopped_s AS stopped

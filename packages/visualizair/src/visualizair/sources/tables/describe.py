@@ -6,8 +6,10 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from visualizair.sources.base import ImportOptions, InputColumn, Inspection, Licence, Question
+from visualizair.exports.about import ABOUT, about_of, area_of, origins_of
+from visualizair.sources.base import Area, ImportOptions, InputColumn, Inspection, Licence, Origin, Question
 from visualizair.sources.profiles import (
+    EXPORT_ROLES,
     FLIGHT_ROLES,
     REQUIRED_ROLES,
     ROLES,
@@ -20,6 +22,9 @@ from visualizair.sources.profiles import (
 from visualizair.sources.units import CHOICES, UnitChoice
 
 from .parts import Part
+from .sql import EPOCH_UNITS
+
+UNKNOWN = "unknown source"
 
 Choices = dict[str, dict[str, UnitChoice]]  # role -> file -> unit
 
@@ -76,22 +81,70 @@ def _missing_columns(profile: Profile, parts: list[Part]) -> list[str]:
 
 
 def set_origin(inspection: Inspection, parts: list[Part], options: ImportOptions) -> None:
-    """Source and licence: the user's word, else that of the detected layout. Of several licences the strictest."""
-    profiles: list[Profile] = [
-        named_profile(options.profile or name) for name in {part.profile for part in parts}
-    ]
-    sources = sorted({profile.source_name for profile in profiles if profile.source_name})
-    inspection.source_name = options.source_name or " and ".join(sources) or None
-    if options.licence:
-        inspection.licence = Licence(options.licence)
-        return
-    # If the user names another source, the licence the profile knows is not the right one.
-    licences = [
-        p.licence for p in profiles if not options.source_name or p.source_name == options.source_name
-    ]
-    restricted = [licence for licence in licences if licence and licence.redistributable is False]
-    inspection.licence = (
-        next(iter(restricted or licences), None) if restricted or None not in licences else None
+    """Source and licence: the user's word, else those of the detected layout. What an export says about its own is no
+    guess, so there the user's word only fills what is missing."""
+    stated = Licence(options.licence) if options.licence else None
+    origins: list[Origin] = []
+    known: set[str] = set()
+    missing: set[str] = set()
+    exported = False
+    areas: set[Area | None] = set()
+    for part in parts:
+        profile = named_profile(options.profile or part.profile)
+        for folder in sorted({file.parent for file in part.files}):
+            about = about_of(folder)
+            areas.add(area_of(about) if about else None)
+            if about is not None:
+                exported = True
+                for origin in origins_of(about) or [Origin()]:
+                    origins.append(Origin(_named(options.source_name, origin.name), origin.licence or stated))
+                    if stated and origin.licence:
+                        known.add(origin.licence.name)
+                continue
+            # If the user names another source, the licence the profile knows is not the right one.
+            is_other = options.source_name not in (None, profile.source_name)
+            licence = stated or (None if is_other else profile.licence)
+            origins.append(Origin(options.source_name or profile.source_name, licence))
+            if options.licence:
+                continue
+            if part.exported:
+                missing.add(
+                    f"This is an export of visualizAIR, but the file {ABOUT} with its source and licence is not next to it. Put "
+                    "it there, or state source and licence."
+                )
+            elif not (profile.source_name or options.source_name):
+                missing.add(
+                    "The file does not say where the data comes from. State source and licence if you know them."
+                )
+    inspection.notes += sorted(missing)
+    if known:
+        inspection.notes.append(
+            f"The licence that the export itself states is kept, not the one that you have given: {'; '.join(sorted(known))}."
+        )
+    origins = list(dict.fromkeys(origins))
+    names = dict.fromkeys(origin.name or UNKNOWN for origin in origins)
+    inspection.source_name = options.source_name or (" and ".join(names) if set(names) != {UNKNOWN} else None)
+    inspection.licence = _strictest(origins)
+    inspection.origins = origins if exported else []
+    inspection.area = areas.pop() if len(areas) == 1 else None
+
+
+def _named(name: str | None, source: str | None) -> str | None:
+    """The user's name for an export does not hide who has recorded the data."""
+    return f"{name} ({source})" if name and source and name != source else name or source
+
+
+def _strictest(origins: Sequence[Origin]) -> Licence | None:
+    """All licences as one. None if one is missing, unless another one forbids to pass the data on anyway."""
+    licences = [origin.licence for origin in origins]
+    allowed = [licence and licence.redistributable for licence in licences]
+    if len(set(licences)) == 1 or (None in licences and False not in allowed):
+        return licences[0] if None not in licences else None
+    return Licence(
+        "; ".join(f"{o.name or UNKNOWN}: {o.licence.name if o.licence else 'unknown'}" for o in origins),
+        " ".join(dict.fromkeys(licence.attribution for licence in licences if licence)).strip(),
+        " ".join(dict.fromkeys(licence.url for licence in licences if licence)).strip(),
+        False if False in allowed else True if all(allowed) else None,
     )
 
 
@@ -113,10 +166,15 @@ def missing_role_questions(parts: list[Part]) -> list[Question]:
 
 
 def free_roles(parts: list[Part], questions: list[Question]) -> dict[str, tuple[str, ...]]:
-    """What a further column could be. Columns about flights mean something only all together, so they are not offered."""
+    """What a further column could be. Columns about flights mean something only all together, so they are not offered,
+    and neither is what only our exports have."""
     taken = {role for part in parts for role in part.roles}
     asked = {question.key for question in questions if question.option == "columns"}
-    return {role: CHOICES.get(role, ()) for role in ROLES if role not in {*taken, *asked, *FLIGHT_ROLES}}
+    return {
+        role: CHOICES.get(role, ())
+        for role in ROLES
+        if role not in {*taken, *asked, *FLIGHT_ROLES, *EXPORT_ROLES}
+    }
 
 
 def altitude_notes(roles: dict[str, tuple[str, ...]], columns: list[str]) -> list[str]:
@@ -209,6 +267,8 @@ def describe_columns(parts: list[Part], choices: Choices) -> list[InputColumn]:
                 continue
             for file in map(str, part.files):
                 unit, why = None, part.time_formats.get(role, "")
+                if why in EPOCH_UNITS:
+                    unit, why = why, "counted from 1970"
                 if role in UNIT_ROLES:
                     unit, why = choices[role][file].unit, choices[role][file].evidence
                 evidence[role, part.roles[role].column, unit][why] += 1

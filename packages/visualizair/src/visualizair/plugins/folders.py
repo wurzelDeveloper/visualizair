@@ -14,6 +14,11 @@ def config_folder() -> Path:
     return default_path().parent
 
 
+def plugins_folder() -> Path:
+    """Own plugins. In a container it is a link to where the user has put them, and messages name that place."""
+    return (config_folder() / "plugins").resolve()
+
+
 def data_folder() -> Path:
     """What the program must not lose."""
     return _folder("XDG_DATA_HOME", ".local/share")

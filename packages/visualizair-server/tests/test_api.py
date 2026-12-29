@@ -53,6 +53,19 @@ def test_datasets(client, data):
     assert detail["manifest"]["format"] == "visualizair-dataset"
 
 
+def test_an_export_that_was_imported_again_names_all_its_sources(client, data, settings):
+    file = data / "small day" / "manifest.json"
+    manifest = json.loads(file.read_text())
+    licence = {"name": "ODbL-1.0", "attribution": "By X", "url": "", "redistributable": True}
+    manifest["sources"][0]["origins"] = [{"name": "X", "licence": licence}, {"name": None, "licence": None}]
+    file.write_text(json.dumps(manifest))
+    settings.library.refresh()
+    assert client.get(DS).json()["sources"] == [
+        {"name": "X", "licence": "ODbL-1.0", "attribution": "By X", "url": None},
+        {"name": None, "licence": None, "attribution": None, "url": None},
+    ]
+
+
 def test_a_page_can_load_everything(client, data):
     dataset = vz.open(data / "small day")
     flights = read(client.get(f"{DS}/flights.arrow"))
@@ -292,7 +305,10 @@ def test_the_watch_goes_on_after_a_damaged_dataset(settings, client, data, monke
         (data.parent / "damaged").rename(data / "damaged")
         while len(calls) < 6:
             time.sleep(0.05)
-        settings.style.write_text("version = 1\n")
+        # In one step: an empty file on the way would be one change more.
+        saved = data.parent / "style.toml.new"
+        saved.write_text("version = 1\n")
+        saved.replace(settings.style)
         assert socket.receive_json() == {"type": "style"}
         shutil.copytree(data / "small day", data / "good")
         assert socket.receive_json() == {"type": "datasets"}

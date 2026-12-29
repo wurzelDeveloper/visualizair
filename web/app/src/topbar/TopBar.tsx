@@ -21,10 +21,14 @@ interface TopBarProps {
   onImport: (() => void) | null;
   /** 0 to 1 while an import runs. */
   importing: number | null;
+  onExport: () => void;
+  /** 0 to 1 while an export runs. */
+  exporting: number | null;
 }
 
 export function TopBar(props: TopBarProps) {
-  const { datasets, current, sidebar, onSidebar, onOpen, onHelp, onNotice, onImport, importing } = props;
+  const { datasets, current, sidebar, onSidebar, onOpen, onHelp, onNotice } = props;
+  const { onImport, importing, onExport, exporting } = props;
   const viewer = useViewer();
   return (
     <header className="topbar">
@@ -36,6 +40,11 @@ export function TopBar(props: TopBarProps) {
       {importing !== null && (
         <button type="button" className="quiet" onClick={onImport ?? undefined}>
           Importing {Math.floor(importing * 100)} %
+        </button>
+      )}
+      {current && exporting !== null && (
+        <button type="button" className="quiet" onClick={onExport}>
+          Exporting {Math.floor(exporting * 100)} %
         </button>
       )}
       <span className="spacer" />

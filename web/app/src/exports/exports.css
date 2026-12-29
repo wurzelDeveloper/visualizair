@@ -1,0 +1,50 @@
+.export-form fieldset {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.export-form legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+.export-form fieldset label {
+  display: grid;
+  grid-template-columns: auto 64px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.export-form input[type='radio'] {
+  margin: 0;
+  accent-color: var(--accent);
+  transform: translateY(2px);
+}
+.export-form .segments {
+  margin-left: 21px;
+}
+.export-form .amount {
+  font-weight: 600;
+}
+.terms {
+  overflow-wrap: anywhere;
+}
+.import-form .terms.warning {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding-left: 10px;
+  border-left: 3px solid var(--warning);
+}
+.terms.warning .icon {
+  margin-top: 2px;
+  color: var(--warning);
+}
+.terms.warning .first {
+  font-weight: 600;
+}
+.terms > div {
+  display: grid;
+  gap: 4px;
+}

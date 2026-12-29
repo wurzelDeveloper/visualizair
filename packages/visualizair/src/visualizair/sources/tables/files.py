@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pyarrow import dataset as arrow_dataset
 
+from visualizair.exports.about import about_of, positions_of
 from visualizair.sources.base import ReaderError
 
 #: Documented column order of OpenSky's state vectors, for exports of the Trino command line, which have no header.
@@ -55,10 +56,9 @@ def list_files(inputs: Iterable[Path]) -> list[Path]:
     found: list[Path] = []
     for path in map(Path, inputs):
         if path.is_dir():
-            inside = (p for p in path.rglob("*") if p.is_file())
-            found += sorted(
-                p for p in inside if not any(s.startswith(".") for s in p.relative_to(path).parts)
-            )
+            inside = sorted(p for p in path.rglob("*") if p.is_file())
+            inside = [p for p in inside if not any(s.startswith(".") for s in p.relative_to(path).parts)]
+            found += _without_companions(inside)
         elif path.is_file():
             found.append(path)
         else:
@@ -66,7 +66,27 @@ def list_files(inputs: Iterable[Path]) -> list[Path]:
     return list(dict.fromkeys(found))
 
 
+def _without_companions(files: list[Path]) -> list[Path]:
+    """Of our own exports only the file with the positions. The list of flights beside it is made again from them."""
+    exports = {
+        folder: positions_of(folder)
+        for folder in {file.parent for file in files}
+        if about_of(folder) is not None
+    }
+    for folder, positions in exports.items():
+        if positions is None:
+            raise ReaderError(
+                f"{folder} is an export of visualizAIR without a table of positions, so it cannot be imported. Export again as "
+                "parquet or csv, with positions."
+            )
+    return [file for file in files if file.parent not in exports or file == exports[file.parent]]
+
+
 _OTHER_FORMATS = (
+    (
+        b"PK\x03\x04",
+        "it is a zip file. Unpack it and import the folder. If it is an Excel table, save it as CSV",
+    ),
     (b"\x28\xb5\x2f\xfd", "it is compressed with zstd. Decompress it first, or use gzip"),
     (b"BZh", "it is compressed with bzip2. Decompress it first, or use gzip"),
     (b"\xfd7zXZ", "it is compressed with xz. Decompress it first, or use gzip"),

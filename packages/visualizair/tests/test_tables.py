@@ -7,6 +7,7 @@ import datetime as dt
 import gzip
 import math
 import pickle
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import pytest
 import visualizair as vz
 from visualizair.model import FT, FT_MIN, KT, POINT_SCHEMA
 from visualizair.sources.base import ImportOptions, ReadContext, ReaderError
+from visualizair.sources.profiles import UNIT_ROLES
 from visualizair.sources.tables import TableReader
 from visualizair.sources.tables.files import STATE_VECTOR_COLUMNS
 
@@ -158,7 +160,9 @@ def read(con, inspect, tmp_path):
 
 
 def units(inspection) -> dict[str, str | None]:
-    return {column.role: column.unit for column in inspection.columns if column.unit}
+    return {
+        column.role: column.unit for column in inspection.columns if column.role in UNIT_ROLES and column.unit
+    }
 
 
 def text(inspection) -> str:
@@ -238,6 +242,12 @@ def test_table_without_speed_is_accepted(tmp_path, read, inspect):
     assert len(rows) == 1600 and "position_age_s" not in rows[0]
 
 
+def test_the_unit_of_a_time_as_a_number_is_a_unit_and_no_reason(tmp_path, inspect):
+    file = write(tmp_path / "a.parquet", flights())
+    (time,) = [column for column in inspect(file).columns if column.role == "time"]
+    assert (time.unit, time.evidence) == ("s", "counted from 1970")
+
+
 def test_unit_in_the_column_name_is_used(tmp_path, inspect):
     names = {"altitude": "altitude_m", "groundspeed": "groundspeed_ms", "vertical_rate": "vertical_rate_ms"}
     inspection = inspect(
@@ -257,6 +267,10 @@ def test_named_source_and_licence(tmp_path, inspect):
     assert inspect(file, source_name="OpenSky Network").licence.redistributable is False
     assert inspect(file, source_name="My receiver").licence is None
     assert inspect(file, licence="CC BY 4.0").licence.name == "CC BY 4.0"
+
+    unknown = write(tmp_path / "b.csv", flights())
+    assert "does not say where the data comes from" in text(inspect(unknown))
+    assert "does not say where" not in text(inspect(unknown, source_name="My receiver"))
 
 
 def test_own_profile_by_path(tmp_path, read, inspect):
@@ -800,6 +814,10 @@ def test_other_files(tmp_path, inspect):
     (tmp_path / "cut.parquet").write_bytes(whole[: len(whole) // 2])
     with pytest.raises(ReaderError, match="cut.parquet is damaged or incomplete"):
         inspect(tmp_path / "cut.parquet")
+    with zipfile.ZipFile(tmp_path / "export.zip", "w") as archive:
+        archive.write(tmp_path / "cut.parquet")
+    with pytest.raises(ReaderError, match="export.zip: it is a zip file. Unpack it and import the folder"):
+        inspect(tmp_path / "export.zip")
     (tmp_path / "a.h5").write_bytes(b"\x89HDF\r\n")
     with pytest.raises(ReaderError, match="HDF5 is not supported"):
         inspect(tmp_path / "a.h5")

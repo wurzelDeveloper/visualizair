@@ -156,6 +156,27 @@ def test_a_low_pass_and_a_touch_and_go_are_no_landings(found):
     )
 
 
+def test_the_times_of_circuits_are_not_those_of_the_laps_beside_them(found):
+    """Take-off after 40 s, two touch-and-goes, landing after 760 s. The runway is the same each time, four minutes apart."""
+
+    def lap(
+        start,
+    ):  # from lift-off 1,500 m beyond the threshold until just before the wheels touch 300 m beyond it
+        return (
+            *((start, 1500, 0, 0), (start + 50, 4000, 0, 200), (start + 70, 4000, -1200, 270)),
+            *((start + 160, -1500, -1200, 270), (start + 190, -1500, 0, 100), (start + 220, 300, 0, 2)),
+            (start + 224, 450, 0, 0),
+        )
+
+    flown = (*ROLL, *lap(40)[1:], (280, 1500, 0, 0), *lap(280)[1:], (520, 1500, 0, 0), *lap(520)[1:])
+    corners = (*flown, (770, 1300, 0, 0), (800, 1310, 200, 0))
+    kinds, table, _ = found(flight("aa0001", 0, "EDHL", "25", *corners))
+    assert kinds == [("take-off", "EDHL", "25"), ("landing", "EDHL", "25")]
+    take_off, landing = ((row["time"] - T0).total_seconds() for row in table)
+    assert abs(take_off - 40) < 8
+    assert abs(landing - 735) < 4  # over the threshold
+
+
 def test_a_turn_right_after_the_take_off(found):
     """Weeze has one runway, so one point near its end is enough. With several, such a turn can lead anywhere."""
     turn = ((0, 2600, 0, 120), (4, 2900, 20, 160), (60, 6000, 3500, 700), (240, 6500, 18_000, 2500))

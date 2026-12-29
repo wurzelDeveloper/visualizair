@@ -236,6 +236,7 @@
   margin: 20px 0 4px;
 }
 .welcome p + p,
+.welcome button + p,
 .welcome p + button {
   margin-top: 8px;
 }

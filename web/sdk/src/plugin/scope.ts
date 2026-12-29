@@ -60,6 +60,12 @@ export class Scopes {
   }
 }
 
+/**
+ * What is chosen now, for an export. Null while it is not known which flights that are, as in `Scopes.of`.
+ */
+export const chosenScope = (open: OpenDataset, state: Readonly<ViewerState>): AnalysisScope | null =>
+  new Scopes().of(null, open, state);
+
 /** One bit per flight, the lowest first, as base64; null if all are in. */
 export function flightBits(visible: Uint8Array): string | null {
   if (visible.every((flag) => flag === 1)) return null;

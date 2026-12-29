@@ -72,11 +72,14 @@ class Stage:
     labels: dict[str, str] = field(default_factory=dict)  # column -> name as first seen
     aircraft: list[pa.Table] = field(default_factory=list)
     flights: list[pa.Table] = field(default_factory=list)
+    settled: list[int] = field(default_factory=list)  # numbers of groups, see TrackData
 
     def add(self, number: int, data: TrackData) -> None:
         """Consume the output of a reader for input group ``number``."""
         failures: list[BaseException] = []
         register_points(self.con, data, failures)
+        if data.settled:
+            self.settled.append(number)
         target = self.folder / f"group={number}"
         try:
             self.con.execute(

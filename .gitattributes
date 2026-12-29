@@ -1,0 +1,2 @@
+# The same line ends everywhere: a script with Windows line ends does not start in the container.
+* text=auto eol=lf

@@ -4,7 +4,9 @@ A plugin adds your own analysis to visualizAIR: some Python and SQL that turns f
 the map. You need to know Python. You do not need to know anything about web pages.
 
 You can work in a notebook, in the shell or in the page, with the same code. All examples below run as they are; replace
-`my-data` with the folder of your dataset. How to make one is in the [guide of the engine](../packages/visualizair/README.md).
+`my-data` with the folder of your dataset. [Getting started](getting-started.md) shows how to get one: an invented day in
+one command, or your own files. With Docker, your plugins belong in the folder that you mount at
+[`/plugins`](docker.md#plugins-and-style).
 
 1. [Your first plugin](#your-first-plugin)
 2. [Try it in a notebook](#try-it-in-a-notebook)
@@ -68,7 +70,8 @@ visualizair serve my-data --plugins aircraft-types
 Leave the page open and change `plugin.py`. When you save it, the page uses the new version.
 
 To have the plugin always there without `--plugins`, move the folder to `~/.config/visualizair/plugins/`, on Windows to
-`%APPDATA%\visualizair\plugins\`. `visualizair plugin list` shows all plugins and what is wrong with them.
+`%APPDATA%\visualizair\plugins\`. `visualizair plugin list` shows all plugins and what is wrong with them,
+also those whose folder cannot be read.
 
 For a larger example to start from, with a layer, a chart and parameters, let the program write one:
 
@@ -122,7 +125,8 @@ result = vz.run("density.map", ds, width_km=10)
 movements = vz.run("airports.movements", ds).table("movements").arrow
 ```
 
-In the shell, `--set` gives a parameter and `--out` writes CSV, Parquet and the charts into a folder:
+In the shell, `--set` gives a parameter and `--out` writes CSV, Parquet and the charts into a folder. `about.json` in it names
+the source of the data, its licence and the filters:
 
 ```sh
 visualizair run density.map my-data --set width_km=10 --out density

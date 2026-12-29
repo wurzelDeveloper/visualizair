@@ -31,7 +31,7 @@ from .airports import views as airport_views
 from .hexagons import MACROS as HEXAGON_MACROS
 from .model import FT, FT_MIN, KT
 from .sources.base import Area, ReaderError
-from .sql import MACROS, in_area, literal, parquet
+from .sql import MACROS, in_area, literal, parquet, switch_off_progress_bar
 
 if TYPE_CHECKING:
     from .plugins.recurring import Recurring
@@ -114,6 +114,7 @@ class Dataset:
         if self.manifest.get("format_version", 0) > FORMAT_VERSION:
             raise ReaderError(f"{self.path} was written by a newer version of visualizair. Please update.")
         self._database = duckdb.connect()
+        switch_off_progress_bar(self._database)
         self._database.execute(f"SET temp_directory = {literal(str(_spill_folder()))}")
         self._threads = threading.local()
         #: Changes with every import, None if somebody has just removed the dataset.

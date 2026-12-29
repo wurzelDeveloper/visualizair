@@ -8,6 +8,7 @@ from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from visualizair.exports.files import original_name
 from visualizair.model import POINT_SCHEMA
 from visualizair.sources.base import ImportOptions
 from visualizair.sources.profiles import (
@@ -46,6 +47,7 @@ class Part:
     time_formats: dict[str, str] | None = None  # role -> see _time_format
     units: dict[str, str] | None = None
     sampled: bool = False  # inspect has seen only the beginning of the files
+    exported: bool = False  # see Profile.exported
 
     def column(self, role: str) -> str:
         return ident(self.roles[role].column)
@@ -86,6 +88,7 @@ def map_file(table: TableFile, options: ImportOptions) -> Part:
             raise UnusableTable(f"it does not fit the profile {profile.name}: {problem}")
     else:
         profile = fitting_profiles(kinds)[0]
+    exported = profile.exported and not options.columns  # with other columns nothing is certain any more
     roles = {
         role: mapped
         for role, mapped in map_roles(profile, kinds, options.columns).items()
@@ -97,7 +100,7 @@ def map_file(table: TableFile, options: ImportOptions) -> Part:
             raise UnusableTable(
                 f"the column {column!r} cannot be used as {role}, because it holds: {kinds[column]}"
             )
-    if not {"flight_start", "flight_end"} <= roles.keys():
+    if not {"flight_start", "flight_end"} <= roles.keys() and not exported:
         for role in FLIGHT_ROLES:
             roles.pop(role, None)
     if "latitude" not in roles and "longitude" not in roles:
@@ -106,14 +109,15 @@ def map_file(table: TableFile, options: ImportOptions) -> Part:
             "per position, with columns for time, latitude and longitude. If they have names that nobody can guess, name "
             "them in a shell: visualizair import FILE --out FOLDER --column latitude=Y --column longitude=X"
         )
-    key = next((name for name in kinds if options.key and name.lower() == options.key.lower()), None)
+    wanted = options.key or ("track_key" if exported else "")
+    key = next((name for name in kinds if name.lower() == wanted.lower()), None)
     if key and "source_flight" in roles and roles["source_flight"].column == key:
         del roles["source_flight"]  # it would only repeat the key
     # The emitter category only tells vehicles from aircraft. The column itself stays, as it may mean something else.
     used = {mapped.column for role, mapped in roles.items() if role != "emitter_category"} | {key}
     ignored = {name.lower() for name in profile.ignore}
     extras = {
-        name: _extra_name(name)
+        name: _extra_name(original_name(name) if exported and table.csv else name)
         for name in kinds
         if name not in used and name.lower() not in ignored and not INDEX_COLUMN.fullmatch(name)
     }
@@ -127,15 +131,16 @@ def map_file(table: TableFile, options: ImportOptions) -> Part:
         kinds=kinds,
         extras=extras,
         key=key,
+        exported=exported,
     )
 
 
 def _can_hold(role: str, kind: str) -> bool:
     if role in TIME_ROLES:
         return kind in ("timestamp", "timestamp with zone", "integer", "float", "text")
-    if role in NUMBER_ROLES:
+    if role in (*NUMBER_ROLES, "position_age"):
         return kind in ("integer", "float", "text")
-    if role == "on_ground":
+    if role in ("on_ground", "gap_before"):
         return kind in ("bool", "integer", "text")
     return kind in ("text", "integer", "float")
 

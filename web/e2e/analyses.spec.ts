@@ -181,6 +181,14 @@ test('shows the flights of an airport, and all again', async ({ page, viewer }) 
   await large.getByRole('button', { name: 'Save the table' }).click();
   await page.getByRole('link', { name: /CSV/ }).click();
   expect(readFileSync(await (await download).path(), 'utf8')).toContain('EDDH');
+  // Where the numbers come from has no place in a CSV file, so it can be saved beside it.
+  const source = page.waitForEvent('download');
+  await large.getByRole('button', { name: 'Save the table' }).click();
+  await page.getByRole('button', { name: 'Source and licence, as text' }).click();
+  expect((await source).suggestedFilename()).toBe('Arrivals and departures airports source.txt');
+  expect(readFileSync(await (await source).path(), 'utf8')).toContain(
+    'Source: Invented flights\nLicence: CC0-1.0',
+  );
   await large.getByRole('button', { name: 'Close' }).click();
   await expect(large).toHaveCount(0);
 });
@@ -212,7 +220,12 @@ test('checks the parameters of a plugin before it runs', async ({ page, viewer, 
   await page.getByRole('button', { name: /^SVG/ }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('High flights By hour.svg');
-  expect(readFileSync(await file.path(), 'utf8')).toMatch(/^<svg.*fill="#ffffff"/s);
+  const drawing = readFileSync(await file.path(), 'utf8');
+  expect(drawing).toMatch(/^<svg.*fill="#ffffff"/s);
+  // A paper has to name them.
+  expect(drawing.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')).toContain(
+    'Data: Invented flights (CC0-1.0).',
+  );
 });
 
 test('draws a layer of a plugin, shows its panel, and takes new versions of both', async ({

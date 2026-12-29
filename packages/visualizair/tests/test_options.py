@@ -1,16 +1,16 @@
 import datetime as dt
-import os
 from pathlib import Path
 
 import pytest
 
 import visualizair as vz
+from visualizair.limits import processors
 from visualizair.sources import ImportOptions, ReaderError
 
 
 def test_threads_are_limited_to_the_processors_of_this_computer(tmp_path):
     # Never start an import here: without the limit it would start this many threads.
-    limit = os.cpu_count() or 1
+    limit = processors()
     assert ImportOptions(threads=limit).threads == limit
     with pytest.raises(ValueError, match="at most"):
         ImportOptions(threads=limit + 1)

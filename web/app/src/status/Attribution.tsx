@@ -3,6 +3,7 @@ import { aeroSourceText, shownSets, titleWithSource } from '../airspace/sets';
 import { useAero } from '../airspace/useAero';
 import { useStateKey, useViewer } from '../hooks';
 import { Popover } from '../ui/Popover';
+import { dataText } from './dataText';
 
 /** Source and licence of the data, always in sight. Some licences are whole sentences: a click shows all of them. */
 export function Attribution({ detail }: { detail: DatasetDetail }) {
@@ -55,14 +56,6 @@ export function Attribution({ detail }: { detail: DatasetDetail }) {
       {hasBundledMap && <span className="map-source">Map: Natural Earth</span>}
     </div>
   );
-}
-
-/** "Data: adsb.lol (ODbL-1.0)" */
-function dataText({ sources }: DatasetDetail): string {
-  const summary = sources.map(
-    ({ name, licence }) => `${name ?? 'unnamed source'} (${licence ?? 'licence not stated'})`,
-  );
-  return `Data: ${summary.length > 0 ? summary.join(', ') : 'source not stated'}`;
 }
 
 /** Everything that has to be named, for a picture that leaves the page. */

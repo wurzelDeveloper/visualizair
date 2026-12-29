@@ -38,7 +38,7 @@ class Guard:
         """
         self._app = app
         self._token = token.encode()
-        self._cookie = f"visualizair-{port}"
+        self._port = port
         self._names = {"localhost", host.lower()} - {"0.0.0.0", "::"}
         self._only_here = host in ("localhost", "127.0.0.1", "::1")
         self._hosts = hosts
@@ -92,23 +92,29 @@ class Guard:
         # Browsers always send an origin here. Programs do not, but they have to show the token itself.
         if not reads_only and not (bearer if origin is None else origin.lower() == f"http://{host.lower()}"):
             return _problem(403, "This request comes from another website and was refused.")
-        known = bearer or self._is_token(self._cookie_value(headers))
+        known = bearer or self._is_token(self._cookie_value(headers, self._cookie(host)))
         path = scope["path"]
         if path in _PAGE:
             query = parse_qsl(scope["query_string"].decode("latin-1"), keep_blank_values=True)
             given = [value for name, value in query if name == "token"]
             if given and self._is_token(given[0]):
-                return self._welcome([pair for pair in query if pair[0] != "token"])
+                return self._welcome([pair for pair in query if pair[0] != "token"], self._cookie(host))
             return None if known else HTMLResponse(LOCKED_PAGE, 401)
         # The program files of the page and the bundled map are the same for everyone. Data is below /api only.
         if known or not (path == "/api" or path.startswith("/api/")):
             return None
         return _problem(401, "Not signed in. Open the address that 'visualizair serve' printed.")
 
-    def _welcome(self, query: list[tuple[str, str]]) -> Response:
+    def _cookie(self, host: str) -> str:
+        """Browsers do not tell ports apart, so the name of the cookie does: of the port that the browser uses, because
+        two containers can both have 8765 inside."""
+        port = host.rpartition(":")[2]
+        return f"visualizair-{port if port.isdecimal() else self._port}"
+
+    def _welcome(self, query: list[tuple[str, str]], cookie: str) -> Response:
         """Exchange the token in the address for a cookie, so that it does not stay in the address bar."""
         response = RedirectResponse("/" + (f"?{urlencode(query)}" if query else ""), 303)
-        response.set_cookie(self._cookie, self._token.decode(), httponly=True, samesite="strict", path="/")
+        response.set_cookie(cookie, self._token.decode(), httponly=True, samesite="strict", path="/")
         response.headers["cache-control"] = "no-store"
         return response
 
@@ -127,12 +133,13 @@ class Guard:
     def _is_token(self, value: str) -> bool:
         return hmac.compare_digest(value.encode("utf-8", "replace"), self._token)
 
-    def _cookie_value(self, headers: Headers) -> str:
+    @staticmethod
+    def _cookie_value(headers: Headers, wanted: str) -> str:
         """Read by hand: ``http.cookies`` gives up at the first cookie it does not understand, and the cookies of all
         programs on this computer arrive here, because browsers do not tell ports apart."""
         for cookie in headers.get("cookie", "").split(";"):
             name, _, value = cookie.strip().partition("=")
-            if name == self._cookie:
+            if name == wanted:
                 return value
         return ""
 

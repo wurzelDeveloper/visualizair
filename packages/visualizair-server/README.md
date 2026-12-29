@@ -3,12 +3,13 @@
 Shows datasets of the [engine](../visualizair/README.md) in the browser. It runs on your computer and serves the page,
 the tracks, the background map, the style and your saved views.
 
+[Getting started](../../docs/getting-started.md) shows how to install and use it, [the guide](../../docs/guide.md) what the page can
+do, and [Docker](../../docs/docker.md) how it runs in a container. This is the reference.
+
 ## Start
 
 ```sh
-cd packages/visualizair-server
-uv venv && uv pip install -e ../visualizair -e .
-.venv/bin/visualizair serve my-datasets
+visualizair serve my-datasets
 ```
 
 This prints an address with a token and opens it. Without a path, the current folder is searched. A path can be one
@@ -40,14 +41,24 @@ looks for changes once a second, so a saved file is in use at once. [The guide](
 write one.
 
 Analyses, attributes of flights and imports run in processes of their own: up to two calculations and one import or
-download at a time, the others wait. They have a lower priority, get at most 6 threads and 4 GB for DuckDB, and end with the server. A plugin that crashes,
-hangs or prints without end stops only its own process.
+download at a time, the others wait. They have a lower priority, get at most 6 threads and 4 GB for DuckDB, less on small computers and in containers with a limit,
+and end with the server. A plugin that crashes, hangs or prints without end stops only its own process.
 
 Attributes of flights, such as the runways that were used, are calculated once for the whole recording. The page gets
 the complete table and filters by itself.
 
 Results are kept in `visualizair/results` in your cache folder (`~/.cache` on Linux), up to 2 GB, the longest unused
 go first. The same analysis with the same filters is then there at once. The folder can be deleted at any time.
+
+## Exports
+
+**Export** in the page writes what the filters leave as one zip file. What is in it says the
+[README of the engine](../visualizair/README.md#export-flights-and-positions). One export runs at a time, with two threads, so that the
+map stays smooth. A day with 6 million positions takes 4 seconds as Parquet (162 MB) and 18 as CSV (162 MB, 850 MB
+unpacked, and both need room for a moment).
+
+Finished files wait for their download in `visualizair/exports` in your cache folder, readable by you only: at most 10 GB, at most 24
+hours, and not longer than the server runs.
 
 ## Aeronautical data
 
@@ -78,7 +89,7 @@ Rebuild it with `python scripts/build_basemap.py FOLDER-FOR-DOWNLOADS`. Licences
 Any website open in the same browser can send requests to this server. Therefore:
 
 - Data needs the token. It is new at every start, moves into a cookie that scripts cannot read, and also works as
-  `Authorization: Bearer ...` for your own programs. `VISUALIZAIR_TOKEN` sets a fixed one, for development and containers.
+  `Authorization: Bearer ...` for your own programs. `VISUALIZAIR_TOKEN` sets a fixed one with at least 16 characters.
 - Only requests to `localhost` or an address in numbers are answered, which stops websites that rename themselves to
   your computer.
 - Searching, saving and the event channel need the server's own page as origin, or the token itself.
@@ -110,20 +121,24 @@ search = {"airspace": {"set": newest, "uid": "..."}, "recurring": mornings}
 api.post("/datasets/germany/flights/search", json=search).json()["flights"]
 ```
 
-A download, an import or a calculation answers with a job. `GET /api/jobs/{id}` says how far it is and `DELETE` cancels
+A download, an import, an export or a calculation answers with a job. `POST /api/datasets/{id}/exports` starts an export, the `result`
+of its job is a number, and `GET /api/exports/{number}.zip` is the file. `GET /api/jobs/{id}` says how far it is and `DELETE` cancels
 it; `/api/events` sends every change.
 
 ## Develop
 
+In this folder:
+
 ```sh
-uv pip install pytest ruff httpx
-.venv/bin/python -m pytest
-.venv/bin/ruff check && .venv/bin/ruff format --check
-.venv/bin/python scripts/api_types.py            # after a change of the interface: web/sdk/src/api.gen.ts
-.venv/bin/python scripts/api_types.py --check    # is it current, and does it agree with the types of the page?
+uv sync
+uv run pytest
+uv run ruff check && uv run ruff format --check
+uv run python scripts/api_types.py            # after a change of the interface: web/sdk/src/api.gen.ts
+uv run python scripts/api_types.py --check    # is it current, and does it agree with the types of the page?
 ```
 
-The page is built with `npm run build` in the root of the repository. This also writes `THIRD-PARTY-NOTICES.txt`, the
+The page is built with `npm ci --ignore-scripts && npm run build` in the root of the repository. Without it, the server says that the
+page is not built, and a package cannot be made. This also writes `THIRD-PARTY-NOTICES.txt`, the
 licences of all programs, fonts and map data in the page; it is part of the wheel and linked in the help. For work on
 the page, start the server with a fixed token and run `npm run dev`; [`vite.config.ts`](../../web/app/vite.config.ts)
 says how.

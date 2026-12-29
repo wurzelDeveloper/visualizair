@@ -658,6 +658,22 @@ test('explains how to import when there is no recording', async ({ page }) => {
     await page.goto(empty.address);
     await expect(page.getByRole('heading', { name: 'No recording here yet' })).toBeVisible();
     await expect(page.getByText('visualizair import recordings/ --out my-area')).toBeVisible();
+    await expect(page.getByText(/^visualizair testdata example/)).toBeVisible();
+  } finally {
+    await empty.stop();
+  }
+});
+
+test('names the folders of a container when there is no recording in it', async ({ page }) => {
+  const folder = mkdtempSync(join(tmpdir(), 'visualizair-empty-'));
+  const empty = await startServer([folder], [], { VISUALIZAIR_CONTAINER: '1' });
+  try {
+    await page.goto(empty.address);
+    await expect(page.getByRole('heading', { name: 'No recording here yet' })).toBeVisible();
+    await expect(page.locator('.welcome')).toContainText('/import');
+    // Commands for a terminal that the user does not have there.
+    await expect(page.locator('.welcome')).not.toContainText('visualizair import');
+    await expect(page.locator('.welcome')).not.toContainText('visualizair serve');
   } finally {
     await empty.stop();
   }

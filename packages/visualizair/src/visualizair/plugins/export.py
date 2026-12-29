@@ -8,6 +8,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from ..exports.terms import Terms
 from .errors import ParameterError
 from .result import Result
 from .tables import plain_value, write_csv
@@ -16,8 +17,11 @@ from .tables import plain_value, write_csv
 _MAX_CHART_ROWS = 50_000
 
 
-def export(result: Result, folder: Path, overwrite: bool = False) -> list[Path]:
-    """Write the files and return them. An existing folder with content needs ``overwrite``; other files in it stay."""
+def export(result: Result, folder: Path, terms: Terms, overwrite: bool = False) -> list[Path]:
+    """Write the files and return them. An existing folder with content needs ``overwrite``; other files in it stay.
+
+    ``terms``: source and licence of the recording, which count for what was calculated from it too.
+    """
     if folder.exists() and not folder.is_dir():
         raise ParameterError(f"{folder} is a file. Choose a folder.")
     if folder.is_dir() and any(folder.iterdir()) and not overwrite:
@@ -37,7 +41,8 @@ def export(result: Result, folder: Path, overwrite: bool = False) -> list[Path]:
             _write_json(files[-1], _with_data(chart.spec, result))
     files.append(folder / "about.json")
     origin = {name: value for name, value in result.origin.items() if name != "path"}
-    _write_json(files[-1], {**origin, "facts": result.facts, "notes": result.notes})
+    about = {**origin, "facts": result.facts, "notes": result.notes}
+    _write_json(files[-1], {**about, "sources": terms.sources, "terms": terms.sentences})
     return files
 
 

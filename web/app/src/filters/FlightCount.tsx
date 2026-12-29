@@ -9,7 +9,7 @@ import { useChips } from './useChips';
 const CALM_MS = 1000;
 
 /** "733 of 19,895 flights on the map", and how many pass the filters at any time. */
-export function FlightCount({ current }: { current: OpenDataset }) {
+export function FlightCount({ current, onExport }: { current: OpenDataset; onExport: () => void }) {
   const viewer = useViewer();
   const { playing } = usePlayback();
   const shownCount = useOnMap();
@@ -39,11 +39,21 @@ export function FlightCount({ current }: { current: OpenDataset }) {
             ),
         )}
       </p>
-      {filters.length > 1 && (
-        <button type="button" className="quiet" onClick={() => clearFilters(viewer)}>
-          Clear all
+      <span className="actions">
+        {filters.length > 1 && (
+          <button type="button" className="quiet" onClick={() => clearFilters(viewer)}>
+            Clear all
+          </button>
+        )}
+        <button
+          type="button"
+          className="quiet"
+          title="Save these flights as files for other programs"
+          onClick={onExport}
+        >
+          Export
         </button>
-      )}
+      </span>
     </div>
   );
 }

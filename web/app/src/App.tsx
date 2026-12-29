@@ -37,6 +37,8 @@ import {
   useStateKey,
   useViewerEvent,
 } from './hooks';
+import { ExportDialog } from './exports/ExportDialog';
+import { useExport } from './exports/useExport';
 import { ImportDialog } from './imports/ImportDialog';
 import { useImport } from './imports/useImport';
 import type { Services } from './services';
@@ -203,6 +205,20 @@ function Page({ map }: { map: HTMLElement }) {
   const { settings } = services.imports;
   const onImport = settings.enabled ? () => setImporting(true) : null;
 
+  // ---------------------------------------------------------------- export
+
+  const [exporting, setExporting] = useState(false);
+  const exported = useExport(exporting, (problem) =>
+    notify({
+      kind: problem === null ? 'info' : 'error',
+      text: problem === null ? 'The export is ready.' : `The export has failed. ${problem}`,
+      action: problem === null ? { label: 'Save the file', run: () => void saveExport.current() } : undefined,
+    }),
+  );
+  // The message may stay for a long time, and then has to know the file that is ready now.
+  const saveExport = useRef(exported.save);
+  saveExport.current = exported.save;
+
   // ---------------------------------------------------------------- aeronautical data
 
   const [adding, setAdding] = useState(false);
@@ -320,6 +336,8 @@ function Page({ map }: { map: HTMLElement }) {
           onNotice={inform}
           onImport={onImport}
           importing={process.state.job?.progress ?? null}
+          onExport={() => setExporting(true)}
+          exporting={exported.state.step === 'running' ? exported.state.job!.progress : null}
         />
         {current && sidebar && !bare && (
           <Sidebar
@@ -328,6 +346,7 @@ function Page({ map }: { map: HTMLElement }) {
             onTab={setTab}
             search={search}
             onDraw={() => void draw()}
+            onExport={() => setExporting(true)}
             aeroWork={aeroWork}
             onAddAero={onAddAero}
           />
@@ -389,6 +408,14 @@ function Page({ map }: { map: HTMLElement }) {
         {isOpening && <Reserved />}
         <Help open={help} onClose={() => setHelp(false)} />
         <AddDialog open={adding} onClose={() => setAdding(false)} add={add} />
+        {current && (
+          <ExportDialog
+            current={current}
+            open={exporting}
+            onClose={() => setExporting(false)}
+            process={exported}
+          />
+        )}
         <ImportDialog
           open={importing}
           onClose={() => setImporting(false)}

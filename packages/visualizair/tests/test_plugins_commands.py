@@ -2,12 +2,15 @@
 
 import csv
 import json
+import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
@@ -17,6 +20,7 @@ import visualizair as vz
 from visualizair import cli
 from visualizair.plugins import config_folder, load, sample_dataset
 from visualizair.plugins.check import SHARED_MODULES, check_plugin
+from visualizair.plugins.create import create_plugin
 
 HEAD = "import visualizair as vz\nplugin = vz.Plugin(id='mine', api=1, title='Mine')\n"
 
@@ -80,6 +84,22 @@ def test_a_new_plugin_works_at_once(tmp_path, sample, capsys, typescript):
     assert json.loads((folder / "package.json").read_text())["name"] == "slow-traffic" if typescript else True
 
 
+@pytest.mark.skipif(not hasattr(os, "setxattr"), reason="only Linux has these labels")
+def test_a_new_plugin_takes_no_labels_from_the_template(tmp_path, monkeypatch):
+    """With the SELinux label of the container that made it, no other container could read it."""
+    package = Path(vz.__file__).parent
+    shutil.copytree(package / "templates", tmp_path / "visualizair" / "templates")
+    for file in [tmp_path / "visualizair" / "templates" / "plugin", *tmp_path.rglob("plugin.py")]:
+        try:
+            os.setxattr(file, "user.label", b"private")
+        except OSError:
+            pytest.skip("this disk has no labels")
+    monkeypatch.setattr("visualizair.plugins.create.files", lambda name: tmp_path / name)
+    made = create_plugin("new", tmp_path / "plugins")
+    assert (made / "plugin.py").is_file()
+    assert not [file for file in [made, *made.rglob("*")] if "user.label" in os.listxattr(file)]
+
+
 def test_a_new_plugin_goes_into_the_folder_of_the_user(capsys):
     folder = config_folder() / "plugins" / "first-try"
     try:
@@ -92,6 +112,16 @@ def test_a_new_plugin_goes_into_the_folder_of_the_user(capsys):
     finally:
         for file in folder.rglob("*"):
             file.is_file() and file.unlink()
+
+
+def test_a_plugin_folder_that_cannot_be_written(tmp_path, capsys, monkeypatch):
+    def refuse(*_, **__):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("pathlib.Path.mkdir", refuse)
+    assert cli.main(["plugin", "new", "--in", str(tmp_path), "first"]) == 2
+    said = capsys.readouterr().err
+    assert f"{tmp_path} cannot be written" in said and "--userns=keep-id" in said
 
 
 @pytest.mark.parametrize("name", ["Slow", "slow traffic", "../up", "", "-x", "a.b"])

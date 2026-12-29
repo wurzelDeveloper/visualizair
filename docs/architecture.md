@@ -1,8 +1,9 @@
 # visualizAIR architecture
 
 Status: accepted on 2026-12-26 with three changes, now included: adapters for trajectory sources (section 3), adapters
-for airspace sources (section 8) and a style file (section 9). Steps 1 to 4 of section 13 are built; where they turned
-out different from the plan, this text follows what was built. Step 5 is still a plan.
+for airspace sources (section 8) and a style file (section 9). All five steps of section 13 are built; where they turned
+out different from the plan, this text follows what was built. If you want to use the program, read
+[Getting started](getting-started.md) instead.
 
 Each number below is either **measured** (benchmark in [`spike/`](../spike/README.md), earlier tests, the built page)
 or marked as an estimate. Section 12 lists what is still untested.
@@ -74,6 +75,7 @@ flowchart LR
 | Add AIXM manually | Choose an AIXM 5.1 file in the page | 8 |
 | Other airspace sources later | Aeronautical adapters, in the same style | 8 |
 | Style configuration | One style file with rules, for map, page, plugins and Python charts | 9 |
+| Use the result elsewhere | Export of what the filters leave, with licence and explanation, that can be imported again | 3 |
 | Density maps; arrivals and departures per airport | Two bundled plugins | 7 |
 | You supply the trajectories | The core never downloads traffic; fetching test days is a separate package, `visualizair-testdata` | 3, 11 |
 | IFR and VFR procedures later | Place reserved in the aeronautical model | 8 |
@@ -177,7 +179,7 @@ is complete.
 | `L2`, file `30s` | one point per 30 s, plus points where the track turns | fast first picture, several days, weak machines |
 | `flights` | one row per flight: callsign, aircraft, times, bounding box, how it starts and ends, your own columns | lists, search, filters |
 | `coverage` | hours with and without data | showing gaps as gaps, not as quiet traffic |
-| `manifest.json` | sources, licences, mapping, units, thresholds, row counts per step, versions | reproducibility |
+| `manifest.json` | sources, licences, mapping, units, thresholds, row counts per step, versions. For an export that was imported again also its original sources (`origins`) and the area it was cut to | reproducibility |
 
 Three more tables were planned and are not needed: map cells per flight, density and airport events. All three are
 calculated from the 5 s level when somebody asks. On the real day, flights through an area take 0.1 s, a density map
@@ -219,6 +221,35 @@ The Hamburg year takes 1.65 GB.
 
 **Why DuckDB over Parquet:** no database server to run, SQL for analysis, files that outlive the tool, and any number of
 processes can read them at once.
+
+### Export
+
+What the filters leave goes into a folder with `flights`, `points`, `README.txt` and `about.json`, from the page, the
+command line or `vz.export`. The formats are Parquet, CSV, GeoJSON and one file for the library `traffic`.
+
+- **Same filters, same numbers.** Export and analyses share the code for filters, so a file has exactly the positions that
+  an analysis counts. SQL on the stored files that was written separately gave the same rows in 24 combinations of filters.
+- **Nobody draws impossible points without knowing.** They are left out unless somebody asks for them, and the number
+  is stated. `gap_before` is set anew where a filter has cut a hole.
+- **The licence travels with the data.** If one source does not allow passing on, or its licence is not known, the first line of
+  the file, the terminal and the page say so.
+- **The way back is part of it.** A profile for tables reads the files again without a question. Flights are neither
+  split nor cleaned a second time. A real day and a month came back with every column identical. Each original source keeps
+  its own licence, and what the user states is only added, so a way through files does not lose a prohibition.
+- **Nothing foreign is deleted.** `overwrite` replaces an export only if nothing else lies in its folder.
+- What a filter cut away is gone. With an altitude band, positions on the ground without altitude are missing, and some
+  landings are not found in the new dataset. *Whole flights* avoids that.
+
+Measured on the real day with 6.0M positions and 19,895 flights:
+
+| | Command line, 6 threads | Memory | In the page, 2 threads, until the download | Size |
+|---|---:|---:|---:|---:|
+| Parquet | 3.3 s | 586 MB | 3.7 s | 160 MB |
+| CSV | 5.6 s | 460 MB | 18 s | 848 MB, as zip 162 MB |
+| GeoJSON | 5.6 s | 720 MB | 11 s | 181 MB, as zip 58 MB |
+| traffic | 3.1 s | 659 MB | 3.5 s | 150 MB |
+
+The page gives an export two threads. With eight, playback seemed to lose about a fifth of its frames.
 
 ## 4. The 2D map
 
@@ -395,6 +426,8 @@ types are generated. Any other program can use the same endpoints.
 | `GET /api/results/{id}` | result: facts, layers, charts, notes, columns of the tables |
 | `GET /api/results/{id}/tables/{table}.arrow`, `.csv`, `.parquet` | one table, for the page or to keep |
 | `GET /api/results/{id}/charts/{n}.png` | a picture made with matplotlib |
+| `POST /api/datasets/{ds}/exports/preview`, `POST /api/datasets/{ds}/exports` | how much an export would have, and its licence; start one, returns a job |
+| `GET /api/exports/{id}.zip` | a finished export |
 | `POST /api/results/{id}/show` | a notebook asks the open pages to show its result |
 | `GET /api/aero` | sources with their countries, and the sets on this computer |
 | `POST /api/aero/fetch`, `POST /api/aero/inspect`, `POST /api/aero/import` | download countries; look at own files; add them |
@@ -807,14 +840,19 @@ always hides.
 
 ## 10. Running it
 
-```bash
-docker run --rm -p 127.0.0.1:8765:8765 -v vz-data:/data -v ~/recordings:/import:ro -v ./plugins:/plugins visualizair
-# or, without Docker
-pip install visualizair-server && visualizair serve
-```
+[Getting started](getting-started.md) and [the page about Docker](docker.md) have the commands. There is one container
+without extra services, or three Python packages. Both are built from this repository; nothing is published yet.
+Drawing happens in your browser, so the container needs no access to the graphics card. On macOS and Windows, large
+imports are likely to be faster without Docker, because shared folders are slow there.
 
-One container, no extra services. Drawing happens in your browser, so the container needs no access to the graphics
-card. On macOS and Windows, large imports are likely to be faster without Docker, because shared folders are slow there.
+**The container** holds the finished page and the packages, but no compiler and no Node: 487 MB, of which Arrow and DuckDB are
+165. It runs as an ordinary user, with a read-only file system and without any of the rights of Linux capabilities, and
+stops within a second. Everything that is kept is in `/data`. Import, server and analyses ask how much memory and how
+many processors the container or computer has, and take a share of it. With a fixed limit of 4 GB, the import of the real
+day was killed in a container with 1 GB. Now it takes 93 s there, 65 s with 2 GB and 98 s with 512 MB.
+
+**The packages** have their version in one place each, and a script compares them. The wheel of the server cannot be built
+without the page.
 
 The server listens only on your own machine, requires a token created at each start, and checks where requests come
 from. Otherwise any website open in the same browser could read your data. The page and background map need no
@@ -825,7 +863,7 @@ downloads. If that map cannot be reached, the bundled one takes its place.
 
 | Part | Choice |
 |---|---|
-| Engine | Python 3.11+, DuckDB 2.0, PyArrow, Pydantic |
+| Engine | Python 3.11 to 3.14, DuckDB 2.0, PyArrow, Pydantic |
 | Server | FastAPI, uvicorn |
 | Aeronautical import | lxml, pyproj, shapely; loaded only when they are needed |
 | Map | deck.gl 10.0 with luma.gl 10.0, own track layer, MapLibre GL JS 6.23 |
@@ -840,15 +878,25 @@ packages/
     .../bundled/          density map, arrivals, departures and runways: plugins that use only the public interface
     .../templates/        what `visualizair plugin new` copies
   visualizair-server/     Python: HTTP, workers, saved views, the built page
-  visualizair-testdata/   Python, optional: adsb.lol, OpenSky, synthetic days
+  visualizair-testdata/   Python, optional: a made-up example day, and real days of adsb.lol
 web/
   tracks/                 the deck.gl track layer, usable on its own
   sdk/                    @visualizair/sdk: state, data access, plugin types
   app/                    the page
   bench/  e2e/            speed of the finished page; tests that use it like a person
-docs/                     this text, the guide for plugins, and airspaces for users
-docker/                   with step 5
+docs/                     this text, and the documents for users
+docker/                   the image, and a script that uses it like a person
+scripts/                  build all packages, check versions and content
+.github/workflows/        tests on every push; the draft of a release for a tag
 ```
+
+**The example day** takes the place of the samples of OpenSky that were planned: they are no longer public. It is a recording with
+known truth, 1,742 flights over northern Germany with real airports and runways, holes in the reception and a few
+errors, and it goes through the normal import. So it also tests the engine. Of 1,095 landings and take-offs of airlines,
+cargo and business jets, 1,083 get the right runway, 11 none, 1 is not found, and none is wrong. It is easier than reality,
+so this says that the method has no gross mistakes, not how good it is on real data. No air traffic control keeps its
+flights apart, so it is no material for studies of separation. No address, registration or
+callsign in it can belong to a real aircraft.
 
 Two rules are checked automatically: `visualizair` never imports the server, so notebooks stay light, and `sdk` never
 imports `app`, so plugins do not depend on the page.
@@ -857,14 +905,15 @@ imports `app`, so plugins do not depend on the page.
 
 | Open point | If it goes badly |
 |---|---|
-| Safari, macOS, Windows, touch screens, Python 3.12 and 3.13 (tests ran with 3.11 and 3.14). All speed figures are from Chromium on one Linux laptop, in short runs. Firefox reached about the same speed in a few runs, but the automatic tests do not use it | Recommend a browser; use L2 while moving |
+| Safari, macOS, Windows, touch screens. The workflows on GitHub test Windows and macOS, but have not run yet, and a failure there does not stop a release until both have passed once. All speed figures are from Chromium on one Linux laptop, in short runs. Firefox reached about the same speed in a few runs, but the automatic tests do not use it | Recommend a browser; use L2 while moving |
 | Speed on high-resolution screens, which have up to four times the pixels | The map already draws with fewer pixels while it moves; do the same in playback |
 | The real online maps of other providers. Tests use a small style of their own | The bundled map |
 | Inferred arrivals and departures in other regions, and at airfields with poor reception. Between small airfields a few kilometres apart, 5 to 8 % of them seem to be at the wrong one | They stay a list of their own; the thresholds stand together at the top of the plugin |
 | Charts of plugins that calculate their own columns (`pivot`, `fold`): wrong names there give an empty chart | The page says that there is nothing to draw |
 | Whether flights are split correctly. No source gives a true answer to compare with | Thresholds are options; the split rule is stored with the data |
 | Units in files that were smoothed or resampled, where the 25 ft steps are gone | The import asks |
-| Import inside Docker and from a real disk | Recommend `pip` for large imports |
+| Docker itself: image and commands ran with Podman, on Linux with an x86 processor. Folders of the computer in Docker Desktop, and arm64 | Recommend `pip` for large imports |
+| Exports in Excel, R and QGIS. DuckDB, Arrow and shapely read them in tests, `traffic` was tried by hand | Repair the format; the tables are plain Parquet and CSV |
 | Speed with airspaces when the desktop uses the graphics chip too: 22 to 39 fps in such runs, 56 to 61 in quiet ones. In 3D with several countries there is no reliable number | Fewer kinds; draw with fewer pixels |
 | Playback speed against the version before step 4: too uneven to compare | Measure again on a quiet computer |
 | Runways, compared with the records of an airport | The table names its evidence; use large airports and give the number without runway |
@@ -885,6 +934,6 @@ Each step ends with something you can use.
 | 2. Fast 2D map | Server, page, track layer, style file, timeline, filters, flight details, saved views, 2D/3D switch for tracks | **done**: the real day stays at 40 fps or more on the Intel GPU with the page around it; measured 47 to 73 (section 4) |
 | 3. Plugins | Python and TypeScript interface, template, density and airport plugins; importing from the page, because it runs in the same kind of process | **done**: both bundled analyses use only the public interface, and a test keeps it so |
 | 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
-| 5. Release | Docker image, export, documentation, test-data package | a fresh machine reaches a loaded example day by following the documentation |
+| 5. Release | Docker image, export, documentation, test-data package | **done**, but not published: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. No Windows, no Mac and no real Docker has tried it (section 12) |
 
 Later: procedures, comparing days, live data (new chunks appended as they arrive), maps inside notebooks.

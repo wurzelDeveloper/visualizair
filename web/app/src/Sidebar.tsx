@@ -26,6 +26,7 @@ interface SidebarProps {
   onTab: (tab: Tab) => void;
   search: RefObject<HTMLInputElement | null>;
   onDraw: () => void;
+  onExport: () => void;
   aeroWork: AeroWork;
   /** Null if no files can be chosen on this server. */
   onAddAero: (() => void) | null;
@@ -33,7 +34,7 @@ interface SidebarProps {
 
 /** What is looked for (always visible) and below it either more filters or the flights found. */
 export function Sidebar(props: SidebarProps) {
-  const { current, tab, onTab, search, onDraw, aeroWork, onAddAero } = props;
+  const { current, tab, onTab, search, onDraw, onExport, aeroWork, onAddAero } = props;
   const [width, setWidth] = useSetting('sidebarWidth', SIDEBAR_WIDTH);
   const [visited, setVisited] = useState(false);
   useEffect(() => {
@@ -44,7 +45,7 @@ export function Sidebar(props: SidebarProps) {
       <div className="search-area">
         <Search input={search} />
         <Chips current={current} />
-        <FlightCount current={current} />
+        <FlightCount current={current} onExport={onExport} />
       </div>
       <div className="tabs" role="tablist" aria-label="Side panel">
         <TabButton tab="filters" active={tab} onChange={onTab}>

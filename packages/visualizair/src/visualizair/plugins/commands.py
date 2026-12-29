@@ -14,7 +14,8 @@ from concurrent.futures import Future, wait
 from pathlib import Path
 from typing import Any
 
-from ..dataset import open_dataset
+from ..dataset import Dataset, open_dataset
+from ..exports.terms import terms
 from ..model import FT
 from .check import check_plugin
 from .context import Cancel, Progress
@@ -57,6 +58,12 @@ def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progres
         "--set", action="append", default=[], type=_setting, metavar="NAME=VALUE", help="a parameter"
     )
     _add_output(parser, "write tables and charts into this folder")
+    add_scope(parser)
+    parser.set_defaults(run=_run, make_progress=make_progress)
+
+
+def add_scope(parser: argparse.ArgumentParser) -> None:
+    """The filters, for ``scope_of``."""
     add_folder_option(parser)
     scope = parser.add_argument_group("only a part of the traffic")
     scope.add_argument("--start", metavar="TIME", help="such as 2025-07-10T06:00, UTC")
@@ -77,7 +84,18 @@ def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progres
     scope.add_argument("--days", metavar="DAYS", help="weekdays that count, such as Mon-Fri or Sat,Sun")
     scope.add_argument("--time", metavar="FROM-TO", help="hours that count on each day, such as 06:00-09:00")
     scope.add_argument("--zone", metavar="ZONE", help="of --days and --time, such as Europe/Berlin [UTC]")
-    parser.set_defaults(run=_run, make_progress=make_progress)
+
+
+def scope_of(args: argparse.Namespace) -> Scope:
+    return Scope(
+        start=args.start,
+        end=args.end,
+        altitude_min_m=None if args.altitude_min_ft is None else args.altitude_min_ft * FT,
+        altitude_max_m=None if args.altitude_max_ft is None else args.altitude_max_ft * FT,
+        where=args.where,
+        recurring=_recurring(args),
+        attributes=dict(args.attributes),
+    )
 
 
 def add_attributes(parser: argparse.ArgumentParser, make_progress: Callable[[], Progress]) -> None:
@@ -130,24 +148,21 @@ def _run(args: argparse.Namespace) -> int:
     loaded = load(args.plugins)
     analysis = loaded.analysis(args.analysis)
     dataset = open_dataset(args.dataset)
-    scope = Scope(
-        start=args.start,
-        end=args.end,
-        altitude_min_m=None if args.altitude_min_ft is None else args.altitude_min_ft * FT,
-        altitude_max_m=None if args.altitude_max_ft is None else args.altitude_max_ft * FT,
-        where=args.where,
-        recurring=_recurring(args),
-        attributes=dict(args.attributes),
-    )
+    scope = scope_of(args)
     return _calculate(
-        args, analysis, lambda **options: execute(analysis, dataset, dict(args.set), scope, **options)
+        args,
+        analysis,
+        dataset,
+        lambda **options: execute(analysis, dataset, dict(args.set), scope, **options),
     )
 
 
 def _attributes(args: argparse.Namespace) -> int:
     attributes = load(args.plugins).attributes(args.attributes)
     dataset = open_dataset(args.dataset)
-    return _calculate(args, attributes, lambda **options: execute_attributes(attributes, dataset, **options))
+    return _calculate(
+        args, attributes, dataset, lambda **options: execute_attributes(attributes, dataset, **options)
+    )
 
 
 def _recurring(args: argparse.Namespace) -> Recurring | None:
@@ -162,12 +177,15 @@ def _recurring(args: argparse.Namespace) -> Recurring | None:
 
 
 def _calculate(
-    args: argparse.Namespace, wanted: Analysis | FlightAttributes, calculate: Callable[..., Result]
+    args: argparse.Namespace,
+    wanted: Analysis | FlightAttributes,
+    dataset: Dataset,
+    calculate: Callable[..., Result],
 ) -> int:
     """Calculate, print and write the result."""
     progress = args.make_progress()
     try:
-        result = _in_thread(calculate, progress=progress)
+        result = in_thread(calculate, progress=progress)
     except ParameterError:
         raise
     except (Exception, SystemExit) as error:
@@ -178,13 +196,17 @@ def _calculate(
         progress.close()
     print(result)
     if args.out:
-        files = export(result, args.out, args.overwrite)
+        origin = terms(dataset)
+        files = export(result, args.out, origin, args.overwrite)
         print(f"\nWritten to {args.out}: {', '.join(file.name for file in files)}")
+        print("\n".join(origin.sentences))
     return 0
 
 
-def _in_thread(calculate: Callable[..., Result], **options: Any) -> Result:
-    """In a thread, because DuckDB does not notice Ctrl+C in every query. The main thread does, and cancels."""
+def in_thread(calculate: Callable[..., Any], patience: float = 2, **options: Any) -> Any:
+    """``calculate`` gets a ``cancel`` and has ``patience`` seconds to end after Ctrl+C.
+
+    In a thread, because DuckDB does not notice Ctrl+C in every query. The main thread does, and cancels."""
     cancel, outcome = Cancel(), Future()
 
     def work() -> None:
@@ -200,7 +222,7 @@ def _in_thread(calculate: Callable[..., Result], **options: Any) -> Result:
             pass
     except KeyboardInterrupt:
         cancel.cancel()
-        if not wait([outcome], 2).done:
+        if not wait([outcome], patience).done:
             # Python code that asks for nothing goes on, and ending Python around it can crash.
             print("\nCancelled. Nothing was written.", file=sys.stderr, flush=True)
             sys.stdout.flush()

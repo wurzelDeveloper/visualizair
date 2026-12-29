@@ -49,7 +49,12 @@ JUMP_COST_ROWS = 25
 LOOK_BACK = 20
 
 
-def keep_rows(con: duckdb.DuckDBPyConnection, files: Sequence[Path], extras: Sequence[Extra]) -> Counter[str]:
+def keep_rows(
+    con: duckdb.DuckDBPyConnection,
+    files: Sequence[Path],
+    extras: Sequence[Extra],
+    settled: Sequence[int] = (),
+) -> Counter[str]:
     """Create ``kept`` and return how many rows were left out per rule.
 
     Of several rows for one track and moment the most complete one wins, then the freshest; the rest of the order only
@@ -57,6 +62,7 @@ def keep_rows(con: duckdb.DuckDBPyConnection, files: Sequence[Path], extras: Seq
     the time of the position, most repeats are duplicates. The others are given away by a moving aircraft that stays
     exactly where it was. ``breaks`` and ``crops`` count the flight boundaries and cut-out rows so far, over all rows: a
     change between two kept rows means that something happened in between, even if it was on a removed row.
+    ``settled`` are the input groups in which this has been done before.
     """
     source = parquet(files, union_by_name=True)
     present = columns_of(con, source)
@@ -65,6 +71,7 @@ def keep_rows(con: duckdb.DuckDBPyConnection, files: Sequence[Path], extras: Seq
         f"{f'{e.column}::{e.type}' if e.column in present else f'NULL::{e.type}'} AS {e.column}"
         for e in extras
     ]
+    can_repeat = f"input_group NOT IN ({', '.join(map(str, settled))})" if settled else "true"
     optional = [name for name in own if name not in REQUIRED] + [e.column for e in extras]
     filled = " + ".join(f"({name} IS NOT NULL)::INTEGER" for name in optional)
     con.execute(f"""
@@ -81,7 +88,7 @@ def keep_rows(con: duckdb.DuckDBPyConnection, files: Sequence[Path], extras: Seq
             SELECT * EXCLUDE (removed_by),
                 CASE
                     WHEN timestamp = lag(timestamp) OVER track THEN 'duplicate'
-                    WHEN latitude = lag(latitude) OVER track AND longitude = lag(longitude) OVER track
+                    WHEN {can_repeat} AND latitude = lag(latitude) OVER track AND longitude = lag(longitude) OVER track
                         AND CASE WHEN position_age_s IS NULL
                             THEN NOT coalesce(groundspeed_ms < {STANDING_MS}, on_ground, false)
                             ELSE groundspeed_ms * epoch(timestamp - lag(timestamp) OVER track) > {SURE_MOVE_M} END

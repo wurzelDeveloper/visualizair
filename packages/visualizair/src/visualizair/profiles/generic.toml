@@ -1,9 +1,6 @@
 # Fallback for any other table. Every role lists the usual names; the first one present is used.
 # A unit is given only where the column name states it. All other units are measured, or asked for.
 title = "Table with usual column names"
-notes = [
-  "The file does not say where the data comes from. State source and licence if you know them.",
-]
 ignore = ["hour", "serials", "lastcontact", "last_contact", "last_seen"]
 
 [match]

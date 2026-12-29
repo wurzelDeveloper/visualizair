@@ -1,6 +1,6 @@
 [project]
 name = "visualizair"
-version = "0.1.0.dev0"
+dynamic = ["version"]
 description = "Import, store and query recorded air traffic"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,6 +31,13 @@ dev = ["pytest>=8", "ruff>=0.8", "altair>=5", "matplotlib>=3.9", "pandas>=2.2", 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/visualizair/__init__.py"
+
+# Not the whole folder: a recording or an account file that somebody has left there would be published with it.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "scripts", "README.md", "LICENSE"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/visualizair"]

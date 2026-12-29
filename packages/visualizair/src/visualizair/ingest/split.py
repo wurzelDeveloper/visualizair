@@ -7,6 +7,8 @@ Only plausible rows decide.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import duckdb
 
 from ..sources.base import ImportOptions
@@ -16,12 +18,15 @@ from ..sql import drop_tables
 MOVING_MS = 20.0
 
 
-def split_flights(con: duckdb.DuckDBPyConnection, options: ImportOptions, first_number: int) -> int:
+def split_flights(
+    con: duckdb.DuckDBPyConnection, options: ImportOptions, first_number: int, settled: Sequence[int] = ()
+) -> int:
     """Number the flights from ``first_number`` on and return the next free number.
 
     A track is cut, in this order, where the flight key of the source changes; where the source reports a boundary;
     after a gap longer than ``gap_s`` across which the aircraft was slow; after any gap longer than ``max_gap_s``.
-    Two rows with the same flight key stay together unless the longest gap lies between them.
+    Two rows with the same flight key stay together unless the longest gap lies between them. In the input groups
+    ``settled`` they always do.
     """
     _steps(con)
     _typical_speeds(con, options.gap_s)
@@ -41,7 +46,7 @@ def split_flights(con: duckdb.DuckDBPyConnection, options: ImportOptions, first_
                     WHEN dt_s > {options.gap_s!r} AND {slow} THEN 'gap'
                 END AS gap_rule
             FROM steps LEFT JOIN typical USING (row)
-        ), {_rules(con)}
+        ), {_rules(con, settled)}
         SELECT * EXCLUDE (gap_rule),
             sum((rule IS NOT NULL)::INTEGER) OVER (PARTITION BY track_key ORDER BY timestamp) AS sequence
         FROM rules""")
@@ -135,7 +140,7 @@ def _seat_implausible_rows(con: duckdb.DuckDBPyConnection, gap_s: float) -> None
         SELECT row, track_key, -sum(is_new::INTEGER) OVER (PARTITION BY track_key ORDER BY timestamp) FROM strays""")
 
 
-def _rules(con: duckdb.DuckDBPyConnection) -> str:
+def _rules(con: duckdb.DuckDBPyConnection, settled: Sequence[int]) -> str:
     """CTEs that end with ``rules``: the final reason for a cut before each row, or null.
 
     With flight keys, rows that have none first take the key that is nearest in time within the same uninterrupted
@@ -144,7 +149,8 @@ def _rules(con: duckdb.DuckDBPyConnection) -> str:
     """
     if not con.execute("SELECT count(flight_key) FROM steps").fetchall()[0][0]:
         return "rules AS (SELECT *, gap_rule AS rule FROM gaps)"
-    return """stretches AS (
+    always = f"input_group IN ({', '.join(map(str, settled))})" if settled else "false"
+    return f"""stretches AS (
             SELECT *, sum((gap_rule IS NOT NULL)::INTEGER) OVER (PARTITION BY track_key ORDER BY timestamp) AS stretch
             FROM gaps
         ), neighbours AS (
@@ -168,7 +174,7 @@ def _rules(con: duckdb.DuckDBPyConnection) -> str:
         ), rules AS (
             SELECT * EXCLUDE (previous_key), CASE
                     WHEN flight_key <> previous_key THEN 'source_flight'
-                    WHEN flight_key = previous_key AND gap_rule <> 'max_gap' THEN NULL
+                    WHEN flight_key = previous_key AND (gap_rule <> 'max_gap' OR {always}) THEN NULL
                     ELSE gap_rule
                 END AS rule
             FROM compared

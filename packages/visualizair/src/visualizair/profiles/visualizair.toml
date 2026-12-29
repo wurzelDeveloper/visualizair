@@ -1,0 +1,29 @@
+# Positions exported by visualizAIR itself, as Parquet or CSV. Source and licence are in about.json next to the file.
+title = "Export of visualizAIR"
+exported = true
+# They are calculated again.
+ignore = ["dt_s", "plausible", "altitude_plausible"]
+
+[match]
+columns = ["flight_id", "track_key", "timestamp", "latitude", "longitude", "altitude_m", "gap_before"]
+
+[columns]
+time          = "timestamp"
+position_age  = "position_age_s"
+icao24        = "icao24"
+latitude      = "latitude"
+longitude     = "longitude"
+altitude      = { column = "altitude_m", unit = "m" }
+geoaltitude   = { column = "geoaltitude_m", unit = "m" }
+groundspeed   = { column = "groundspeed_ms", unit = "m/s" }
+vertical_rate = { column = "vertical_rate_ms", unit = "m/s" }
+track         = "track"
+on_ground     = "on_ground"
+callsign      = "callsign"
+squawk        = "squawk"
+source_flight = "flight_id"
+origin        = "origin"
+destination   = "destination"
+registration  = "registration"
+typecode      = "typecode"
+gap_before    = "gap_before"

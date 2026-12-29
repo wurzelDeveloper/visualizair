@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
-import glob
 import json
-import os
 import re
-import secrets
 import shutil
-import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -19,10 +15,11 @@ from typing import Any
 
 import duckdb
 
-from .. import __version__
+from .. import __version__, limits
 from ..dataset import FORMAT, FORMAT_VERSION, MANIFEST, Dataset, is_dataset
+from ..publish import publish, working_folder
 from ..sources.base import ImportOptions, Inspection, Licence, Question, ReadContext, ReaderError, find_reader
-from ..sql import MACROS, is_disk_full, literal
+from ..sql import MACROS, is_disk_full, literal, switch_off_progress_bar
 from . import write
 from .clean import keep_rows, mark_implausible
 from .edges import Edges, find_edges, note_extent, reason_sql
@@ -34,6 +31,8 @@ from .stage import Extra, Group, Stage, inspect_groups
 
 Progress = Callable[[float, str], None]
 
+#: For DuckDB, if the user does not say it: so much, but at most half of what there is. The rest is for readers.
+MEMORY = 4_000_000_000
 #: Memory that one row of a batch needs in the most demanding step, measured with some room to spare.
 BYTES_PER_ROW = 800
 #: DuckDB needs memory per thread, above all for writing partitions.
@@ -62,6 +61,7 @@ def inspect_tracks(paths: PathLike | Iterable[PathLike], **options: Any) -> Insp
     """Find out what the files are, without writing anything: reader, columns, units, open questions."""
     con = duckdb.connect()
     con.execute("SET TimeZone = 'UTC'")
+    switch_off_progress_bar(con)
     con.execute("SET temp_directory = ''")  # otherwise DuckDB may write a folder .tmp where the user works
     try:
         return find_reader(con, expand_paths(paths), make_options(options))[1]
@@ -86,15 +86,15 @@ def import_tracks(
     settings = make_options(options)
     inputs = expand_paths(paths)
     target = Path(out).expanduser().resolve()
-    _check_target(target, inputs, overwrite)
+    check_target(target, inputs, overwrite)
     report = progress or (lambda fraction, text: None)
-    with _working_folder(target) as work, _connection(settings, work) as con:
+    with working_folder(target, "import") as work, _connection(settings, work) as con:
         finished = work / "dataset"
         finished.mkdir()
         with _explained_failures(settings, target):
             _import(con, inputs, settings, work, finished, report)
-        _check_target(target, inputs, overwrite)  # again, because an import can take long
-        _publish(finished, target, work, overwrite)
+        check_target(target, inputs, overwrite)  # again, because an import can take long
+        publish(finished, target, work, overwrite)
     report(1.0, "Done")
     return Dataset(target)
 
@@ -102,7 +102,8 @@ def import_tracks(
 # --- Folders and connection -------------------------------------------------------------------------------------
 
 
-def _check_target(target: Path, inputs: Sequence[Path], overwrite: bool) -> None:
+def check_target(target: Path, inputs: Sequence[Path], overwrite: bool) -> None:
+    """Whether an import may write there. Whoever has to fetch the input first can ask before that."""
     if not target.exists():
         return
     if not overwrite:
@@ -116,46 +117,13 @@ def _check_target(target: Path, inputs: Sequence[Path], overwrite: bool) -> None
 
 
 @contextmanager
-def _working_folder(target: Path) -> Iterator[Path]:
-    """A hidden folder next to the target, so that the finished dataset can be renamed into place."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    for old in target.parent.glob(f".{glob.escape(target.name)}.import-*"):
-        warnings.warn(
-            f"{old} belongs to an import that is still running or was killed. In the second case, delete it.",
-            stacklevel=3,
-        )
-    work = target.parent / f".{target.name}.import-{secrets.token_hex(4)}"
-    try:  # already around mkdir, because Ctrl+C can come right after it
-        work.mkdir(mode=0o700)
-        yield work
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
-def _publish(finished: Path, target: Path, work: Path, overwrite: bool) -> None:
-    """Swap the finished folder in. The old dataset is moved out of the way first and deleted with the work folder.
-
-    ``_check_target`` has just made sure that a folder at ``target`` is an old dataset that may be replaced.
-    """
-    old = work / "replaced"
-    try:
-        if overwrite and target.exists():
-            target.rename(old)
-        finished.rename(target)  # fails if a folder with content has appeared there
-    except BaseException:  # also Ctrl+C
-        if old.exists() and not target.exists():
-            old.rename(target)
-        raise
-
-
-@contextmanager
 def _explained_failures(options: ImportOptions, target: Path) -> Iterator[None]:
     """Say what to do when the computer is too small. Other errors of DuckDB are mistakes of ours and stay as they are."""
     try:
         yield
     except duckdb.OutOfMemoryException as error:
         raise ReaderError(
-            f"The import ran out of memory at {options.memory_limit}. Raise memory_limit or lower threads. ({error})"
+            f"The import ran out of memory at {options.memory_limit or f'{_memory(options) / 1e9:.2g}GB'}. Raise memory_limit or lower threads. ({error})"
         ) from error
     except duckdb.IOException as error:
         if is_disk_full(error):
@@ -168,11 +136,12 @@ def _explained_failures(options: ImportOptions, target: Path) -> Iterator[None]:
 
 @contextmanager
 def _connection(options: ImportOptions, work: Path) -> Iterator[duckdb.DuckDBPyConnection]:
-    memory = _bytes(options.memory_limit)
-    threads = options.threads or max(1, min(os.cpu_count() or 1, memory // MEMORY_PER_THREAD))
+    memory = _memory(options)
+    threads = options.threads or max(1, min(limits.processors(), memory // MEMORY_PER_THREAD))
     con = duckdb.connect()
     try:
         con.execute("SET TimeZone = 'UTC'")
+        switch_off_progress_bar(con)
         con.execute(f"SET memory_limit = '{memory} B'")
         con.execute(f"SET threads = {threads}")
         con.execute(f"SET temp_directory = {literal(str(work / 'spill'))}")
@@ -181,6 +150,10 @@ def _connection(options: ImportOptions, work: Path) -> Iterator[duckdb.DuckDBPyC
         yield con
     finally:
         con.close()
+
+
+def _memory(options: ImportOptions) -> int:
+    return _bytes(options.memory_limit) if options.memory_limit else limits.memory(MEMORY, 1 / 2)
 
 
 def _bytes(text: str) -> int:
@@ -236,7 +209,8 @@ def _import(
     edges = find_edges(con, stage.files(), options, len(groups))
     shutil.rmtree(stage.folder)  # a third of the disk space needed from here on
     of_flights = constant_extras(con, extras)
-    reasons = (reason_sql("first", edges, options), reason_sql("last", edges, options))
+    areas = {number: group.inspection.area for number, group in enumerate(groups)}
+    reasons = (reason_sql("first", edges, options, areas), reason_sql("last", edges, options, areas))
     counts["removed"].update(finish_flights(con, options, reasons, of_flights))
     if not con.execute("SELECT count(*) FROM flights").fetchall()[0][0]:
         raise ReaderError("No flights are left after leaving out vehicles and aircraft that never fly.")
@@ -282,7 +256,7 @@ def _days_per_slot(con: duckdb.DuckDBPyConnection, stage: Stage, options: Import
 
 
 def _batch_rows(options: ImportOptions) -> int:
-    return max(100_000, _bytes(options.memory_limit) // BYTES_PER_ROW)
+    return max(100_000, _memory(options) // BYTES_PER_ROW)
 
 
 def _process(
@@ -302,9 +276,9 @@ def _process(
     next_flight = 1
     for number, (_, files) in enumerate(batches):
         progress(number / len(batches), f"Cleaning and splitting, part {number + 1} of {len(batches)}")
-        removed.update(keep_rows(con, files, extras))
+        removed.update(keep_rows(con, files, extras, stage.settled))
         marked.update(mark_implausible(con, options))
-        next_flight = split_flights(con, options, next_flight)
+        next_flight = split_flights(con, options, next_flight, stage.settled)
         build_points(con, options)
         note_extent(con)
         collect_flights(con, extras)
@@ -376,13 +350,17 @@ def _flight_counts(con: duckdb.DuckDBPyConnection, total: int, removed: Counter[
 
 
 def _source(group: Group, options: ImportOptions, edges: Edges | None) -> dict[str, Any]:
-    """What is known about one input group. What the user states about origin and licence wins."""
+    """What is known about one input group. What the user states about origin and licence wins, unless the files know it."""
     inspection = group.inspection
-    licence = Licence(options.licence) if options.licence else inspection.licence
+    licence = inspection.licence
+    if options.licence and not inspection.origins:
+        licence = Licence(options.licence)
     return {
         "input_group": group.name,
         "name": options.source_name or inspection.source_name,
         "licence": asdict(licence) if licence else None,
+        "origins": [asdict(origin) for origin in inspection.origins],
+        "area": inspection.area and inspection.area.model_dump(),
         "reader": inspection.reader,
         "variant": inspection.variant,
         "columns": [asdict(column) for column in inspection.columns],

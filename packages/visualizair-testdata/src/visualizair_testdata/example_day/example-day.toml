@@ -1,0 +1,36 @@
+# How the import reads the example day. It is the same kind of file as for recordings of any other source.
+title = "Example day of visualizair-testdata"
+source_name = "Made-up example day"
+notes = [
+  "These flights never took place. A program calculated them; only the airports and runways are real.",
+]
+
+[match]
+columns = ["timestamp", "icao24", "flight_start", "flight_end", "operation"]
+
+[licence]
+name = "CC0-1.0"
+attribution = "Made-up example day of visualizAIR"
+url = "https://creativecommons.org/publicdomain/zero/1.0/"
+redistributable = true
+
+[columns]
+time             = "timestamp"
+icao24           = "icao24"
+callsign         = "callsign"
+registration     = "registration"
+typecode         = "typecode"
+emitter_category = "category"
+latitude         = "latitude"
+longitude        = "longitude"
+altitude         = { column = "altitude", unit = "ft" }
+geoaltitude      = { column = "geoaltitude", unit = "ft" }
+groundspeed      = { column = "groundspeed", unit = "kt" }
+vertical_rate    = { column = "vertical_rate", unit = "ft/min" }
+track            = "track"
+on_ground        = "on_ground"
+squawk           = "squawk"
+flight_start     = "flight_start"
+flight_end       = "flight_end"
+origin           = "origin"
+destination      = "destination"

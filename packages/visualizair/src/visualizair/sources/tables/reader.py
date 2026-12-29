@@ -10,6 +10,8 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
+from visualizair.exports.about import about_of, types_of
+from visualizair.exports.files import original_sql
 from visualizair.model import UNITS
 from visualizair.sources.base import (
     ImportOptions,
@@ -20,7 +22,7 @@ from visualizair.sources.base import (
     TrackData,
 )
 from visualizair.sources.profiles import AIRCRAFT_ROLES, ROLES, UNIT_ROLES
-from visualizair.sources.units import CHOICES, Votes, choose_units, measured_unit, step_votes
+from visualizair.sources.units import CHOICES, UnitChoice, Votes, choose_units, measured_unit, step_votes
 from visualizair.sql import ident, literal
 
 from .describe import (
@@ -135,7 +137,9 @@ class TableReader:
             if question := key_question(settled):
                 inspection.questions.append(question)
             parts = [_check_flight_key(survey, part, options, notes) for part, _ in settled]
-            votes, usual = survey.measure(parts, len(inspection.files))
+            votes, usual = survey.measure(
+                [part for part in parts if not part.exported], len(inspection.files)
+            )
         finally:
             survey.close()
         parts, choices = _assign_units(parts, votes, options)
@@ -163,7 +167,7 @@ class TableReader:
             ctx.progress(i / len(parts), f"Reading {names_text(part.files)}")
             readable.append((part, _columnar_source(part, folder / f"{i}.parquet", ctx)))
         for part, source in readable:
-            if part.sampled:
+            if part.sampled and not part.exported:
                 _confirm_units(part, source, options, ctx.con)
         _count_lost_rows(readable, options, ctx)
         types = _types_of_text(readable, ctx.con)
@@ -176,6 +180,7 @@ class TableReader:
             extras=extra_names(parts),
             aircraft=lambda: _aircraft(readable, options, ctx.con),
             flights=lambda: _flights(readable, options, ctx.con),
+            settled=all(part.exported for part in parts),
         )
 
 
@@ -271,7 +276,7 @@ def _map_all(tables: list[TableFile], options: ImportOptions) -> tuple[list[Part
 
 
 def _check_flight_key(survey: Survey, part: Part, options: ImportOptions, notes: list[str]) -> Part:
-    if "source_flight" not in part.roles or "source_flight" in options.columns:
+    if "source_flight" not in part.roles or "source_flight" in options.columns or part.exported:
         return part
     column = part.roles["source_flight"].column
     problem = (
@@ -301,6 +306,13 @@ def _assign_units(
             for file, choice in choices.get("altitude", {}).items()
         }
         choices[role] = choose_units(role, documented, votes, options.units.get(role), altitudes)
+        if role not in options.units:
+            certain = (file for part in parts if part.exported for file in part.files)
+            choices[role] |= {
+                str(file): UnitChoice(documented[str(file)][0], "stated by the export")
+                for file in certain
+                if str(file) in documented
+            }
     divided = []
     for part in parts:
         roles = [role for role in UNIT_ROLES if role in part.roles]
@@ -322,8 +334,13 @@ def _columnar_source(part: Part, target: Path, ctx: ReadContext) -> str:
         {mapped.column for mapped in part.roles.values()}
         | set(part.extras)
         | ({part.key} if part.key else set())
+        | ({"plausible"} & part.kinds.keys() if part.exported else set())
     )
-    columns = ", ".join([*map(ident, sorted(wanted)), FILE, f"{swallows_lines_sql(part)} AS {SWALLOWS}"])
+    values = [
+        f"{original_sql(ident(name))} AS {ident(name)}" if part.exported else ident(name)
+        for name in sorted(wanted)
+    ]
+    columns = ", ".join([*values, FILE, f"{swallows_lines_sql(part)} AS {SWALLOWS}"])
     try:
         ctx.con.execute(
             f"COPY (SELECT {columns} FROM {csv_source(part, part.files, rejects)}) TO {literal(str(target))} (FORMAT parquet)"
@@ -429,10 +446,30 @@ def _types_of_text(readable: list[tuple[Part, str]], con: duckdb.DuckDBPyConnect
             # A column without any value fits everything, so it does not limit the choice.
             types = {type_ for type_, fit in zip(_TEXT_TYPES, fits, strict=True) if fit is not False}
             possible[name] = possible.get(name, set(_TEXT_TYPES)) & types
-    return {
+    guessed = {
         name: next(type_ for type_ in _TEXT_TYPES if type_ in types)
         for name, types in possible.items()
         if 0 < len(types) < len(_TEXT_TYPES)
+    }
+    return guessed | _stated_types(readable, con)
+
+
+def _stated_types(readable: list[tuple[Part, str]], con: duckdb.DuckDBPyConnection) -> dict[str, str]:
+    """What exports of our own say about the types of their columns, if it holds for every value in every file."""
+    stated: dict[str, set[str | None]] = {}
+    for part, source in readable:
+        types: dict[str, str] = {}
+        if part.exported and part.csv:
+            types = types_of(about_of(part.files[0].parent) or {}, part.files[0].name)
+        for column, name in part.extras.items():
+            type_ = types.get(column)
+            if type_ is not None:
+                lost = f"count(*) FILTER ({ident(column)} IS NOT NULL AND try_cast({ident(column)} AS {type_}) IS NULL)"
+                if con.execute(f"SELECT {lost} FROM {source}").fetchall()[0][0]:
+                    type_ = None
+            stated.setdefault(name, set()).add(type_)
+    return {
+        name: next(iter(types)) for name, types in stated.items() if len(types) == 1 and None not in types
     }
 
 
@@ -469,6 +506,8 @@ def _flights(
     """
     queries = []
     for part, source in readable:
+        if part.exported:
+            queries.append(_exported_flights(part, source, options))
         if "flight_start" not in part.roles:
             continue
         columns = {
@@ -489,3 +528,16 @@ def _flights(
             mode(callsign)::VARCHAR AS callsign, mode(origin)::VARCHAR AS origin, mode(destination)::VARCHAR AS destination
         FROM ({rows}) WHERE first_us <= last_us GROUP BY track_key, first_us, last_us"""
     ).to_arrow_table()
+
+
+def _exported_flights(part: Part, source: str, options: ImportOptions) -> str:
+    """The flights of our own export that have an airport of departure or arrival, with the time of their positions."""
+    columns = {
+        role: text_sql(part.column(role)) if role in part.roles else "NULL"
+        for role in ("source_flight", "callsign", "origin", "destination")
+    }
+    return f"""
+        SELECT track_key, min({MOMENT}) AS first_us, max({MOMENT}) AS last_us, mode(callsign) AS callsign,
+            any_value(origin) AS origin, any_value(destination) AS destination
+        FROM ({rows_sql(part, source, columns)}) WHERE {filter_sql(options)}
+        GROUP BY track_key, source_flight HAVING count(origin) > 0 OR count(destination) > 0"""

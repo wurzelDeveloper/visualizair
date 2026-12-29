@@ -1056,6 +1056,7 @@ def test_a_computer_that_is_too_small_is_explained(tmp_path, monkeypatch, error,
     def fail(*args):
         raise error
 
+    monkeypatch.setattr(run.limits, "_found", lambda: (8, 64_000_000_000))
     file = write_points(tmp_path / "in" / "a.synthetic", track())
     for place in ("build_points", "keep_rows"):
         with monkeypatch.context() as patch, pytest.raises(expected, match=message):
@@ -1065,10 +1066,19 @@ def test_a_computer_that_is_too_small_is_explained(tmp_path, monkeypatch, error,
 
 
 def test_the_number_of_threads_follows_the_memory(tmp_path, monkeypatch):
-    monkeypatch.setattr(run.os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(run.limits, "processors", lambda: 4)
     for limit, threads in (("100MB", 1), ("1GB", 2), ("4GB", 4)):
         with run._connection(ImportOptions(memory_limit=limit), tmp_path) as con:
             assert con.execute("SELECT current_setting('threads')").fetchall() == [(threads,)]
+
+
+@pytest.mark.parametrize(("there", "threads", "limit"), [(64, 8, "3.7 GiB"), (3, 3, "1.3 GiB")])
+def test_the_memory_follows_the_computer_or_container(tmp_path, monkeypatch, there, threads, limit):
+    monkeypatch.setattr(run.limits, "_found", lambda: (8, there * 1_000_000_000))
+    monkeypatch.setattr(run.limits, "processors", lambda: 8)
+    with run._connection(ImportOptions(), tmp_path) as con:
+        found = con.execute("SELECT current_setting('threads'), current_setting('memory_limit')").fetchall()
+    assert found == [(threads, limit)]
 
 
 def test_the_folder_of_a_killed_import_is_mentioned(tmp_path):

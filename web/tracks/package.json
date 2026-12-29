@@ -1,6 +1,6 @@
 {
   "name": "@visualizair/tracks",
-  "version": "0.1.0-dev.0",
+  "version": "0.1.0",
   "description": "deck.gl layer for millions of recorded track points",
   "license": "Apache-2.0",
   "private": true,

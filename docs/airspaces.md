@@ -14,7 +14,7 @@ flying: it is for looking at recorded traffic.
 
 Several air navigation services offer AIXM files on their websites, for example those of Germany, Spain and the United
 Kingdom. The program does not pass on any of this data. It keeps it on your computer, and the internet is only used
-after you have pressed **Get data** or **Update**. With `visualizair serve --offline` not even that is possible.
+after you have pressed **Download** or **Update**. With `visualizair serve --offline` not even that is possible.
 
 openAIP is made by volunteers and is best in the lower airspace. For flights above about 10,000 ft, or for sectors, look
 for the AIXM file of the country. You can switch on both and compare them; they are not merged.
@@ -83,7 +83,31 @@ airspace belongs to the neighbour and is not in the file. The card of such an ai
 
 Not read from AIXM: routes, procedures, airports and runways.
 
-The same in a shell:
+### Areas of your own
+
+For a study area, write a GeoJSON file or draw one in QGIS. With these names of the properties, nothing is asked:
+
+```json
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "Berlin low", "floor": "GND", "ceiling": "5000 ft MSL" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.05, 52.2], [14.0, 52.2], [14.0, 52.55], [13.05, 52.55], [13.05, 52.2]]]
+      }
+    }
+  ]
+}
+```
+
+![On the example day, 438 of 1,742 flights go through this area](images/airspace.webp)
+
+In a container the page only sees files in the folder that you mount at `/import`, see [Docker](docker.md#folders).
+
+The same in a shell. The date at the end of a name is the one on which the data was published or, if a file does not say, added; `list` shows it:
 
 ```sh
 visualizair aero fetch DE AT

@@ -14,17 +14,19 @@ from pathlib import Path
 from typing import Any
 
 import visualizair as vz
-from visualizair import render
+from visualizair import limits, render
 from visualizair.dataset import FLIGHT_COLUMNS, MANIFEST, is_dataset
+from visualizair.exports.terms import sources_of
 from visualizair.sources.base import ReaderError
 
 from . import __version__
 from .models import ChunkInfo, DatasetDetail, DatasetSummary, SourceInfo
 
 #: Threads of DuckDB per dataset. More make a chunk only a little faster, and the browser needs processors too.
-QUERY_THREADS = min(8, os.cpu_count() or 1)
-#: Per dataset too. DuckDB keeps files it has read in this memory, so a busy dataset uses all of it.
-MEMORY_LIMIT = "2GB"
+QUERY_THREADS = 8
+#: Bytes per dataset, and the largest share of what there is. DuckDB keeps files it has read in this memory, so a busy
+#: dataset uses all of it.
+MEMORY, MEMORY_SHARE = 2_000_000_000, 1 / 4
 
 
 class Entry:
@@ -48,14 +50,14 @@ class Entry:
             end=end,
             flights=self._manifest["counts"]["flights"]["total"],
             box=None if None in box.values() else (box["west"], box["south"], box["east"], box["north"]),
-            sources=_sources(self._manifest["sources"]),
+            sources=_sources(sources_of(self._manifest)),
         )
 
     @cached_property
     def dataset(self) -> vz.Dataset:
         dataset = vz.open(self.path)
-        dataset.sql(f"SET threads = {QUERY_THREADS}")
-        dataset.sql(f"SET memory_limit = '{MEMORY_LIMIT}'")
+        dataset.sql(f"SET threads = {min(QUERY_THREADS, limits.processors())}")
+        dataset.sql(f"SET memory_limit = '{limits.memory(MEMORY, MEMORY_SHARE)} B'")
         return dataset
 
     @cached_property

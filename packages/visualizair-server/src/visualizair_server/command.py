@@ -19,6 +19,7 @@ from visualizair.sources.base import ReaderError
 from .announce import announced
 from .app import Settings, create_app
 from .basemap import hosts_in
+from .container import in_container
 from .imports import Imports
 from .library import Library
 
@@ -225,8 +226,9 @@ def _print_start(library: Library, address: str, host: str) -> None:
     if names:
         print(f"Datasets: {', '.join(names)}")
     elif not library.problems:
-        print("There is no dataset here yet. Import one with: visualizair import FILES --out NAME")
-    if host not in ("127.0.0.1", "localhost", "::1"):
+        print("There is no dataset here yet. The page imports files, and names other ways to get one.")
+    # In a container every server listens to all, and the options that started it decide who gets through.
+    if host not in ("127.0.0.1", "localhost", "::1") and not in_container():
         print(
             "Note: other computers can reach this server. The connection is not encrypted.", file=sys.stderr
         )

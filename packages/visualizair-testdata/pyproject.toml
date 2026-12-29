@@ -1,0 +1,41 @@
+[project]
+name = "visualizair-testdata"
+dynamic = ["version"]
+description = "Recordings to try visualizAIR with: a made-up example day, and real days of adsb.lol"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["visualizair==0.1.*"]
+
+[project.entry-points."visualizair.commands"]
+testdata = "visualizair_testdata.command:testdata"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/visualizair_testdata/__init__.py"
+
+[tool.uv.sources]
+visualizair = { path = "../visualizair", editable = true }
+
+# Not the whole folder: a recording or an account file that somebody has left there would be published with it.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "README.md", "LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/visualizair_testdata"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import shutil
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,6 +23,7 @@ T0 = dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)
 TOKEN = "a-token-for-the-tests"
 HOST = "127.0.0.1:8765"
 BEARER = {"authorization": f"Bearer {TOKEN}"}
+not_on_windows = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals and rights")
 
 
 @pytest.fixture(scope="session", autouse=True)

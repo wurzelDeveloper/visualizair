@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -31,6 +32,8 @@ class Catalog:
         self.settings: dict[str, dict[str, Any]] | None = None
         #: Who offers aeronautical data. None until they have been loaded.
         self._aero_sources: list[dict[str, Any]] | None = None
+        #: What is wrong with plugins and stands in the terminal already.
+        self._printed: set[str] = set()
 
     async def current(self) -> dict[str, Any]:
         """What ``tasks.load`` found. The first call takes as long as a process needs to start."""
@@ -89,12 +92,9 @@ class Catalog:
             worker = await self._workers.take()
         except StartFailure as failure:
             self._failed = time.monotonic()
-            problem = {"plugin": "all plugins", "message": failure.args[0], "file": None, "line": None}
-            return {
-                "plugins": [],
-                "aeroSources": [],
-                "problems": [{**problem, "detail": failure.detail, "hint": False}],
-            }
+            problem = plugins.Problem("all plugins", failure.args[0], detail=failure.detail).answer()
+            self._print([problem])
+            return {"plugins": [], "aeroSources": [], "problems": [problem]}
         self._workers.give_back(worker)
         self._web |= worker.plugins["web"]
         if asyncio.current_task() is self._loading:
@@ -108,7 +108,15 @@ class Catalog:
             if self._aero_sources is not None:
                 self._tell({"type": "aero"})
             self._aero_sources = worker.plugins["aeroSources"]
+        self._print(worker.plugins["problems"])
         return worker.plugins
+
+    def _print(self, problems: list[dict[str, Any]]) -> None:
+        """Whoever looks for a plugin that the page does not offer may look into the terminal first."""
+        found = {str(plugins.Problem(**problem)) for problem in problems if not problem["hint"]}
+        for text in sorted(found - self._printed):
+            print(f"Note: a plugin cannot be used. {text}", file=sys.stderr, flush=True)
+        self._printed = found
 
     def _loaded(self, task: asyncio.Task[dict[str, Any]]) -> None:
         if task is self._loading and not task.cancelled():  # not replaced by a newer one

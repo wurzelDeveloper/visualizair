@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pytest
+from conftest import not_on_windows
 from visualizair import plugins
 
 from visualizair_server.results import Results
@@ -34,6 +35,7 @@ def results(tmp_path) -> Results:
     return Results(tmp_path / "results")
 
 
+@not_on_windows
 def test_only_the_user_can_read_results(results):
     folder = save(results, IDS[0])
     assert folder.stat().st_mode & 0o777 == results._folder.stat().st_mode & 0o777 == 0o700

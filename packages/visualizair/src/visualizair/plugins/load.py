@@ -24,7 +24,7 @@ from ..style import plugin_defaults
 from ..style.colors import suggest
 from .define import Analysis, FlightAttributes, Plugin, check_id
 from .errors import PluginError, Problem, problem_of
-from .folders import config_folder
+from .folders import plugins_folder
 from .modules import load_plugin_module
 
 GROUP = "visualizair.plugins"
@@ -83,7 +83,7 @@ class Plugins:
         text = f'There is no {what} "{name}"{suggest(name, list(known))}'
         if plugin not in (loaded.id for loaded in self.plugins):
             text += (
-                f". Own plugins have to be in {config_folder() / 'plugins'}. Others are used after"
+                f". Own plugins have to be in {plugins_folder()}. Others are used after"
                 ' vz.plugins.load("FOLDER") in Python, or with --plugins FOLDER in a shell'
             )
         raise PluginError(text)
@@ -216,7 +216,7 @@ def _places(folders: Folders) -> tuple[list[Place], list[Problem]]:
     problems: list[Problem] = []
     places = [Place(str(folder), folder, bundled=True) for folder in _inside(_bundled_folder())]
     places += [_place_of_package(entry) for entry in sorted(entry_points(group=GROUP), key=lambda e: e.name)]
-    places += [Place(str(folder), folder) for folder in _inside(config_folder() / "plugins")]
+    places += [Place(str(folder), folder) for folder in _inside(plugins_folder())]
     for given in folders:
         folder = Path(given).expanduser().absolute()
         found = _inside(folder)
@@ -251,7 +251,21 @@ def _inside(folder: Path) -> list[Path]:
 
 
 def _is_plugin(folder: Path) -> bool:
-    return any((folder / part).exists() for part in _PARTS)
+    """A folder that must not be read counts as one: else somebody looks for a plugin that nobody mentions."""
+    if _refusal(folder):
+        return folder.name != "lost+found"  # every disk with ext4 has one, and a volume can be a disk
+    return any(os.path.exists(folder / part) for part in _PARTS)
+
+
+def _refusal(folder: Path) -> str | None:
+    """Why the content of the folder must not be read."""
+    try:
+        with os.scandir(folder):
+            return None
+    except PermissionError as error:
+        return error.strerror
+    except OSError:  # no folder, or none any more
+        return None
 
 
 def _place_of_package(entry: EntryPoint) -> Place:
@@ -323,6 +337,11 @@ def _load_one(place: Place, version: str, loaded: Plugins) -> None:
 
 
 def _of_folder(folder: Path) -> Plugin:
+    if reason := _refusal(folder):
+        raise PluginError(
+            f"The folder {folder} cannot be read: {reason}. Give it the owner and rights of its neighbours. In a container,"
+            " SELinux can be the reason too; then mount it with :z at the end, such as -v ./plugins:/plugins:z"
+        )
     if (folder / "plugin.py").is_file():
         return _plugin_in(load_plugin_module(folder), "plugin.py")
     check_id(folder.name, "a plugin (the name of its folder, because there is no plugin.py)")

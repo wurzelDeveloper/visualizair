@@ -3,7 +3,7 @@ import type { AnalysisResult, ChartSpec } from '@visualizair/sdk';
 import { LookContext, useServices, useSize } from '../hooks';
 import { chartRows, isSinglePlot, prepareSpec, wantedTables } from './chartSpec';
 import { chartConfig } from './chartLook';
-import { ChartActions } from './Exports';
+import { ChartActions, type Picture } from './Exports';
 import type { DrawnChart } from './vega';
 
 interface ChartProps {
@@ -40,7 +40,7 @@ type VegaProps = Required<Pick<ChartProps, 'result' | 'index' | 'large'>> & {
 
 interface Drawn {
   chart: DrawnChart;
-  picture: (format: 'svg' | 'png') => Promise<Blob>;
+  picture: Picture;
 }
 
 /** Smaller changes of the width come from scroll bars. */
@@ -95,7 +95,10 @@ function VegaChart({ result, chart, index, large }: VegaProps) {
       if (signal.aborted) return made.end();
       // Only now, so that the old chart stays until the new one is there.
       const paper = chartConfig(viewer.style!.light, fontFamily);
-      show({ chart: made, picture: (format) => chartPicture(spec, paper, format) });
+      show({
+        chart: made,
+        picture: (format, note) => chartPicture(spec, paper, format, note, fontFamily),
+      });
     };
     draw().catch((error: unknown) => {
       if (signal.aborted) return;

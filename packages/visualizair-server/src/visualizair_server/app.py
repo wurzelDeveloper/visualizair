@@ -28,7 +28,10 @@ from .aero_api import aero_routes
 from .aeronautics import Aeronautics
 from .basemap import Basemap
 from .catalog import Catalog
+from .container import example_command, in_container
 from .events import Events, watch
+from .export_api import export_routes
+from .exports import ExportFiles, Exports
 from .guard import Guard
 from .imports import Imports, Refused
 from .jobs import Jobs
@@ -75,6 +78,7 @@ class Settings:
     plugins: tuple[Path, ...] = ()
     imports: Imports = Imports(None, (), "Importing is not set up.")
     results: Results = field(default_factory=Results)
+    exports: ExportFiles = field(default_factory=ExportFiles)
     #: Nothing can be downloaded, whatever the page asks for.
     offline: bool = False
 
@@ -93,7 +97,7 @@ def create_app(settings: Settings) -> ASGIApp:
 class GzipText:
     """Compresses JSON and the page. Tracks stay as they are: on one computer, packing takes longer than sending."""
 
-    PLAIN = (".arrow", ".csv", ".parquet", ".png")
+    PLAIN = (".arrow", ".csv", ".parquet", ".png", ".zip")
 
     def __init__(self, app: ASGIApp):
         self._plain = app
@@ -115,6 +119,7 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     workers = Workers(folders)
     catalog = Catalog(folders, workers, events.send)
     jobs = Jobs(library, workers, catalog, results, imports, settings.style, events.send)
+    exports = Exports(library, jobs, workers, settings.exports)
     aeronautics = Aeronautics(jobs, workers, catalog, imports, not settings.offline, events.send)
 
     @asynccontextmanager
@@ -122,10 +127,12 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
         style_file = lambda: settings.style or style.default_path()  # noqa: E731
         task = asyncio.create_task(watch(events, library, style_file, catalog.watch, aeronautics.look))
         cleaning = asyncio.create_task(asyncio.to_thread(jobs.clean))
+        tidying = asyncio.create_task(exports.watch())
         yield
-        for work in (task, cleaning):
+        for work in (task, cleaning, tidying):
             work.cancel()
         await jobs.close()
+        await asyncio.to_thread(exports.close)
 
     api = FastAPI(
         title="visualizAIR",
@@ -282,6 +289,8 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
         if not await anyio.to_thread.run_sync(lambda: sessions.delete(entry(ds).path, name)):
             raise HTTPException(404, f"There is no saved view {name!r}")
 
+    example = example_command(imports.target)
+
     @api.get("/api/config")
     async def config() -> ServerConfig:
         address = "/api/basemap.json" if isinstance(settings.basemap, Path) else settings.basemap
@@ -292,6 +301,8 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
                 enabled=imports.reason is None,
                 reason=imports.reason,
                 folders=[str(folder) for folder in imports.folders],
+                container=in_container(),
+                example=example,
             ),
         )
 
@@ -303,6 +314,7 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
         return Response(content, media_type="application/json", headers={"cache-control": "no-cache"})
 
     api.include_router(plugin_routes(library, catalog, jobs, results, imports, events.send))
+    api.include_router(export_routes(exports))
     api.include_router(aero_routes(aeronautics))
     api.add_api_websocket_route("/api/events", events.listen)
     api.add_route("/basemap/{path:path}", Basemap().answer, include_in_schema=False)

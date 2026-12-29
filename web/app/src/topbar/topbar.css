@@ -59,6 +59,16 @@
   padding: 4px;
   min-width: 170px;
 }
+.menu li > a {
+  display: block;
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+.menu li > a:hover {
+  background: var(--hover);
+}
 .dataset-menu li > button {
   flex-direction: column;
   align-items: flex-start;

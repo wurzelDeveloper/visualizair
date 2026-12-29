@@ -108,6 +108,24 @@ def test_other_ends_in_the_air_are_not_arrivals(movements, why, corners):
     assert "in the air near no fitting airport" in result.notes[1]
 
 
+@pytest.mark.parametrize("direction", [1, -1])
+def test_of_two_airfields_with_as_many_points_the_nearer_one_counts(movements, direction):
+    """DE-0478 lies 500 m south-west of EDTN. Without a rule, the table changed from run to run."""
+    teck = (48.612778, 9.477222, 370.0)
+    way = flight("aa0001", 0, (0, -direction * 20, 500), (200, direction * 20, 500), field=teck)
+    low = [
+        {
+            **way[0],
+            "timestamp": T0 + dt.timedelta(seconds=second),
+            "latitude": teck[0] + km * 1000 * DEGREE,
+            "altitude_m": teck[2] + 100,
+        }
+        for second, km in zip((95, 100), (-0.9, 0.1)[::direction], strict=True)
+    ]
+    rows = [*(row for row in way if abs((row["timestamp"] - T0).total_seconds() - 97.5) > 40), *low]
+    assert movements(rows)[0] == [("EDTN", TOUCH, "observed")]
+
+
 def test_small_airfields_need_a_lower_end(movements):
     """At 450 m most aircraft near a small airfield fly on; at a large airport they land."""
 

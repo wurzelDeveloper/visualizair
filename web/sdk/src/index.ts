@@ -12,6 +12,7 @@ export { DEFAULT_PLAYBACK } from './playback.ts';
 export { effective as effectiveRecurring, isInPeriods, recurringPeriods, zoneName } from './recurring.ts';
 export { decimalsOf, valueText, valueWithUnit } from './plugin/format.ts';
 export { AnalysisError } from './plugin/run.ts';
+export { chosenScope } from './plugin/scope.ts';
 export { readSession, sessionOf } from './session.ts';
 export { createStore } from './store.ts';
 export * from './style/index.ts';

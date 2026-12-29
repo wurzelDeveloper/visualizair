@@ -1,4 +1,4 @@
-"""Analyses, attributes of flights and imports that wait, run or have ended. Aeronautical data is in ``aeronautics.py``."""
+"""Analyses, attributes of flights and imports that wait, run or have ended. ``aeronautics.py`` and ``exports.py`` add theirs."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class Question:
 
 @dataclass(eq=False)
 class Job:
-    kind: Literal["analysis", "import", "attributes", "aero"]
+    kind: Literal["analysis", "import", "attributes", "aero", "export"]
     title: str
     #: Equal for requests with the same outcome: they share one job.
     key: str = ""
@@ -141,14 +141,13 @@ class Jobs:
                 _clean_up(folder, target / folder.name[1:].rpartition(".import-")[0])
 
     async def close(self) -> None:
-        """Ends everything. An import gets the time to remove its unfinished files."""
+        """Ends everything. Imports and exports get the time to remove their unfinished files."""
         for job in self._jobs.values():
             self.cancel(job)
-        imports = [
-            job.task for job in self._jobs.values() if job.kind in ("import", "aero") and not job.ended
-        ]
-        if imports:
-            await asyncio.wait(imports, timeout=CANCEL_IMPORT_SECONDS + 1)
+        writing = ("import", "aero", "export")
+        tasks = [job.task for job in self._jobs.values() if job.kind in writing and not job.ended]
+        if tasks:
+            await asyncio.wait(tasks, timeout=CANCEL_IMPORT_SECONDS + 1)
         self._workers.close()
 
     # --- Analyses and attributes --------------------------------------------------------------------------------
@@ -278,12 +277,17 @@ class Jobs:
     async def look_at_files(
         self, task: dict[str, Any], is_given_up: Callable[[], Awaitable[bool]]
     ) -> dict[str, Any]:
-        """Waits for the answer, as long as somebody else waits for it too."""
-        job = Job("import", "Inspection")
+        return await self.ask(task, is_given_up, self._one_inspection)
+
+    async def ask(
+        self, task: dict[str, Any], is_given_up: Callable[[], Awaitable[bool]], turn: asyncio.Semaphore
+    ) -> dict[str, Any]:
+        """Waits for the answer to a question about files, as long as somebody else waits for it too."""
+        job = Job("import", "Question")
         found: list[dict[str, Any]] = []
 
         async def look() -> None:
-            async with self._one_inspection:
+            async with turn:
                 worker = await self._workers.take()
                 try:
                     outcome = await self.run(job, worker, task)

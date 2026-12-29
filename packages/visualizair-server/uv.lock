@@ -1247,7 +1247,6 @@ wheels = [
 
 [[package]]
 name = "visualizair"
-version = "0.1.0.dev0"
 source = { editable = "../visualizair" }
 dependencies = [
     { name = "duckdb" },
@@ -1283,7 +1282,6 @@ dev = [
 
 [[package]]
 name = "visualizair-server"
-version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

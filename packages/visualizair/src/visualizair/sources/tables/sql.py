@@ -39,12 +39,15 @@ def csv_source(part: Part, files: Iterable[Path], rejects: str) -> str:
 
     Lines that do not fit are collected in the table ``rejects``. The option ignore_errors must not be used instead:
     with it, the parallel reader of DuckDB 2.0.1 silently drops good lines after a bad one.
+
+    Other programs have many words for a missing value. Our exports have none, and in them NULL and "" are texts.
     """
+    missing = "['']" if part.exported else r"['', 'NULL', 'null', 'None', 'NaN', 'nan', '\N']"
     columns = ", ".join(f"{literal(name)}: 'VARCHAR'" for name in part.columns)
     return (
         f"read_csv({path_list(files)}, auto_detect = false, columns = {{{columns}}}, delim = {literal(part.csv.delimiter)}, "
         f"quote = '\"', escape = '\"', header = {part.csv.has_header}, filename = {literal(FILE)}, "
-        f"nullstr = ['', 'NULL', 'null', 'None', 'NaN', 'nan', '\\N'], compression = '{'gzip' if part.csv.gzipped else 'none'}', "
+        f"nullstr = {missing}, allow_quoted_nulls = {not part.exported}, compression = '{'gzip' if part.csv.gzipped else 'none'}', "
         f"store_rejects = true, rejects_table = {literal(rejects)}, rejects_scan = {literal(rejects + '_scan')})"
     )
 
@@ -90,7 +93,9 @@ def text_sql(column: str) -> str:
 
 
 def key_sql(part: Part) -> str:
-    """The identity of a track: the address if there is one, else the column chosen by the user."""
+    """The identity of a track: the address if there is one, else the column chosen by the user. Exports know it."""
+    if part.exported and part.key:
+        return text_sql(ident(part.key))
     choices = [f"lower({text_sql(part.column('icao24'))})"] if "icao24" in part.roles else []
     choices += [text_sql(ident(part.key))] if part.key else []
     return f"coalesce({', '.join(choices)})" if len(choices) > 1 else choices[0]
@@ -211,6 +216,13 @@ def points_sql(part: Part, source: str, options: ImportOptions, types: dict[str,
     if "position_time" in part.roles:
         age = f"({time_sql(part, 'time')} - {time_sql(part, 'position_time')}) / 1e6"
         more["position_age_s"] = f"try_cast({age} AS FLOAT)"
+    if "position_age" in part.roles:
+        more["position_age_s"] = f"try_cast({part.column('position_age')} AS FLOAT)"
+    if "gap_before" in part.roles:
+        gap = f"try_cast({part.column('gap_before')} AS BOOLEAN)"
+        if part.exported and "plausible" in part.kinds:  # a wrong position between two others breaks no line
+            gap += " AND try_cast(plausible AS BOOLEAN)"
+        more["removed_before"] = gap
     for role, name in _UNIT_COLUMNS.items():
         if role in part.roles:
             scale = factor(role, part.units[role])
