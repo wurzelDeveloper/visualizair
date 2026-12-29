@@ -53,7 +53,7 @@ uv run --project packages/visualizair-server visualizair serve ~/air-traffic
 | `docker/smoke.sh visualizair` | root | a finished image, used like a person |
 
 GitHub runs them for every pull request, except the test with a graphics card. Windows and macOS only inform for now: what fails there stops nothing,
-because nobody has run these tests on them yet.
+because some tests still fail on Windows, and macOS has not run yet.
 
 If you change how the map draws, measure it before and after with [`web/bench/page.mjs`](web/README.md#measure). Fast 2D comes before everything else.
 

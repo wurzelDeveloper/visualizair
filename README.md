@@ -49,8 +49,8 @@ It only reads recordings. Live traffic is not supported.
 
 This is version 0.1.0.
 
-- **Tested on Linux only**, with Chromium, less often with Firefox, and with Podman in the place of Docker. Windows, macOS,
-  Safari and Docker itself should work, but nobody has tried them yet.
+- **Made and tested on Linux**, with Docker and Podman, in Chromium and less often in Firefox. On Windows without Docker, most of the
+  automatic tests pass, but about 40 of 2,500 still fail. Nobody has tried macOS, Safari and Docker Desktop yet.
 - **A whole year at once moves slowly**, about 20 pictures per second. Look at a month or some weekdays, or
   [at the density map first](docs/getting-started.md#what-to-know-with-a-lot-of-data).
 - **Movements are observed, not official.** An arrival that ends in a hole of the reception is only inferred, and

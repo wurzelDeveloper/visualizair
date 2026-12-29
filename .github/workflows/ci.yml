@@ -22,7 +22,8 @@ jobs:
     name: Python ${{ matrix.python }}, ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
-    # Windows and macOS have never run yet, so for now they only inform: a failure there stops no change and no release.
+    # Some tests fail on Windows, and macOS has never run, so for now they only inform:
+    # a failure there stops no change and no release.
     # Take this line out once both have passed.
     continue-on-error: ${{ matrix.system != 'ubuntu-24.04' }}
     strategy:

@@ -37,7 +37,7 @@ lists only one folder, go into that one.
 
 ## 2. With Docker
 
-You need no Python, and you type the same commands on Windows, macOS and Linux. We have run them on Linux, with Podman.
+You need no Python, and you type the same commands on Windows, macOS and Linux. We have run them on Linux, with Docker and Podman.
 
 ### Install Docker
 

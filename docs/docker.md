@@ -1,7 +1,7 @@
 # visualizAIR in Docker
 
 What you need beyond [Getting started](getting-started.md#2-with-docker): folders, ports, safety, plugins, Compose and Podman. All commands are one line, so
-that they work in PowerShell, too. We have run them on Linux with Podman. Docker itself, Docker Desktop, Windows and macOS are untested.
+that they work in PowerShell, too. We have run them on Linux with Podman, and GitHub builds and starts the image with Docker after every change, on x86 and arm64. Docker Desktop, Windows and macOS are untested.
 
 - [Folders](#folders)
 - [Commands](#commands)

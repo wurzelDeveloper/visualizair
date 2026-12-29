@@ -232,6 +232,8 @@ DAMAGES = {
     "wrong bytes": lambda folder: (folder / "flights.parquet").write_bytes(
         bytes((folder / "flights.parquet").stat().st_size)
     ),
+    "cut manifest": lambda folder: truncate(folder / "manifest.json", 100),
+    "empty manifest": lambda folder: truncate(folder / "manifest.json", 0),
     "nested manifest": lambda folder: (folder / "manifest.json").write_text("[" * 100_000),
 }
 

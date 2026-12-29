@@ -215,7 +215,8 @@ def in_thread(calculate: Callable[..., Any], patience: float = 2, **options: Any
         except BaseException as error:
             outcome.set_exception(error)
 
-    threading.Thread(target=work, daemon=True).start()
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
     # The result says when the work is done. The thread does not: Python 3.11 takes it for ended after Ctrl+C in join().
     try:
         while not wait([outcome], 0.2).done:  # without a limit Windows would not deliver Ctrl+C
@@ -227,6 +228,8 @@ def in_thread(calculate: Callable[..., Any], patience: float = 2, **options: Any
             print("\nCancelled. Nothing was written.", file=sys.stderr, flush=True)
             sys.stdout.flush()
             os._exit(130)
+        # It still lets go of its queries. Before Python 3.12 the program crashes if it ends during that.
+        thread.join(patience)
         raise
     return outcome.result()
 

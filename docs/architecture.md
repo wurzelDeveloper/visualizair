@@ -905,14 +905,14 @@ imports `app`, so plugins do not depend on the page.
 
 | Open point | If it goes badly |
 |---|---|
-| Safari, macOS, Windows, touch screens. The workflows on GitHub test Windows and macOS, but have not run yet, and a failure there does not stop a release until both have passed once. All speed figures are from Chromium on one Linux laptop, in short runs. Firefox reached about the same speed in a few runs, but the automatic tests do not use it | Recommend a browser; use L2 while moving |
+| Safari, macOS, Windows, touch screens. GitHub runs the Python tests on Windows, where about 40 of 2,500 fail: many because the tests expect folders as on Linux, some because of the program. macOS has not run yet. A failure on either does not stop a release until both have passed once. All speed figures are from Chromium on one Linux laptop, in short runs. Firefox reached about the same speed in a few runs, but the automatic tests do not use it | Recommend a browser; use L2 while moving |
 | Speed on high-resolution screens, which have up to four times the pixels | The map already draws with fewer pixels while it moves; do the same in playback |
 | The real online maps of other providers. Tests use a small style of their own | The bundled map |
 | Inferred arrivals and departures in other regions, and at airfields with poor reception. Between small airfields a few kilometres apart, 5 to 8 % of them seem to be at the wrong one | They stay a list of their own; the thresholds stand together at the top of the plugin |
 | Charts of plugins that calculate their own columns (`pivot`, `fold`): wrong names there give an empty chart | The page says that there is nothing to draw |
 | Whether flights are split correctly. No source gives a true answer to compare with | Thresholds are options; the split rule is stored with the data |
 | Units in files that were smoothed or resampled, where the 25 ft steps are gone | The import asks |
-| Docker itself: image and commands ran with Podman, on Linux with an x86 processor. Folders of the computer in Docker Desktop, and arm64 | Recommend `pip` for large imports |
+| Docker Desktop, and folders of the computer in it. The commands ran with Podman on Linux; with Docker itself, GitHub builds the image and starts it, on x86 and arm64 | Recommend `pip` for large imports |
 | Exports in Excel, R and QGIS. DuckDB, Arrow and shapely read them in tests, `traffic` was tried by hand | Repair the format; the tables are plain Parquet and CSV |
 | Speed with airspaces when the desktop uses the graphics chip too: 22 to 39 fps in such runs, 56 to 61 in quiet ones. In 3D with several countries there is no reliable number | Fewer kinds; draw with fewer pixels |
 | Playback speed against the version before step 4: too uneven to compare | Measure again on a quiet computer |
@@ -934,6 +934,6 @@ Each step ends with something you can use.
 | 2. Fast 2D map | Server, page, track layer, style file, timeline, filters, flight details, saved views, 2D/3D switch for tracks | **done**: the real day stays at 40 fps or more on the Intel GPU with the page around it; measured 47 to 73 (section 4) |
 | 3. Plugins | Python and TypeScript interface, template, density and airport plugins; importing from the page, because it runs in the same kind of process | **done**: both bundled analyses use only the public interface, and a test keeps it so |
 | 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
-| 5. Release | Docker image, export, documentation, test-data package | **done**. The source is on GitHub, without a release so far: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. No Windows, no Mac and no real Docker has tried it (section 12) |
+| 5. Release | Docker image, export, documentation, test-data package | **done**. The source is on GitHub, without a release so far: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. Not tried on Windows or a Mac (section 12) |
 
 Later: procedures, comparing days, live data (new chunks appended as they arrive), maps inside notebooks.

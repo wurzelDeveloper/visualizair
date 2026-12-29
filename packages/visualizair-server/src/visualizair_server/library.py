@@ -138,6 +138,7 @@ class Library:
                     version = version_of(path)
                     entry = known.get(path)
                     if version and not (entry and entry.version == version):
+                        _check_readable(path)
                         entry = Entry(self._id_of(path), path, version) if is_dataset(path) else None
                     if version and entry:
                         entries[entry.id] = entry
@@ -175,6 +176,14 @@ class Library:
                 id = f"{id}-{_digest(str(path))}"
             self._ids[path] = id
         return self._ids[path]
+
+
+def _check_readable(folder: Path) -> None:
+    """A manifest that is no JSON would otherwise pass for one of another program, and the dataset be left out in silence."""
+    try:
+        json.loads((folder / MANIFEST).read_bytes())
+    except (ValueError, RecursionError) as error:
+        raise ReaderError(f"its {MANIFEST} is damaged. If it is being copied, wait a little.") from error
 
 
 def _complete_manifest(folder: Path) -> dict[str, Any]:
