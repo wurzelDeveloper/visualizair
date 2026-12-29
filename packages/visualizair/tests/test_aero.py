@@ -3,6 +3,7 @@
 import datetime as dt
 import gzip
 import json
+import os
 import re
 import threading
 import zipfile
@@ -797,6 +798,17 @@ def test_imports_at_the_same_time_do_not_disturb_each_other(tmp_path):
     assert {found.title for found in aero.sets()} == {
         *("openAIP Germany", "openAIP Austria", "openAIP Switzerland", "openAIP France")
     }
+
+
+def test_listing_never_looks_into_the_folders_of_a_running_import(records, monkeypatch):
+    records(area())
+    unfinished = store.aero_folder() / ".new-1-abc" / "set"
+    unfinished.mkdir(parents=True)
+    seen, scandir, listdir = [], os.scandir, os.listdir
+    monkeypatch.setattr(os, "scandir", lambda path=".": (seen.append(str(path)), scandir(path))[1])
+    monkeypatch.setattr(os, "listdir", lambda path=".": (seen.append(str(path)), listdir(path))[1])
+    assert len(aero.sets()) == 1
+    assert seen and not [path for path in seen if ".new-" in path]
 
 
 def test_the_files_are_kept_as_they_came(tmp_path):

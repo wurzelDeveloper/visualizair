@@ -315,14 +315,21 @@ def _is_whole(file: Path) -> bool:
 
 def _files() -> list[Path]:
     """The ``set.json`` of all sets, the newest of each source and country first."""
-    files = [
-        file
-        for file in aero_folder().glob(f"*/*/*/{_SET}")
-        if all(_PART.fullmatch(part) for part in file.parent.parts[-3:])
-    ]
+    sets = [aero_folder()]
+    for _ in range(3):  # source, country, date
+        sets = [inner for folder in sets for inner in _folders(folder)]
+    files = [file for folder in sets if (file := folder / _SET).is_file()]
     files.sort(key=lambda file: file.parent.name, reverse=True)
     files.sort(key=lambda file: file.parent.parts[-3:-1])
     return files
+
+
+def _folders(folder: Path) -> list[Path]:
+    """Those in it that can belong to a set. The others are never looked into: an import that is running deletes its own."""
+    try:
+        return [inner for inner in folder.iterdir() if _PART.fullmatch(inner.name) and inner.is_dir()]
+    except OSError:  # there is none yet, or it was removed in the meantime
+        return []
 
 
 def newest() -> list[Path]:
