@@ -22,8 +22,14 @@ to do if you do not.
 
 You can do both. If you are not sure, take Docker.
 
-**You also need this repository as a folder on your computer**: clone it with Git, or download it as a ZIP file and unpack
-that. It is not on PyPI or Docker Hub. A package or image of this name that you find there is not this one.
+**You also need this repository as a folder on your computer.** Clone it with [Git](https://git-scm.com/downloads):
+
+```sh
+git clone https://github.com/wurzelDeveloper/visualizair.git
+cd visualizair
+```
+
+Or [download it as a ZIP file](https://github.com/wurzelDeveloper/visualizair/archive/refs/heads/main.zip) and unpack that. It is not on PyPI or Docker Hub. A package or image of this name that you find there is not this one.
 
 **A terminal** is where you type the commands below. On Windows open *PowerShell*, on macOS and Linux *Terminal*. Go into the
 folder of the repository with `cd` and the path of the folder. `ls` then lists `docker`, `docs`, `packages` and more. If it

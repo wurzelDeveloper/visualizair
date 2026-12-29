@@ -15,17 +15,21 @@ and shows the map in your browser. Nothing is uploaded.
 
 ## Start
 
-You need [Docker](https://docs.docker.com/get-docker/) and this repository as a folder on your computer. Open a
-terminal in that folder:
+You need [Docker](https://docs.docker.com/get-docker/) and [Git](https://git-scm.com/downloads). Open a terminal:
 
 ```sh
+git clone https://github.com/wurzelDeveloper/visualizair.git
+cd visualizair
 docker build -f docker/Dockerfile -t visualizair .
 docker run --rm -v vz-data:/data visualizair testdata example
 docker run --rm --name visualizair -p 127.0.0.1:8765:8765 -v vz-data:/data visualizair
 ```
 
-The first command takes a few minutes, once. The second makes a small invented day. The third prints an address that
+`docker build` takes a few minutes, once. The next command makes a small invented day. The last one prints an address that
 begins with `http://127.0.0.1:8765/?token=`. Open it in your browser, and you see the picture above.
+
+Without Git, [download the ZIP file](https://github.com/wurzelDeveloper/visualizair/archive/refs/heads/main.zip), unpack it, and go on
+from `docker build` in its folder.
 
 **[Getting started](docs/getting-started.md)** explains each step and what to do if one fails. It also shows the way without
 Docker, and how to look at your own files.

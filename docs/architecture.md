@@ -841,7 +841,7 @@ always hides.
 ## 10. Running it
 
 [Getting started](getting-started.md) and [the page about Docker](docker.md) have the commands. There is one container
-without extra services, or three Python packages. Both are built from this repository; nothing is published yet.
+without extra services, or three Python packages. Both are built from this repository. There is no finished package or image to download yet.
 Drawing happens in your browser, so the container needs no access to the graphics card. On macOS and Windows, large
 imports are likely to be faster without Docker, because shared folders are slow there.
 
@@ -934,6 +934,6 @@ Each step ends with something you can use.
 | 2. Fast 2D map | Server, page, track layer, style file, timeline, filters, flight details, saved views, 2D/3D switch for tracks | **done**: the real day stays at 40 fps or more on the Intel GPU with the page around it; measured 47 to 73 (section 4) |
 | 3. Plugins | Python and TypeScript interface, template, density and airport plugins; importing from the page, because it runs in the same kind of process | **done**: both bundled analyses use only the public interface, and a test keeps it so |
 | 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
-| 5. Release | Docker image, export, documentation, test-data package | **done**, but not published: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. No Windows, no Mac and no real Docker has tried it (section 12) |
+| 5. Release | Docker image, export, documentation, test-data package | **done**. The source is on GitHub, without a release so far: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. No Windows, no Mac and no real Docker has tried it (section 12) |
 
 Later: procedures, comparing days, live data (new chunks appended as they arrive), maps inside notebooks.
