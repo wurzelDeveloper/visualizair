@@ -274,6 +274,25 @@ class Point:
 
 
 @dataclass(slots=True)
+class Hold:
+    """A holding pattern as published, for a leg of one of the types ``HOLDS``. Its path is the inbound track to the fix, if
+    the source has it. The core draws the racetrack, see ``holds``, for which all of this may be missing."""
+
+    #: Of the turns, "left" or "right". None: that of the leg.
+    side: str | None = None
+    #: How long the straight sides are, in time or in metres. Not needed if the leg has a path. None: ``length_m`` of the leg.
+    minutes: float | None = None
+    length_m: float | None = None
+    #: The highest speed. None: that of the leg, if its rule makes it a limit.
+    speed_kt: float | None = None
+    #: The course to the fix in degrees from true north. None: that of the leg. Leave out one from magnetic north, and say
+    #: it in ``Leg.remarks``.
+    course: float | None = None
+    #: The lowest height for waiting there, which counts if nothing is known about the heights of the way.
+    lower: Limit = field(default_factory=Limit)
+
+
+@dataclass(slots=True)
 class Leg:
     """One piece of a procedure, from one fix to the next or to a height."""
 
@@ -308,6 +327,8 @@ class Leg:
     remarks: str | None = None
     #: Metres of the path that the reader has calculated because the source leaves them out, such as a turn.
     calculated_m: float = 0.0
+    #: Only for ``HOLDS``.
+    hold: Hold | None = None
 
 
 @dataclass(slots=True)

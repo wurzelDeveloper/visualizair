@@ -86,8 +86,9 @@ class AixmReader:
         yield from _navaids(contents)
         yield from _points(contents)
         yield from _procedures(contents)
+        used = _used_holdings(contents)
         for content in contents:
-            yield from _not_read(content)
+            yield from _not_read(content, used)
             content.document.cache.pop(_CACHE, None)
 
 
@@ -120,14 +121,21 @@ def _only_changes(content: Content) -> bool:
 
 def _contents(contents: Sequence[Content]) -> list[tuple[str, int]]:
     total: Counter[str] = Counter()
+    used = _used_holdings(contents)
     for content in contents:
         total.update(content.features)
+        total["HoldingPattern"] -= len(used & content.holdings.keys())
     read = {"Airspace": "airspaces", "Navaid": "navaids", "DesignatedPoint": "points"}
     read |= {name: label for name, (_, label) in codes.PROCEDURES.items()}
     listed = [(label, total[name]) for name, label in read.items() if total[name]]
     return listed + [
-        (f"{label}, not read yet", total[name]) for name, label in codes.FEATURES.items() if total[name]
+        (f"{label}, not read yet", total[name]) for name, label in codes.FEATURES.items() if total[name] > 0
     ]
+
+
+def _used_holdings(contents: Sequence[Content]) -> set[str]:
+    """Holding patterns that belong to a leg of a procedure. They are drawn with it, or at least named."""
+    return {leg.holding for content in contents for leg in content.legs.values() if leg.holding}
 
 
 def _fields(contents: Sequence[Content]) -> SetFields:
@@ -389,12 +397,14 @@ def _procedures(contents: Sequence[Content]) -> Iterator[Record]:
             yield Issue("rejected", "unreadable", detail, data.name, data.key, data.document)
 
 
-def _not_read(content: Content) -> Iterable[Issue]:
+def _not_read(content: Content, used_holdings: set[str]) -> Iterable[Issue]:
     """What is in the file and goes nowhere: whole features, and single elements of those that are read."""
     read = {"Airspace", "GeoBorder", "Navaid", "DesignatedPoint", *codes.EQUIPMENT}
     read |= {*codes.PROCEDURES, *codes.LEGS}
-    for name, count in content.features.most_common():
-        if name not in read:
+    features = content.features.copy()
+    features["HoldingPattern"] -= len(used_holdings & content.holdings.keys())
+    for name, count in features.most_common():
+        if name not in read and count > 0:
             label = codes.FEATURES.get(name, name)
             yield Issue("info", "not_read_yet", f"{count:,} {label}", label, None, content.document)
     for path, count in content.unread.most_common():

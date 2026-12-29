@@ -12,11 +12,12 @@ estimate for a picture, with as few assumptions as possible:
   keeps to the next one farther on, because that holds until there, and all others to the last one before, which holds
   from there on. That is so for a missed approach, too. Where ways with different limits meet, the highest one is taken,
   or none if one of them has none. The speed of a hold holds only in the hold.
+- Where the way goes on after a hold, the turn is that of an aircraft that does not wait there. ``holds`` has the others.
 - A turn needs room: both legs have to be straight for as long as it takes, and two turns must not overlap on a leg. If
   they do, the longer one goes. What does not fit is not estimated, and never made tighter until it fits.
-- Nothing is estimated at fixes that are flown over or of which it is not known, for holds, for bends below
-  ``LEAST_BEND``, and where the files give the turn themselves. The leg that leads to the fix says how it is passed. A
-  part often begins with the same fix once more, and what is said there does not count: no way leads to it.
+- Nothing is estimated at fixes that are flown over or of which it is not known, for bends below ``LEAST_BEND``, and where
+  the files give the turn themselves. The leg that leads to the fix says how it is passed. A part often begins with the
+  same fix once more, and what is said there does not count: no way leads to it.
 
 The turns also decide which piece of a published leg nobody flies: that is what every way over it cuts off.
 """
@@ -181,17 +182,14 @@ class _Ways:
     def joints(self) -> Iterator[tuple[tuple[int, int], tuple[int, int], bool]]:
         """Each pair of legs that touch, and whether the fix between them is flown by."""
         for number, part in enumerate(self.parts):
-            for leg, (step, following) in enumerate(pairwise(part.steps)):
-                if step.path and following.path and not step.hold and not following.hold:
-                    if _touch(step, following):
-                        yield (number, leg), (number, leg + 1), step.fly_over is False
+            flown = ((leg, step) for leg, step in enumerate(part.steps) if not step.hold)
+            for (leg, step), (next_leg, following) in pairwise(flown):
+                if step.path and following.path and _touch(step, following):
+                    yield (number, leg), (number, next_leg), step.fly_over is False
         for one, others in enumerate(self._after):
             for other in others:
                 last, first = self._reach[one][1], self._reach[other][0]
-                between = [*self.parts[one].steps[last + 1 :], *self.parts[other].steps[:first]]
-                fly_by = self.parts[one].steps[last].fly_over is False
-                fly_by = fly_by and not any(step.hold for step in between)
-                yield (one, last), (other, first), fly_by
+                yield (one, last), (other, first), self.parts[one].steps[last].fly_over is False
 
     def speed(self, leg: tuple[int, int], next_leg: tuple[int, int]) -> float:
         """Knots, in the turn between two legs."""
@@ -294,7 +292,7 @@ class _Side:
     def __init__(self, fix: np.ndarray, corners: np.ndarray):
         self._fix = fix
         self._corners = corners
-        self._plane = _to_plane(fix, corners)
+        self._plane = to_plane(fix, corners)
         far = np.hypot(*self._plane.T)
         self._count = 1
         #: As far as the leg is straight, metres.
@@ -334,7 +332,7 @@ class _Side:
     def at(self, metres: float) -> tuple[np.ndarray, np.ndarray]:
         """The place on the leg at this distance: longitude, latitude and height, and metres to the east and north."""
         place = _along(self._corners, metres)[1]
-        return place, _to_plane(self._fix, place[None])[0]
+        return place, to_plane(self._fix, place[None])[0]
 
 
 def _angle(back: float, onward: float) -> float:
@@ -355,8 +353,7 @@ def _arc(
     plane = centre + np.column_stack(
         [x * np.cos(turned) - y * np.sin(turned), x * np.sin(turned) + y * np.cos(turned)]
     )
-    full = np.full(count, fix[0]), np.full(count, fix[1])
-    longitudes, latitudes, _ = _earth().fwd(*full, np.degrees(np.arctan2(*plane.T)), np.hypot(*plane.T))
+    longitudes, latitudes = from_plane(fix, plane)
     heights = [height for height in (first[2], last[2]) if math.isfinite(height)] or [math.nan]
     corners = np.column_stack([longitudes, latitudes, np.linspace(heights[0], heights[-1], count)])
     corners[0, :2], corners[-1, :2] = first[:2], last[:2]
@@ -412,7 +409,7 @@ def _length(path: Sequence[np.ndarray]) -> float:
     return sum(_earth().line_length(piece[:, 0], piece[:, 1]) for piece in path)
 
 
-def _to_plane(fix: np.ndarray, corners: np.ndarray) -> np.ndarray:
+def to_plane(fix: Sequence[float] | np.ndarray, corners: np.ndarray) -> np.ndarray:
     """Metres to the east and north of a fix. Seen from there, all directions and distances are right."""
     count = len(corners)
     direction, _, far = _earth().inv(
@@ -420,6 +417,13 @@ def _to_plane(fix: np.ndarray, corners: np.ndarray) -> np.ndarray:
     )
     direction = np.radians(direction)
     return np.column_stack([far * np.sin(direction), far * np.cos(direction)])
+
+
+def from_plane(fix: Sequence[float] | np.ndarray, plane: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Longitudes and latitudes of places given in metres to the east and north of a fix."""
+    full = np.full(len(plane), fix[0]), np.full(len(plane), fix[1])
+    longitudes, latitudes, _ = _earth().fwd(*full, np.degrees(np.arctan2(*plane.T)), np.hypot(*plane.T))
+    return longitudes, latitudes
 
 
 def _direction(place: np.ndarray) -> float:

@@ -1,6 +1,6 @@
 import { legend, type AeroSetInfo, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
 import { shownGroups, shownProcedureKinds } from '../airspace/AirspaceLegend';
-import { choiceText, TURN_LEGEND } from '../airspace/procedures';
+import { choiceText, HOLD_LEGEND, TURN_LEGEND } from '../airspace/procedures';
 import {
   aeroSourceText,
   dateWarning,
@@ -198,7 +198,10 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
   const kinds = shownProcedureKinds(aero.answer, view).map(({ kind, name }) => ({
     ...{ name, color: procedures?.kinds[kind], look: kind === 'vfr_route' ? ('dashed' as const) : undefined },
   }));
-  const turns = aero.estimatesTurns ? [{ name: TURN_LEGEND, look: 'turn' as const }] : [];
+  const estimates = [
+    ...(aero.estimatesTurns ? [{ name: TURN_LEGEND, look: 'turn' as const }] : []),
+    ...(aero.estimatesHolds ? [{ name: HOLD_LEGEND, look: 'hold' as const }] : []),
+  ];
   const groups = shownGroups(aero.answer, view).map(({ group, name }) => ({
     ...{ name, color: airspaces?.groups[group] },
   }));
@@ -210,7 +213,7 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
   const others = shown.filter((set) => !ofProcedures.includes(set));
   return [
     ...(kinds.length > 0
-      ? [caption('Procedures', ofProcedures, [...kinds, ...turns], choiceText(view))]
+      ? [caption('Procedures', ofProcedures, [...kinds, ...estimates], choiceText(view))]
       : []),
     ...(groups.length > 0 ? [caption('Airspaces', others, groups)] : []),
   ];

@@ -171,12 +171,14 @@ function pixels() {
   const data = new Uint8Array(4 * width * height);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-  /** 0 is black. */
-  const light = (x: number, y: number): number => {
+  /** Red, green and blue. */
+  const color = (x: number, y: number): number[] => {
     const at = 4 * ((height - 1 - Math.floor(y)) * width + Math.floor(x));
-    return Math.max(data[at]!, data[at + 1]!, data[at + 2]!);
+    return [data[at]!, data[at + 1]!, data[at + 2]!];
   };
-  return { width, height, light };
+  /** 0 is black. */
+  const light = (x: number, y: number): number => Math.max(...color(x, y));
+  return { width, height, light, color };
 }
 
 function lightAt(longitude: number, latitude: number, metres = 0): number {

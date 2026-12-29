@@ -1,7 +1,10 @@
 import { Columns } from './columns.ts';
 
-/** `solid`: the published way. `corner`: published, but an estimated turn cuts it off. `turn`: that turn. */
-export type LineKind = 'solid' | 'corner' | 'turn';
+/**
+ * `solid`: the published way. `corner`: published, but an estimated turn cuts it off. `turn`: that turn. `hold`: once around a
+ * holding pattern, from its fix back to it, with a published inbound track and an estimated size.
+ */
+export type LineKind = 'solid' | 'corner' | 'turn' | 'hold';
 
 /** The pieces of line that make up the procedures of one set, those of a leg in the direction of flight. */
 export class LineTable {

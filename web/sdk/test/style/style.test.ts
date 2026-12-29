@@ -8,7 +8,7 @@ import {
   trackLook,
   trackRamp,
 } from '../../src/style/index.ts';
-import { lessSaturated } from '../../src/style/color.ts';
+import { lessSaturated, neighbour } from '../../src/style/color.ts';
 import type { StyleProblem } from '../../src/types.ts';
 import { flightsOf } from '../table.ts';
 import { builtIn, columnTable, styleWith, tableOf } from './table.ts';
@@ -361,5 +361,97 @@ describe('a colour with less saturation', () => {
       const grey = new Set(channels(lessSaturated(color, 0)));
       expect(Math.max(...grey) - Math.min(...grey)).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('the colour of what belongs to a line without being it', () => {
+  /** As in packages/visualizair/tests/test_style_colors.py: nobody, or people without red or green receptors. */
+  const VISION = [
+    [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
+    [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881],
+  ];
+  const seen = (hex: string, eyes: number[]): number[] => {
+    const light = [1, 3, 5].map((at) => {
+      const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    const [r, g, b] = [0, 3, 6].map((row) =>
+      Math.min(
+        1,
+        Math.max(
+          0,
+          light.reduce((sum, value, i) => sum + eyes[row + i]! * value, 0),
+        ),
+      ),
+    ) as [number, number, number];
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ].map((value) => 100 * value);
+  };
+  /** 2 is the least that one sees side by side. */
+  const difference = (a: string, b: string): number =>
+    Math.min(
+      ...VISION.map((eyes) => {
+        const [one, other] = [seen(a, eyes), seen(b, eyes)];
+        return Math.hypot(...one.map((value, i) => value - other[i]!));
+      }),
+    );
+
+  /** As defined by the WCAG. */
+  const contrast = (a: string, b: string): number => {
+    const [one, other] = [a, b].map((hex) =>
+      [0.2126, 0.7152, 0.0722].reduce((sum, share, i) => {
+        const value = Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+        return sum + share * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+      }, 0.05),
+    ) as [number, number];
+    return Math.max(one, other) / Math.min(one, other);
+  };
+
+  test.each([
+    ['dark', dark],
+    ['light', light],
+  ] as const)(
+    'can be told from the lines and shows on the map, also with colour blindness: %s',
+    (_, style) => {
+      const land = String(style.basemap.land);
+      const { kinds } = style.procedures;
+      // Only these have holding patterns.
+      for (const kind of ['sid', 'star', 'approach']) {
+        const color = neighbour(kinds[kind]!, land);
+        expect(difference(color, kinds[kind]!), kind).toBeGreaterThan(6);
+        expect(difference(color, lessSaturated(kinds[kind]!, 0.7)), kind).toBeGreaterThan(6);
+        for (const other of Object.keys(kinds))
+          if (other !== kind)
+            expect(difference(color, kinds[other]!), `${kind}, ${other}`).toBeGreaterThan(6);
+        expect(contrast(color, land), kind).toBeGreaterThan(3);
+      }
+    },
+  );
+
+  test('is another one for any colour, on any ground', () => {
+    for (const ground of ['#000000', '#181c22', '#808080', '#f5f4f0', '#ffffff'])
+      for (const color of [
+        '#000000',
+        '#444444',
+        '#808080',
+        '#cccccc',
+        '#ffffff',
+        '#ff0000',
+        '#00ff00',
+        '#0000ff',
+      ]) {
+        const found = neighbour(color, ground);
+        expect(difference(found, color), `${color} on ${ground}`).toBeGreaterThan(4);
+        // Very dark colours differ in numbers and look the same. Another hue is seen without that.
+        const isSeen = contrast(found, color) >= 1.3 || difference(found, color) > 10;
+        expect(isSeen, `${found} beside ${color} on ${ground}`).toBe(true);
+      }
   });
 });

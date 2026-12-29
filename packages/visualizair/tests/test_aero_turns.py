@@ -206,9 +206,37 @@ def test_only_where_the_fix_is_flown_by(records, fly_over):
     assert kinds(found) == [(0, None, "solid"), (1, None, "solid")]
 
 
-def test_not_for_holds(records):
+def test_not_into_or_out_of_a_hold(records):
+    """The leg after the hold does not begin where the one before it ends."""
     before, hold, after = legs((90, 20_000), (0, 20_000), (270, 20_000))
     hold.type = "HM"
+    assert turns_of(records(procedure([before, hold, after]))) == []
+
+
+def test_past_a_hold_the_turn_is_that_without_it(records):
+    before, after = legs((90, 20_000), (0, 20_000), speed_kt=220, speed_rule="at_or_below")
+    fix = after.path.coords[0]
+    # Its low speed holds only in the hold, and it does not matter how its own fix is passed.
+    hold = Leg(
+        LineString([EARTH.fwd(*fix, 180, 8000)[:2], fix]),
+        type="HM",
+        turn="left",
+        fly_over=True,
+        speed_kt=170,
+        speed_rule="at",
+    )
+    without = records(procedure([before, after]))
+    (expected,) = turns_of(without)
+    found = records(procedure([before, hold, hold, after]))
+    (turn,) = turns_of(found)
+    assert (turn["leg"], turn["next_leg"], turn["speed_kt"]) == (0, 3, 220)
+    assert turn["geometry"] == expected["geometry"]
+    assert kinds(found) == [
+        *((0, None, "solid"), (0, None, "corner"), (0, 3, "turn"), (1, None, "hold"), (2, None, "hold")),
+        *((3, None, "corner"), (3, None, "solid")),
+    ]
+    # Flown over is flown over.
+    before.fly_over = True
     assert turns_of(records(procedure([before, hold, after]))) == []
 
 
@@ -470,6 +498,18 @@ def test_the_first_fix_of_a_part_repeats_the_last_one(records):
     assert len(found()) == 1
     # German approaches often say so at the beginning of the final part. The leg that leads to the fix counts.
     assert len(found(fly_over=True)) == 1
+
+
+def test_a_hold_between_two_parts(records):
+    hold = into(180, "common").legs[0]
+    hold.type, hold.turn = "HM", "left"
+    onward = out_of(90, "runway")
+    ending = into(0, "common")
+    ending.legs.append(hold)
+    beginning = ProcedurePart([hold, *onward.legs], role="runway")
+    for parts in ((ending, onward), (into(0, "common"), beginning)):
+        (turn,) = turns_of(records(procedure(*parts)))
+        assert (turn["leg"], turn["next_part"], turn["side"]) == (0, 1, "right")
 
 
 def test_the_final_approach_goes_on_to_the_runway(records):

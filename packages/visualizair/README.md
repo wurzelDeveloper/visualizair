@@ -110,7 +110,7 @@ ds.sql("SELECT callsign, rules FROM flights JOIN 'my-classification.csv' USING (
 | `points_30s` | about 30 seconds, plus the points where the track turns by more than 10 degrees |
 | `coverage` | hour and input folder, with 0 for hours without data |
 | `airports`, `runways` | airport of the world, or direction of one of its runways, from OurAirports |
-| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs` | what you have added with `visualizair aero`, see below |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs`, `procedure_turns`, `procedure_holds` | what you have added with `visualizair aero`, see below |
 
 Queries can also use `distance_m(lat1, lon1, lat2, lon2)`, and `hex_cell(longitude, latitude, level)` to count in
 hexagons. [The guide for plugins](../../docs/plugins.md#the-data-views-and-columns) lists all views, columns and

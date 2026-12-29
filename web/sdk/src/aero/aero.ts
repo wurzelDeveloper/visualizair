@@ -434,7 +434,11 @@ export class Aero implements AeroApi {
   }
 
   get estimatesTurns(): boolean {
-    return this.procedures.estimatesTurns;
+    return this.procedures.draws('turn');
+  }
+
+  get estimatesHolds(): boolean {
+    return this.procedures.draws('hold');
   }
 
   proceduresOf(airport: string | null): Procedure[] {
@@ -465,7 +469,7 @@ export class Aero implements AeroApi {
       (found) => {
         if (!found) return;
         const { set, procedure } = found;
-        const box = set.table.box(procedure);
+        const box = set.boxOf(procedure);
         const airport = set.table.airports[procedure];
         if (box) this.parts.flyTo(box, set.placesOf(procedure));
         // One that is published in words only is flown near its airport all the same.

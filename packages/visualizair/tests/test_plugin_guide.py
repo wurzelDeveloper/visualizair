@@ -291,7 +291,7 @@ def test_the_guide_lists_all_views_and_columns(desk):
     assert columns_of("coverage") == {"hour", "input_group", "rows"}
     assert named_in(r"^`runways` has (.*?)\.\n", text) - {"25R", "07L"} == columns_of("runways")
     views = ("airspaces", "airspace_volumes", "navaids", "aero_points")
-    views += ("procedures", "procedure_legs", "procedure_turns")
+    views += ("procedures", "procedure_legs", "procedure_turns", "procedure_holds")
     for view in views:
         named = named_in(rf"^- `{view}` has (.*?)(?=\n- |\n\n)", text)
         assert named == columns_of(view)

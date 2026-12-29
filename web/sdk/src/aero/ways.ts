@@ -2,11 +2,15 @@ import type { LineTable } from './lineTable.ts';
 import type { Place, ProcedureTable } from './procedureTable.ts';
 import { RASTER, toRaster } from './shapes.ts';
 
-/** In the lowest bits of a mark, below the colour of the line: here an edge begins, and it is dashed, has arrows, is dotted. */
+/**
+ * In the lowest bits of a mark, below the colour of the line: here an edge begins, and it is dashed, has arrows, is dotted, or
+ * has one arrow in its middle.
+ */
 export const WAY_EDGE = 1;
 export const WAY_DASHED = 2;
 export const WAY_ARROWS = 4;
 export const WAY_DOTTED = 8;
+export const WAY_MIDDLE_ARROW = 16;
 export const COLOR_SHIFT = 8;
 
 /** Lines in space, ready for the graphics card. */
@@ -58,9 +62,14 @@ export class LinePaths {
       if (this.sameAs[line] === line) known.set(key, line);
       this.before[line] = from;
       this.after[line] = to - 1;
-      // It lies beside the published way, which goes on in the next line.
+      // Both lie beside the published way, which goes on in the next line.
       if (kinds[line] === 'turn') {
         this.measure(from, to, way);
+        continue;
+      }
+      if (kinds[line] === 'hold') {
+        this.measure(from, to, 0);
+        if (this.isSamePlace(from, to - 1)) [this.before[line], this.after[line]] = [to - 2, from + 1];
         continue;
       }
       const isSamePart =
@@ -91,9 +100,11 @@ export class LinePaths {
       const [from, to] = [firstCorner[line]!, firstCorner[line + 1]!];
       taken.push(this.before[line]!);
       marks.push(0);
+      const outbound = mark & WAY_MIDDLE_ARROW ? this.outboundEdge(from, to) : -1;
       for (let corner = from; corner < to; corner++) {
         taken.push(corner);
-        marks.push(corner < to - 1 ? mark | WAY_EDGE : 0);
+        const look = corner === outbound ? mark : mark & ~WAY_MIDDLE_ARROW;
+        marks.push(corner < to - 1 ? look | WAY_EDGE : 0);
       }
       taken.push(this.after[line]!);
       marks.push(0);
@@ -110,6 +121,30 @@ export class LinePaths {
       distances: Float32Array.from(taken, (corner) => distances[corner]!),
       marks: Uint32Array.from(marks),
     };
+  }
+
+  /** The corners of a line, with their heights in metres. */
+  placesOf(line: number): Place[] {
+    const { corners, firstCorner } = this.lines;
+    const from = firstCorner[line]!;
+    return Array.from({ length: firstCorner[line + 1]! - from }, (_, i) => [
+      ...([corners[2 * (from + i)]!, corners[2 * (from + i) + 1]!] as const),
+      this.heights[from + i]!,
+    ]);
+  }
+
+  /**
+   * The corner where the way back of a holding pattern begins: the longest edge of its first half. The turns have only short
+   * ones, and on the inbound track lies mostly the way that leads to the fix, with arrows of its own.
+   */
+  private outboundEdge(from: number, to: number): number {
+    const { distances } = this;
+    const lengthAt = (i: number): number => distances[i + 1]! - distances[i]!;
+    const half = 0.5 * (distances[from]! + distances[to - 1]!);
+    let longest = from;
+    for (let i = from + 1; i < to - 1 && 0.5 * (distances[i]! + distances[i + 1]!) < half; i++)
+      if (lengthAt(i) > lengthAt(longest)) longest = i;
+    return longest;
   }
 
   /** Length of a line in units of the map at zoom 0. */

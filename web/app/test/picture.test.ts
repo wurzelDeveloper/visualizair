@@ -15,6 +15,7 @@ it('shortens a name and never its number', () => {
 
 it('draws the entries of lines as they look on the map', () => {
   let arcs = 0;
+  let holds = 0;
   const boxes: { color: string; left: number; width: number }[] = [];
   const context = {
     fillStyle: '',
@@ -23,7 +24,7 @@ it('draws the entries of lines as they look on the map', () => {
     fillRect: (left: number, _top: number, width: number) =>
       boxes.push({ color: context.fillStyle, left, width }),
     ...{ beginPath: () => undefined, moveTo: () => undefined, lineTo: () => undefined },
-    ...{ arcTo: () => arcs++, stroke: () => undefined },
+    ...{ arcTo: () => arcs++, roundRect: () => holds++, stroke: () => undefined },
   };
   const colors = { background: '#000', text: '#fff', muted: '#999', line: '#333' };
   const entry = (label: string, color: string | null, look?: LineLook) => ({
@@ -31,7 +32,10 @@ it('draws the entries of lines as they look on the map', () => {
   });
   const legend = {
     ...{ title: 'Procedures', unit: '', ramp: null, missing: null, rules: [] },
-    entries: [entry('SID', 'red'), entry('VFR routes', 'green', 'dashed'), entry('Turn', null, 'turn')],
+    entries: [
+      ...[entry('SID', 'red'), entry('VFR routes', 'green', 'dashed')],
+      ...[entry('Turn', null, 'turn'), entry('Hold', null, 'hold')],
+    ],
   };
   new CaptionDrawing(context as unknown as CanvasRenderingContext2D, 1000, colors, 'sans-serif').draw(
     { title: '', period: '', flights: '', filters: '', legends: [legend], source: '' },
@@ -40,6 +44,6 @@ it('draws the entries of lines as they look on the map', () => {
   const widths = (color: string) => boxes.filter((box) => box.color === color).map(({ width }) => width);
   expect(widths('red')).toEqual([16]);
   expect(widths('green')).toEqual([6, 6]);
-  expect(arcs).toBe(1);
+  expect([arcs, holds]).toEqual([1, 1]);
   expect(widths(colors.muted)).toEqual([2, 2, 2, 2, 2]);
 });

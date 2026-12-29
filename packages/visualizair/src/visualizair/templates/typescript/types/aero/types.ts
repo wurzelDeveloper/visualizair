@@ -242,6 +242,13 @@ export interface ProcedureLeg {
   flyOver: boolean | null;
   /** The speed with which the turn at its end was estimated: "210 kt", "210 to 250 kt". null: no turn is estimated. */
   estimatedTurn: string | null;
+  /** How the size of the holding pattern was estimated. null: this leg is no hold, or only its inbound track is drawn. */
+  estimatedHold: {
+    /** "230 kt" */
+    speed: string;
+    /** false: no limit is published, so this is the highest speed that ICAO allows for holds at this height. */
+    isPublished: boolean;
+  } | null;
   remarks: string | null;
   hasPath: boolean;
 }
@@ -325,6 +332,8 @@ export interface AeroApi {
   readonly shownProcedures: number;
   /** Whether the map shows turns that are estimated, with the published corners beside them. */
   readonly estimatesTurns: boolean;
+  /** Whether the map shows holding patterns, whose size is estimated. */
+  readonly estimatesHolds: boolean;
   /** All procedures of the shown sets at an airport (null: those without one), with those that are filtered out. */
   proceduresOf(airport: string | null): Procedure[];
   /** Airports with procedures in the shown sets, in the order of their codes. Counts are those of the chosen kinds. */

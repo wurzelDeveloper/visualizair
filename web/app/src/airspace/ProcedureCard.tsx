@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Procedure, ProcedureLeg, ProcedureRef } from '@visualizair/sdk';
+import { isHold, type Procedure, type ProcedureLeg, type ProcedureRef } from '@visualizair/sdk';
 import { plural } from '../format';
 import { useStateKey, useViewer } from '../hooks';
 import { Icon } from '../ui/Icon';
@@ -7,6 +7,7 @@ import { Card, type Place } from './Card';
 import { MarkButton } from './MarkButton';
 import {
   heightNotes,
+  holdNote,
   isCalculated,
   legEnd,
   legWay,
@@ -89,7 +90,7 @@ function About({ procedure }: { procedure: Procedure }) {
   const date = set && dateOf(set);
   const place = airport && aero.procedureAirports().find(({ code }) => code === airport)?.name;
   const notes = heightNotes(procedure);
-  const turns = turnNote(procedure);
+  const estimates = [turnNote(procedure), holdNote(procedure)].filter((note) => note !== null);
   const facts: [string, string | null | undefined][] = [
     ['Airport', place && `${airport}, ${place}`],
     ['Designator', designator !== name ? designator : null],
@@ -121,7 +122,7 @@ function About({ procedure }: { procedure: Procedure }) {
           </section>
         );
       })}
-      {turns && <p className="hint">{turns}</p>}
+      {estimates.length > 0 && <p className="hint">{estimates.join(' ')}</p>}
       {notes.length > 0 && <p className="hint">{notes.join(' ')}</p>}
       <dl>
         {facts.map(
@@ -148,8 +149,10 @@ function About({ procedure }: { procedure: Procedure }) {
 
 /** One leg: where it leads to, how high and how fast one has to be there, and how to get there. */
 function Step({ leg, isLast }: { leg: ProcedureLeg; isLast: boolean }) {
-  const { height, speed, remarks, flyOver, estimatedTurn, hasPath, type } = leg;
+  const { height, speed, remarks, flyOver, estimatedTurn, estimatedHold, hasPath, type } = leg;
   const way = legWay(leg);
+  // The first point of a way has no line that leads to it.
+  const isMissing = !hasPath && !estimatedHold && type !== 'IF' && (way !== '' || isHold(type));
   return (
     <li>
       <span className={leg.end === null ? 'fix hint' : 'fix'}>{legEnd(leg, isLast)}</span>
@@ -163,9 +166,15 @@ function Step({ leg, isLast }: { leg: ProcedureLeg; isLast: boolean }) {
         {way && <span className="hint">{way}</span>}
         {flyOver !== null && <span className="hint">{flyOver ? 'fly-over' : 'fly-by'}</span>}
         {estimatedTurn && <span className="hint">turn estimated at {estimatedTurn}</span>}
-        {/* The first point of a way has no line that leads to it. */}
-        {!hasPath && type !== 'IF' && way !== '' && <span className="hint">not drawn</span>}
+        {isMissing && <span className="hint">not drawn</span>}
         {remarks && <span className="hint">{remarks}</span>}
+        {/* After the remark, which says what is published of the hold. */}
+        {estimatedHold && (
+          <span className="hint">
+            drawn at {estimatedHold.speed}
+            {!estimatedHold.isPublished && ', the highest speed that ICAO allows for holds at this height'}
+          </span>
+        )}
       </span>
     </li>
   );

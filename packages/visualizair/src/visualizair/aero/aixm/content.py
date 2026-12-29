@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ..model import Activation, AeroError, Document, Issue, Limit
+from ..model import Activation, AeroError, Document, Hold, Issue, Limit
 from . import codes, procedures, shapes, times
 from .curves import Position
 from .fields import limit, moment, number, validity, whole_number
@@ -132,7 +132,8 @@ class Content:
     procedures: list[ProcedureData] = field(default_factory=list)
     #: What procedures refer to, by key. Runways are directions of runways.
     legs: dict[str, LegData] = field(default_factory=dict)
-    holdings: dict[str, str] = field(default_factory=dict)
+    #: In words, and for drawing them.
+    holdings: dict[str, tuple[str, Hold]] = field(default_factory=dict)
     airports: dict[str, str] = field(default_factory=dict)
     runways: dict[str, str] = field(default_factory=dict)
     runway_points: dict[str, Position] = field(default_factory=dict)

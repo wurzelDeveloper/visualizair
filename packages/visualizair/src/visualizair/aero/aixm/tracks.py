@@ -24,7 +24,7 @@ import pyarrow.parquet as parquet
 from shapely.geometry import LineString
 
 from ...airports import FILE as AIRPORTS
-from ..model import Leg, Procedure, ProcedurePart
+from ..model import Hold, Leg, Procedure, ProcedurePart
 from . import codes, curves
 from .content import Content
 from .curves import WGS84, Position
@@ -68,7 +68,7 @@ class Tracks:
     def __init__(self, contents: Sequence[Content]) -> None:
         self.procedures: dict[str, ProcedureData] = {}
         self._legs: dict[str, LegData] = {}
-        self._holdings: dict[str, str] = {}
+        self._holdings: dict[str, tuple[str, Hold]] = {}
         self._airports: dict[str, str] = {}
         self._runways: dict[str, str] = {}
         self._places: dict[str, Position] = {}
@@ -254,6 +254,7 @@ class Tracks:
             fly_over=here.fly_over if here else None,
             remarks=self._leg_remarks(data, here),
             calculated_m=round(data.calculated_m, 1),
+            hold=self._hold(data) if hold else None,
         )
         way.fix = end
         way.points = points if len(points) > 1 else [end.position] if end and end.position else []
@@ -262,8 +263,16 @@ class Tracks:
     def _leg_remarks(self, data: LegData, fix: Fix | None) -> str | None:
         remarks = [codes.FIXES[fix.role]] if fix and fix.role in codes.FIXES else []
         if data.type in _HOLDS or data.holding:
-            remarks.append(self._holdings.get(data.holding or "", "holding pattern"))
+            words, _ = self._holdings.get(data.holding or "", ("holding pattern", None))
+            remarks.append(words)
         return _joined([*remarks, *(text.removesuffix(".") for text in data.remarks)], "; ", _LONG_REMARKS)
+
+    def _hold(self, data: LegData) -> Hold:
+        _, hold = self._holdings.get(data.holding or "", ("", Hold()))
+        # The leg may say it, too, which is all there is if the holding pattern is in another file.
+        minutes = hold.minutes if hold.minutes or hold.length_m or data.length_m else data.minutes
+        # Its course is better: in Germany a fifth of the holding patterns have the inbound course as the outbound one.
+        return replace(hold, minutes=minutes, course=hold.course if data.course is None else None)
 
 
 # ---------------------------------------------------------------- fixes

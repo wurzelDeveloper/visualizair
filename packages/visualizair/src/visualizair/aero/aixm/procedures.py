@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from ..model import Document, Limit
+from ..model import Document, Hold, Limit
 from . import codes, shapes
 from .curves import Position
 from .fields import limit, measure, number, validity, whole_number
@@ -52,6 +52,8 @@ class LegData:
     length_m: float | None = None
     turn: str | None = None
     holding: str | None = None
+    #: How long it is flown straight in a hold.
+    minutes: float | None = None
     remarks: list[str] = field(default_factory=list)
     navigation: list[str] = field(default_factory=list)
     #: Metres of ``points`` that are not from the file.
@@ -215,6 +217,7 @@ def read_leg(key: str, document: Document, feature: str, state: Node, problem: P
     data.turn = codes.TURNS.get(state.text("turnDirection") or "")
     holding = state.one("holding", "HoldingUse", "theHoldingPattern")
     data.holding = holding.href if holding and holding.href else None
+    data.minutes = measure(state.one("duration"), codes.MINUTES)
     for craft in (
         one for given in state.all("aircraftCategory") for one in given.all("AircraftCharacteristic")
     ):
@@ -307,10 +310,11 @@ def resolve(
 # ---------------------------------------------------------------- what legs refer to
 
 
-def read_holding(state: Node) -> str:
-    """A holding pattern in words."""
+def read_holding(state: Node) -> tuple[str, Hold]:
+    """A holding pattern in words, and for drawing it."""
     parts = []
-    if turn := codes.TURNS.get(state.text("turnDirection") or ""):
+    turn = codes.TURNS.get(state.text("turnDirection") or "")
+    if turn:
         parts.append(f"{turn} turns")
     minutes = measure(
         state.one("outboundLegSpan_endTime", "HoldingPatternDuration", "duration"), codes.MINUTES
@@ -322,9 +326,21 @@ def read_holding(state: Node) -> str:
         parts.append(f"{round(minutes, 1):g} min")
     if metres:
         parts.append(f"{round(metres / codes.LENGTHS_M['NM'], 1):g} NM")
-    if speed := measure(state.one("speedLimit"), codes.SPEEDS_KT):
+    speed = measure(state.one("speedLimit"), codes.SPEEDS_KT)
+    if speed:
         parts.append(f"max {speed:.0f} kt")
-    return f"holding pattern: {', '.join(parts)}" if parts else "holding pattern"
+    # AIXM says only of the outbound course what it is measured from. The other way is the course to the fix.
+    course = number(state.text("outboundCourse"))
+    is_true = state.text("outboundCourseType") in codes.TRUE_COURSES and 0 <= course <= 360
+    hold = Hold(
+        turn,
+        minutes or None,
+        metres or None,
+        round(speed, 1) if speed else None,
+        (course + 180) % 360 if is_true else None,
+        limit(state, "lower", []),
+    )
+    return f"holding pattern: {', '.join(parts)}" if parts else "holding pattern", hold
 
 
 def read_airport(state: Node) -> str | None:

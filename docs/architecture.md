@@ -809,10 +809,10 @@ A leg only stores how many metres at its ends nobody flies any more. That is the
 since several parts can meet at a point, and one of them may lead straight on.
 
 An arc that does not fit is left out instead of made tighter. In the German file, 9,476 legs end at a fly-by point. At
-3,294 of these points, 3,304 turns are estimated, at 2,505 the way goes on straight or the file has the turn itself, and
+3,327 of these points, 3,337 turns are estimated, at 2,538 the way goes on straight or the file has the turn itself, and
 at 17 a turn does not fit: 13 times because the next or the last line is an arc that begins or ends at the point, and 4
 times because a line is too short. The others are first points, holdings and ends of a procedure. No two turns overlap
-there. A check with separate code found all 3,304 on the right side and with the right radius, touching both lines to
+there. A check with separate code found all 3,337 on the right side and with the right radius, touching both lines to
 within 0.4°, and no gap in the solid way.
 
 The leg that leads to a point decides whether it is flown by. The final approach often begins with the last point of the
@@ -825,6 +825,27 @@ The estimate was compared with one month of flights at Hamburg, which passed the
 times. In 90 % of the cases the flight was nearer to the estimated turn than to the published corner. In 82 % of the
 turns of at least 15°, it cut the corner more than the estimate, because the departures turned at about 2.3° per second
 instead of 3°, with a bank of about 23°.
+
+Files describe a holding pattern without its size, so `aero/holds.py` draws the racetrack for all readers, with the same
+rate of turn and [the assumptions that the page about airspaces lists](airspaces.md#holding-patterns). It has a table of
+its own as well, `procedure_holds`, and the published inbound track stays in `procedure_legs`. A turn into the leg after
+the hold is estimated as if the hold was not there, which concerns 33 turns of the German file, all at Frankfurt. The
+file has 1,029 legs that hold, and every one of them could be drawn. A check with separate code and another projection
+found that all of them begin and end at the point, turn to the published side, are level, and keep to the exact outline
+within 1 cm.
+
+The inbound tracks of that file turned out to be 1 minute long at the published limit, converted from an indicated speed
+to a speed through the air at the lowest height that is published for the leg, with 15° more than in the standard
+atmosphere. Of the 883 legs with a limit of their own, 96 % agree with this within 1 %. We do not convert speeds like
+that for the turns, because the turns at fly-by points do not do it either.
+
+The turns of a holding pattern keep to 3° per second, so that there is one rule for everything that is estimated,
+although ICAO Doc 8168 limits the bank in a holding to 25°. At 230 kt this makes the drawn racetrack 4.5 km wide instead
+of at least 6.1 km. Flights with more than 200 kt over the ground at Hamburg were 6 to 8 km wide, as the page about
+airspaces says.
+
+The file also has 156 holding patterns that no procedure uses, 36 of them on routes. They are not read yet, which the
+report of an import says, and neither are the 26 in the British file.
 
 The three German files with procedures, waypoints and navaids are added in 14 s, 3 s of them for the turns, with 0.3 GB
 of memory. On the map, the legs that several procedures share are drawn once, from one set of buffers per set. With the

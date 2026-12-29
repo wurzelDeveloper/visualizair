@@ -1,7 +1,7 @@
 import type { LegendEntry, LegendModel } from '@visualizair/sdk';
 
 /** What the line on the map looks like, so that it can be told from others without its colour. */
-export type LineLook = 'solid' | 'dashed' | 'turn';
+export type LineLook = 'solid' | 'dashed' | 'turn' | 'hold';
 type CaptionEntry = LegendEntry & { look?: LineLook };
 
 export type CaptionLegend = Omit<LegendModel, 'by' | 'entries'> & {
@@ -173,6 +173,7 @@ export class CaptionDrawing {
       const x = PADDING + (i % columns) * (room + around);
       const line = y + Math.floor(i / columns) * LINE;
       if (look === 'turn') this.turn(x, line);
+      else if (look === 'hold') this.hold(x, line);
       else if (color) {
         context.fillStyle = color;
         for (const [from, width] of PIECES[look]) context.fillRect(x + from!, line - 7, width!, 4);
@@ -184,6 +185,16 @@ export class CaptionDrawing {
     return entries.length > shown.length
       ? this.text(`and ${entries.length - shown.length} more`, y, colors.muted)
       : y;
+  }
+
+  /** Once around a holding pattern, for all kinds of procedures. */
+  private hold(x: number, y: number): void {
+    const { context, colors } = this;
+    context.strokeStyle = colors.text;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.roundRect(x + 1, y - 9, 15, 9, 4.5);
+    context.stroke();
   }
 
   /** The arc of an estimated turn, and dots for the corner. It is for all kinds of procedures, so it has no colour. */

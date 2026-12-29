@@ -13,9 +13,18 @@ import {
   procedureNames,
   selectedLabels,
 } from '../../src/aero/procedureLabels.ts';
+import { holdColor } from '../../src/aero/procedureSet.ts';
 import { Region } from '../../src/aero/region.ts';
 import type { AeroSetInfo, AeroView } from '../../src/aero/types.ts';
-import { COLOR_SHIFT, WAY_ARROWS, WAY_DASHED, WAY_DOTTED, WAY_EDGE } from '../../src/aero/ways.ts';
+import {
+  COLOR_SHIFT,
+  WAY_ARROWS,
+  WAY_DASHED,
+  WAY_DOTTED,
+  WAY_EDGE,
+  WAY_MIDDLE_ARROW,
+  type Ways,
+} from '../../src/aero/ways.ts';
 import { initialState } from '../../src/state.ts';
 import { createStore } from '../../src/store.ts';
 import type { ViewerState } from '../../src/types.ts';
@@ -366,12 +375,12 @@ describe('estimated turns', () => {
   it('are there only with the legs before and after them', () => {
     set.choose(EVERYTHING);
     expect(kinds(0)).toEqual(['solid', 'corner', 'turn', 'solid', 'corner', 'solid']);
-    expect(set.estimatesTurns(null)).toBe(true);
+    expect(set.draws('turn', null)).toBe(true);
     set.choose({ ...EVERYTHING, runways: ['XXAA/27'] });
     expect(kinds(0)).toEqual(['solid', 'corner', 'solid']);
-    expect(set.estimatesTurns(null)).toBe(false);
+    expect(set.draws('turn', null)).toBe(false);
     set.choose({ ...EVERYTHING, kinds: [] });
-    expect([null, 0, 1].map((selected) => set.estimatesTurns(selected))).toEqual([false, true, false]);
+    expect([null, 0, 1].map((selected) => set.draws('turn', selected))).toEqual([false, true, false]);
   });
 
   it('are found under the pointer, and so are the corners', () => {
@@ -401,6 +410,114 @@ describe('estimated turns', () => {
     expect(distances[5]).toBe(0);
     const { distances: whole } = paths.ways([0, 1], () => 256);
     expect(whole[5]).toBe(whole[2]);
+  });
+});
+
+describe('holding patterns', () => {
+  /** Once around: from the fix to the south, back to the west, to the north, and on the inbound track to the fix. */
+  const around = [
+    [10, 50, 1500],
+    [10.015, 49.98, 1500],
+    [10, 49.96, 1500],
+    [9.88, 49.96, 1500],
+    [9.865, 49.98, 1500],
+    [9.88, 50, 1500],
+    [10, 50, 1500],
+  ];
+  const leg = (path: number[][], more = {}): ProcedureRow['legs'][number] => ({ type: 'TF', path, ...more });
+  const waiting: ProcedureRow = {
+    ...{ uid: 'wait', name: 'WAIT 1A', kind: 'star' },
+    legs: [
+      leg(
+        [
+          [9.7, 50.2, 1500],
+          [10, 50, 1500],
+        ],
+        { end_fix: 'HOLD' },
+      ),
+      leg(around.slice(5), {
+        ...{ type: 'HM', start_fix: 'HOLD', end_fix: 'HOLD', hold_speed_text: '230 kt' },
+        lines: [{ kind: 'hold', path: around }],
+      }),
+      leg(
+        [
+          [10, 50, 1500],
+          [10.3, 50, 900],
+        ],
+        { start_fix: 'HOLD', end_fix: 'NEXT' },
+      ),
+    ],
+  };
+  const set = procedureSet([waiting, { ...waiting, uid: 'twin', name: 'WAIT 2A' }]);
+  set.choose(EVERYTHING);
+  const flat: AeroScene = { style, zoom: 10, size: [1000, 800], altitudeScale: 0, beforeId: undefined };
+  const waysOf = (layer: unknown) => (layer as { props: { ways: Ways } }).props.ways;
+
+  it('are drawn once and below the ways, in a colour beside that of their kind', () => {
+    const marks = [...waysOf(set.layers(flat, false)[0]).marks].filter(Boolean);
+    const color = packedColor(style.procedures.kinds.star!);
+    const beside = packedColor(holdColor(style, 'star'));
+    expect(beside).not.toBe(color);
+    expect(marks.map((mark) => mark >>> COLOR_SHIFT)).toEqual([
+      ...Array.from({ length: 6 }, () => beside),
+      color,
+      color,
+    ]);
+    // They are lines, with one arrow on the way back. The other long edge is mostly also that of the way to the fix.
+    expect(marks.some((mark) => (mark & (WAY_DOTTED | WAY_DASHED)) !== 0)).toBe(false);
+    const arrows = marks.slice(0, 6).map((mark) => (mark & (WAY_ARROWS | WAY_MIDDLE_ARROW)) !== 0);
+    expect(arrows).toEqual([false, false, true, false, false, false]);
+  });
+
+  it('are closed, and the way goes on past them', () => {
+    const { paths, lines } = set;
+    const [before, hold, after] = lines.ofLegs([0, 1, 2]);
+    const corners = (line: number, i: number) =>
+      Array.from(paths.ways([line], () => 256).corners.subarray(2 * i, 2 * i + 2));
+    // Before the first corner stands the one before the last, and after the last one the second.
+    expect(corners(hold!, 0)).toEqual(corners(hold!, around.length - 1));
+    expect(corners(hold!, around.length + 1)).toEqual(corners(hold!, 2));
+    // The neighbour of the leg before is the next leg, as if there were no hold.
+    expect(corners(before!, 3)).toEqual(corners(after!, 2));
+    expect(corners(after!, 0)).toEqual(corners(before!, 1));
+  });
+
+  it('are found under the pointer on their whole way', () => {
+    const near = (longitude: number, latitude: number) =>
+      set.near(new Finger(camera(12, { longitude, latitude }), [1000, 800], 0, 500, 400), 7, [], true).length;
+    expect([near(9.94, 49.96), near(9.94, 50), near(9.8725, 49.97)]).toEqual([2, 2, 2]);
+    expect(near(9.94, 49.98)).toBe(0);
+  });
+
+  it('do not carry the name, but the box and the uprights are around them', () => {
+    expect(set.draws('hold', null)).toBe(true);
+    expect(set.flownLinesOf(0).map((line) => set.lines.kinds[line])).toEqual(['solid', 'solid']);
+    expect(set.boxOf(0)).toEqual([9.7, 49.96, 10.3, 50.2]);
+    const [uprights] = set.emphasized(0, 'selected', { ...flat, altitudeScale: 1 });
+    const feet = (uprights!.props as unknown as { data: number[][] }).data.map(([x, y]) => [x, y]);
+    expect(feet).not.toContainEqual([9.88, 50]);
+    expect(feet).toContainEqual([10, 50]);
+  });
+
+  it('stay a line of their inbound track if nothing else is known of them', () => {
+    const { hold_speed_text: _, lines: _lines, ...track } = waiting.legs[1]!;
+    const old = procedureSet([{ ...waiting, legs: [waiting.legs[0]!, track, waiting.legs[2]!] }]);
+    old.choose(EVERYTHING);
+    expect(old.draws('hold', null)).toBe(false);
+    expect(old.linesOf(0).map((line) => old.lines.kinds[line])).toEqual(['solid', 'solid', 'solid']);
+    const legs = (some: typeof set) => some.table.wholeProcedure(0).parts[0]!.legs;
+    expect(legs(old)[1]!.estimatedHold).toBeNull();
+    expect(legs(set)[1]!.estimatedHold).toEqual({ speed: '230 kt', isPublished: true });
+    const free = { ...waiting, legs: [{ ...waiting.legs[1]!, hold_speed_from: 'icao' as const }] };
+    expect(legs(procedureSet([free]))[0]!.estimatedHold!.isPublished).toBe(false);
+  });
+
+  it('are drawn also where the file has no line for their inbound track', () => {
+    const { path: _, ...hold } = waiting.legs[1]!;
+    const alone = procedureSet([{ ...waiting, legs: [waiting.legs[0]!, { ...hold, at: [10, 50] }] }]);
+    alone.choose(EVERYTHING);
+    expect(alone.linesOf(0)).toHaveLength(2);
+    expect(alone.emphasized(0, 'selected', { ...flat, altitudeScale: 1 })).toHaveLength(2);
   });
 });
 
@@ -545,6 +662,20 @@ describe('the names', () => {
       ['START', 'calculated 4000 ft'],
       ['RW09', null],
     ]);
+  });
+
+  it('of fixes leave out the speed that holds only in a hold', () => {
+    const at: [number, number] = [10, 50];
+    const speeds = (...legs: ProcedureRow['legs']) =>
+      fixesOf(
+        procedureSet([{ uid: 'a', legs }]),
+        legs.map((_, i) => i),
+      ).map(({ name, speed }) => [name, speed]);
+    const to = { type: 'TF', end_fix: 'HOLD', at };
+    const wait = { ...to, type: 'HM', speed_text: 'max 230 kt' };
+    expect(speeds(to, wait)).toEqual([['HOLD', null]]);
+    expect(speeds({ ...to, speed_text: 'max 250 kt' }, wait)).toEqual([['HOLD', 'max 250 kt']]);
+    expect(speeds(wait, { ...to, speed_text: 'max 250 kt' })).toEqual([['HOLD', 'max 250 kt']]);
   });
 
   it('have the symbol of a waypoint, in a circle where one has to fly over it', () => {

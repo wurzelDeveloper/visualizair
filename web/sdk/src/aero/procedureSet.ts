@@ -1,18 +1,27 @@
 import type { Layer } from '@deck.gl/core';
 import { LineLayer } from '@deck.gl/layers';
-import { lessSaturated, packedColor } from '../style/color.ts';
+import type { Box } from '../state.ts';
+import { lessSaturated, neighbour, packedColor } from '../style/color.ts';
 import type { ResolvedStyle } from '../types.ts';
 import { plain } from './airspaceSet.ts';
 import type { Finger } from './finger.ts';
 import { PROCEDURE_KINDS } from './kinds.ts';
 import { heightMatrix, rgb } from './labels.ts';
-import type { LineTable } from './lineTable.ts';
+import type { LineKind, LineTable } from './lineTable.ts';
 import type { AeroScene } from './parts.ts';
 import { chosenLegs, chosenProcedures, type ProcedureChoice } from './procedureChoice.ts';
 import type { Place, ProcedureTable } from './procedureTable.ts';
 import type { ProcedureKind } from './types.ts';
 import { WayLayer } from './wayLayer.ts';
-import { COLOR_SHIFT, LinePaths, WAY_ARROWS, WAY_DASHED, WAY_DOTTED, type Ways } from './ways.ts';
+import {
+  COLOR_SHIFT,
+  LinePaths,
+  WAY_ARROWS,
+  WAY_DASHED,
+  WAY_DOTTED,
+  WAY_MIDDLE_ARROW,
+  type Ways,
+} from './ways.ts';
 
 export type ProcedureEmphasis = 'selected' | 'highlighted';
 
@@ -40,6 +49,10 @@ const MARKS: Record<ProcedureKind, number> = {
 
 export const procedureColor = ({ procedures: { kinds } }: ResolvedStyle, kind: ProcedureKind): string =>
   kinds[kind] ?? kinds.other!;
+
+/** Of its holding patterns: seen as belonging to it, but not as the way itself. */
+export const holdColor = (style: ResolvedStyle, kind: ProcedureKind): string =>
+  neighbour(procedureColor(style, kind), String(style.basemap.land));
 
 const markOf = (color: string, look: number): number => ((packedColor(color) << COLOR_SHIFT) | look) >>> 0;
 
@@ -98,34 +111,50 @@ export class ProcedureSet {
     return this.drawn(legs).length > 0 ? legs : chosenLegs(this.table, procedure);
   }
 
-  /** Those with a path. */
+  /** Those with a line. */
   drawnLegsOf(procedure: number): number[] {
     return this.drawn(this.legsOf(procedure));
   }
 
-  /** What is drawn of it: its published way, its estimated turns, and the corners that they cut off. */
+  /** What is drawn of it: its published way, its holds, its estimated turns, and the corners that they cut off. */
   linesOf(procedure: number): number[] {
     return this.lines.ofLegs(this.drawnLegsOf(procedure));
   }
 
-  /** The way that is flown, without the corners that estimated turns cut off. */
+  /** The way from its beginning to its end, without holds and without the corners that estimated turns cut off. */
   flownLinesOf(procedure: number): number[] {
-    return this.linesOf(procedure).filter((line) => this.lines.kinds[line] !== 'corner');
+    const { kinds } = this.lines;
+    return this.linesOf(procedure).filter((line) => kinds[line] === 'solid' || kinds[line] === 'turn');
   }
 
-  /** Whether a turn on the map is estimated, or one of the selected procedure. */
-  estimatesTurns(selected: number | null): boolean {
-    const isTurn = (line: number): boolean => this.lines.kinds[line] === 'turn';
-    return this.shownLines.some(isTurn) || (selected !== null && this.linesOf(selected).some(isTurn));
+  /** Whether there is such a line on the map, or of the selected procedure. */
+  draws(kind: LineKind, selected: number | null): boolean {
+    const isIt = (line: number): boolean => this.lines.kinds[line] === kind;
+    return this.shownLines.some(isIt) || (selected !== null && this.linesOf(selected).some(isIt));
   }
 
-  /** The corners of its published way, with their heights in metres. */
+  /** The corners of its published way and of its holds, with their heights in metres. */
   placesOf(procedure: number): Place[] {
-    return this.drawnLegsOf(procedure).flatMap((leg) => this.table.placesOf(leg));
+    return [
+      ...this.drawnLegsOf(procedure).flatMap((leg) => this.table.placesOf(leg)),
+      ...this.linesOf(procedure).flatMap((line) =>
+        this.lines.kinds[line] === 'hold' ? this.paths.placesOf(line) : [],
+      ),
+    ];
+  }
+
+  /** Around its whole way and its holds. */
+  boxOf(procedure: number): Box | null {
+    const { kinds, corners, firstCorner } = this.lines;
+    const holds = this.lines
+      .ofLegs(chosenLegs(this.table, procedure))
+      .filter((line) => kinds[line] === 'hold')
+      .map((line) => corners.subarray(2 * firstCorner[line]!, 2 * firstCorner[line + 1]!));
+    return this.table.box(procedure, holds);
   }
 
   private drawn(legs: number[]): number[] {
-    return legs.filter((leg) => this.table.isDrawn(leg));
+    return legs.filter((leg) => this.table.isDrawn(leg) || this.lines.ofLegs([leg]).length > 0);
   }
 
   /** `isDimmed`: something else is selected. */
@@ -169,7 +198,11 @@ export class ProcedureSet {
 
   /** From the fixes down to the ground, so that one sees where they are and how high. */
   private uprights(procedure: number, { style, altitudeScale, beforeId }: AeroScene): Layer {
+    const { lines, paths } = this;
     const places = this.drawnLegsOf(procedure).flatMap((leg) => {
+      const hold = lines.ofLegs([leg]).find((line) => lines.kinds[line] === 'hold');
+      // Its inbound track begins somewhere beside the way, and its line at the fix.
+      if (hold !== undefined) return [paths.placesOf(hold)[0]!];
       const corners = this.table.placesOf(leg);
       return [corners[0]!, corners.at(-1)!];
     });
@@ -200,16 +233,27 @@ export class ProcedureSet {
       PROCEDURE_KINDS.map((kind) => {
         const color = procedureColor(style, kind);
         const corner = lessSaturated(color, CORNER_SATURATION);
-        return [kind, { way: markOf(color, MARKS[kind]), corner: markOf(corner, WAY_DOTTED) }];
+        const way = markOf(color, MARKS[kind]);
+        return [
+          kind,
+          {
+            ...{ solid: way, turn: way, corner: markOf(corner, WAY_DOTTED) },
+            hold: markOf(holdColor(style, kind), WAY_MIDDLE_ARROW),
+          },
+        ];
       }),
     );
     const { kinds, procedure } = this.lines;
-    const isCorner = (line: number): boolean => kinds[line] === 'corner';
-    // What one procedure cuts off can be the way of another one, which has to be seen.
-    const ordered = [...lines.filter(isCorner), ...lines.filter((line) => !isCorner(line))];
+    const isWay = (line: number): boolean => kinds[line] === 'solid' || kinds[line] === 'turn';
+    // What one procedure cuts off, or where one waits, can be the way of another one, which has to be seen.
+    const ordered = [
+      ...lines.filter((line) => kinds[line] === 'corner'),
+      ...lines.filter((line) => kinds[line] === 'hold'),
+      ...lines.filter(isWay),
+    ];
     return this.paths.ways(ordered, (line) => {
       const mark = marks.get(this.table.kinds[procedure[line]!]!) ?? marks.get('other')!;
-      return isCorner(line) ? mark.corner : mark.way;
+      return mark[kinds[line]!];
     });
   }
 

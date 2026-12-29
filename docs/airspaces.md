@@ -150,8 +150,9 @@ Where the file says so, a step also has the word *fly-over*, if aircraft have to
 or *fly-by*, if they may turn before it. *Turn estimated at 210 kt* belongs to
 [a turn that the program has estimated](#turns-that-are-estimated).
 
-Of a holding pattern, only the line towards its point is drawn, because the file does not have the whole racetrack. The
-card gives its side, time and speed.
+The step of a holding pattern gives its side, its time and its highest speed as published, and *drawn at 230 kt* belongs
+to [the size that the program has estimated](#holding-patterns). The map does not write this speed beside the point,
+because it is no limit for a flight that passes the point without waiting.
 
 ### Heights in 3D
 
@@ -169,7 +170,7 @@ one. Files give heights only for some places, and often only a lowest one, so th
   stays on the card as published, with a remark, and the report of the set names it. The German file has two of them, in
   GERGA 3Q of `EDDB` and in LPV RWY 27 of `EDBH`, and both look like typing errors.
 - A departure without a height at its beginning begins at the elevation of the airport.
-- A holding is level, at the height at which the way comes to it.
+- A holding is level, at the height at which the way comes to it, but not below the lowest height for waiting there.
 - Heights above the ground are drawn as if the ground was at sea level, and flight levels as if the air pressure was the
   standard one.
 - Without any height, the line lies on the ground.
@@ -189,6 +190,7 @@ the turn cuts off stays on the map as a dotted line in a paler colour. The estim
 - The speed is 250 kt, or the published limit if that is lower. If the step that ends at the point has no limit, a
   departure uses the next one farther on, because it has to be kept until there, while an arrival or an approach uses
   the last one before. A speed that is only a minimum does not count, and neither does the speed of a holding.
+- Where the way goes on after a holding pattern, the turn is the one of an aircraft that does not wait there.
 - The published speed is an indicated one, but it is taken as the speed over the ground, without wind and without the
   thinner air higher up. At 250 kt the radius is 2,456 m, and at 210 kt it is 2,063 m.
 
@@ -199,11 +201,11 @@ estimate has 650 m. Even so, 90 % of the flights that followed such a turn there
 published corner.
 
 There is no estimate at fly-over points, at points of which the file does not say how to pass them, for bends below 3°,
-at holdings, and where the file has the turn itself or the program has closed a gap, as described below. The corner also
-stays solid if the arc does not fit on the two lines, because a tighter turn would be invented. Where several ways meet
-at a point, only the piece that none of them flies is dotted.
+and where the file has the turn itself or the program has closed a gap, as described below. The corner also stays solid
+if the arc does not fit on the two lines, because a tighter turn would be invented. Where several ways meet at a point,
+only the piece that none of them flies is dotted.
 
-In the German file this gives 3,304 turns in 949 procedures, half of them at 250 kt, and 17 turns do not fit. At 217
+In the German file this gives 3,337 turns in 949 procedures, half of them at 250 kt, and 17 turns do not fit. At 217
 points between the approach and the final approach the file contradicts itself, since it calls them fly-by at the end of
 one part and fly-over at the beginning of the next one. What the step that leads to the point says counts there, so the
 turn is estimated, while the card shows the word of each step.
@@ -211,6 +213,49 @@ turn is estimated, while the card shows the word of each step.
 An estimated turn shows roughly where a flight can be expected if it follows the procedure, but it is no limit, so do
 not judge from it whether somebody flew a turn correctly. The published line, its length and its heights stay as they are, also in
 [the views for a notebook](#in-a-notebook), where the estimated turns have a view of their own.
+
+### Holding patterns
+
+A file publishes the point of a holding pattern, the side of its turns, the track towards the point and mostly a time and
+a highest speed, but not the whole racetrack. The program draws the racetrack from these values, in a colour close to
+that of the procedure, because its size is an estimate. It begins at the point with the turn to the published side, goes
+back beside the inbound track, and turns again onto the track.
+
+- Both turns are half circles with 3° per second, like [the turns at fly-by points](#turns-that-are-estimated), and the
+  speed is taken as the speed over the ground here, too, without wind. Fast aircraft need more room than that, as
+  described below.
+- The speed is the published limit of the holding pattern, or else the limit of its step. If the file has neither, it is
+  the highest speed that ICAO Doc 8168 allows for a holding in normal conditions: 230 kt up to 14,000 ft, 240 kt up to
+  20,000 ft and 265 kt above that. The card then says so.
+- The straight sides are as long as the published inbound track. If the file has no such line, the published length
+  counts, or else the published time at this speed. If the holding pattern has neither, the length of its step counts,
+  and without one it is 1 minute, or 1.5 minutes above 14,000 ft.
+- The racetrack is level, at the height at which the way comes to it. If the step publishes a higher lowest height for
+  waiting there, that one counts. How an aircraft enters the holding pattern is not drawn.
+
+If the file has neither an inbound track nor a course from true north, nothing is drawn, because a magnetic course alone
+is not enough. If only the side is missing, the inbound track is drawn as before, and so it is in sets that were stored
+by an earlier version, until you add the file again.
+
+The German file has 1,029 steps with a holding pattern in 703 procedures. Since many procedures share one, there are
+only about 140 different racetracks on the map, and most of them are about 12 km long and 4.5 km wide. The inbound
+tracks of the file are as long as an aircraft flies in one minute without wind, for which the publisher has converted
+the highest speed to the thinner and somewhat warmer air at the lowest height that is published for the step. The
+straight sides are therefore a little longer than one minute at the speed of the turns. In 125 steps, all in approaches
+that are only for aircraft of category A or B, the inbound track is only as long as for 170 kt, although the limit of
+the holding pattern is 230 kt. The program draws the turns for the published limit there, so these racetracks are wider
+than such an aircraft needs.
+
+Real holding patterns are mostly wider than this if the aircraft is fast. ICAO Doc 8168 has pilots turn in a holding
+with 3° per second or with a bank of 25°, whichever needs the lesser bank. From about 170 kt on that is the bank, and at
+230 kt the radius then is at least 3.1 km instead of the 2.3 km that are drawn, even without wind. This concerns 1,001
+of the 1,029 steps of the German file. In a year of flights around Hamburg, 25 flew at least one full circle at one of
+the three holding points there and followed the published inbound track for 2.5 km or more, 22 of them turning to the
+published side. Those with more than 200 kt over the ground flew back mostly 6 to 8 km beside the inbound track, where
+the drawing has 4.5 km, and turned with about 2° per second and a bank of 24°. The slower ones, at about 130 kt, turned
+with 3° per second and stayed inside at mostly 2 to 4 km. The length differs even more, because pilots correct for the
+wind and controllers often ask for another one. The drawing therefore shows where a holding pattern is and to which side
+it goes, but it is no measure of how much room a flight may take.
 
 ### Turns that are calculated
 
@@ -444,8 +489,8 @@ ds.sql("""
 ds.flights_through("openaip/DE/2026-12-28", uid)  # the ids of the flights
 ```
 
-Procedures are in three views, one for the procedures, one for their steps, and `procedure_turns` for the estimated
-turns. This query lists the steps:
+Procedures are in four views, one for the procedures, one for their steps, `procedure_turns` for the estimated turns and
+`procedure_holds` for the racetracks of the holding patterns. This query lists the steps:
 
 ```python
 ds.sql("""

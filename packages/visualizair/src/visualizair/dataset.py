@@ -182,7 +182,7 @@ class Dataset:
     def sql(self, query: str, **params: Any) -> duckdb.DuckDBPyRelation:
         """Run SQL with the views ``points``, ``points_5s``, ``points_30s``, ``flights``, ``coverage``, ``airports`` and
         ``runways``, and with the aeronautical data on this computer: ``airspaces``, ``airspace_volumes``, ``navaids``,
-        ``aero_points``, ``procedures``, ``procedure_legs`` and ``procedure_turns``.
+        ``aero_points``, ``procedures``, ``procedure_legs``, ``procedure_turns`` and ``procedure_holds``.
 
         ``airports`` and ``runways`` are bundled lists of the whole world (``visualizair.airports``). ``distance_m(lat1, lon1,
         lat2, lon2)`` and the functions of ``visualizair.hexagons`` can be used as well.

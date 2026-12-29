@@ -137,11 +137,20 @@ export function heightNotes({ kind, parts }: Pick<Procedure, 'kind' | 'parts'>):
 /** What the map shows where a turn is estimated, for the legends. */
 export const TURN_LEGEND = 'Estimated turn (dotted: published)';
 
+/** The same for holding patterns. */
+export const HOLD_LEGEND = 'Holding pattern (size estimated)';
+
 /** How turns are estimated, and what is published there. null: none of them is. */
 export const turnNote = ({ parts }: Pick<Procedure, 'parts'>): string | null =>
   parts.some(({ legs }) => legs.some(({ estimatedTurn }) => estimatedTurn !== null))
     ? 'Estimated turns use 3° per second at 250 kt, or at the published limit if that is lower, without wind. ' +
       'The published corner is dotted on the map.'
+    : null;
+
+/** How large holding patterns are drawn. null: there is none. */
+export const holdNote = ({ parts }: Pick<Procedure, 'parts'>): string | null =>
+  parts.some(({ legs }) => legs.some(({ estimatedHold }) => estimatedHold !== null))
+    ? 'The size of a holding pattern is estimated: its turns are drawn with 3° per second at the speed given after “drawn at”, without wind.'
     : null;
 
 /** Of which kinds points are on the map, of those that there are. */

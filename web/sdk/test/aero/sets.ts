@@ -118,6 +118,8 @@ export interface LegRow {
   path_starts?: number[];
   fly_over?: boolean;
   turn_speed_text?: string;
+  hold_speed_text?: string;
+  hold_speed_from?: 'hold' | 'leg' | 'icao';
   /** What is drawn of the path. Without it, all of it is solid. */
   lines?: { kind: Exclude<LineKind, 'turn'>; path: number[][] }[];
   /** Estimated turns at the end, each with the number of the leg in its procedure that it leads into. */
@@ -231,7 +233,8 @@ export function procedureBytes(rows: ProcedureRow[]): {
         legs.map(({ leg }) => leg.fly_over ?? null),
         new Bool(),
       ),
-      turn_speed_text: text('turn_speed_text'),
+      ...{ turn_speed_text: text('turn_speed_text'), hold_speed_text: text('hold_speed_text') },
+      hold_speed_from: text('hold_speed_from'),
       remarks: texts(legs.map(() => null)),
       ...{ start_height_m: none, end_height_m: end(2) },
       path: pathsOf(legs.map(({ leg }) => leg.path ?? [])),

@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import shapely
 
-from . import covered, geometry, heights, profile, times, turns
+from . import covered, geometry, heights, holds, profile, times, turns
 from .countries import NAMES
 from .model import (
     ACTIVITIES,
@@ -31,6 +31,7 @@ from .model import (
     AeroError,
     Airspace,
     Document,
+    Hold,
     Issue,
     Leg,
     Limit,
@@ -57,6 +58,7 @@ class Checked:
         self.procedures: list[dict[str, Any]] = []
         self.procedure_legs: list[dict[str, Any]] = []
         self.procedure_turns: list[dict[str, Any]] = []
+        self.procedure_holds: list[dict[str, Any]] = []
         self.issues: list[dict[str, Any]] = []
         #: Table and id to the last number that was given to it.
         self._uids: dict[tuple[str, str], int] = {}
@@ -228,6 +230,7 @@ class Checked:
         legs: list[dict[str, Any]] = []
         ways: list[list[profile.Way]] = []
         paths: list[list[np.ndarray]] = []
+        waits: list[Hold | None] = []
         for number, part in enumerate(record.parts):
             shared = {
                 "uid": uid,
@@ -238,6 +241,7 @@ class Checked:
             }
             places = [f"{part.name or f'part {number + 1}'}, leg {n + 1}" for n in range(len(part.legs))]
             own = [self._path(leg, place) for leg, place in zip(part.legs, places, strict=True)]
+            waits += [self._hold(leg, place) for leg, place in zip(part.legs, places, strict=True)]
             rows = [{**shared, "leg": n, **self._leg(leg, places[n])} for n, leg in enumerate(part.legs)]
             _place_ends(rows, own)
             ways.append([_way(row, path) for row, path in zip(rows, own, strict=True)])
@@ -263,8 +267,9 @@ class Checked:
             leg["path_m"] = geometry.length(path)
             if leg["length_m"] is None:
                 leg["length_m"] = round(leg["path_m"], 1)
-        row["has_path"] = bool(shapes)
         row["length_m"] = round(sum(leg.pop("path_m", 0.0) for leg in legs), 1) if shapes else None
+        shapes += self._racetracks(legs, waits, paths)
+        row["has_path"] = bool(shapes)
         bounds = map(float, shapely.total_bounds(shapes)) if shapes else (None,) * 4
         row |= dict(zip(("west", "south", "east", "north"), bounds, strict=True))
         self._turns(row, legs, paths)
@@ -302,6 +307,64 @@ class Checked:
                     "geometry": shapely.to_wkb(geometry.drawn([turn.corners], has_heights)),
                 }
             )
+
+    def _racetracks(
+        self,
+        legs: Sequence[dict[str, Any]],
+        waits: Sequence[Hold | None],
+        paths: Sequence[list[np.ndarray]],
+    ) -> list[shapely.Geometry]:
+        """Those of all holds of a procedure for which enough is known. The published legs stay as they are."""
+        shapes = []
+        for leg, hold, path in zip(legs, waits, paths, strict=True):
+            side = hold and (hold.side or leg["turn"])
+            if not hold or not side or (path and not holds.is_inbound(path)):
+                continue
+            height = leg["end_height_m"]
+            if (
+                height is not None
+                and leg["lower_m"] is not None
+                and leg["height_rule"] in ("at", "at_or_above", "between")
+            ):
+                height = max(height, leg["lower_m"])  # the way may come to it lower, but nobody waits there
+            lowest = next(
+                (one for one in (height, leg["lower_m"], heights.metres(hold.lower)) if one is not None), None
+            )
+            speed, source = hold.speed_kt, "hold"
+            if speed is None and leg["speed_rule"] in ("at", "at_or_below"):
+                least, most = holds.SPEEDS_KT
+                speed, source = leg["speed_kt"], "leg"
+                speed = speed if speed is not None and least <= speed <= most else None
+            if speed is None:
+                speed, source = holds.most_kt(lowest), "icao"
+            length = hold.length_m
+            if length is None and hold.minutes is None:
+                least, most = holds.STRAIGHT_M
+                length = leg["length_m"] if leg["length_m"] and least <= leg["length_m"] <= most else None
+            minutes = hold.minutes or holds.usual_minutes(lowest)
+            found = holds.around(
+                path[0] if path else None,
+                None if leg["longitude"] is None else (leg["longitude"], leg["latitude"]),
+                leg["course"] if hold.course is None else hold.course,
+                length or minutes * 60 * speed * turns.KNOT,
+                side,
+                speed,
+                height,
+            )
+            if not found:
+                continue
+            shapes.append(geometry.drawn([found.corners], height is not None))
+            self.procedure_holds.append(
+                {
+                    **{name: leg[name] for name in ("uid", "part", "leg")},
+                    "fix": leg["end_fix"],
+                    "speed_from": source,
+                    "inbound_course": found.course,
+                    **{name: getattr(found, name) for name in ("side", "speed_kt", "radius_m", "straight_m")},
+                    "geometry": shapely.to_wkb(shapes[-1]),
+                }
+            )
+        return shapes
 
     def _mark_doubtful(
         self, record: Procedure, legs: Sequence[dict[str, Any]], ways: Sequence[profile.Way]
@@ -350,6 +413,25 @@ class Checked:
             "remarks": _text(leg.remarks),
             "calculated_m": self._number(leg.calculated_m, "calculated length", where, 0, 5e7),
         }
+
+    def _hold(self, leg: Leg, where: str) -> Hold | None:
+        """What is published of a hold, without values that cannot be right. None if the leg is none."""
+        if _text(leg.type) not in HOLDS:
+            return None
+        given = leg.hold or Hold()
+        for code, detail in heights.problems(given.lower):
+            if (
+                code == "unreadable_limit"
+            ):  # what it is measured from does not matter for what it is needed for
+                self._odd(where, code, f"lower limit of the hold: {detail}")
+        return Hold(
+            self._one_of(given.side, ("left", "right"), "side of the hold", where),
+            self._number(given.minutes, "time of the hold", where, *holds.MINUTES),
+            self._number(given.length_m, "length of the hold", where, *holds.STRAIGHT_M),
+            self._number(given.speed_kt, "speed of the hold", where, *holds.SPEEDS_KT),
+            self._number(given.course, "course of the hold", where, 0, 360),
+            given.lower,
+        )
 
     def _position(self, leg: Leg, where: str) -> tuple[float | None, float | None]:
         if leg.position is None:

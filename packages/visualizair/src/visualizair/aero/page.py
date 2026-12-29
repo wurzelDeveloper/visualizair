@@ -64,6 +64,8 @@ PROCEDURE_LEGS = pa.schema(
         ("turn", pa.string()),
         ("fly_over", pa.bool_()),
         ("turn_speed_text", pa.string()),  # "210 kt": of the estimated turn at its end; null if there is none
+        # Of a hold with a racetrack, "230 kt", and whether it is published for the "hold" or its "leg", or that of "icao".
+        *((name, pa.string()) for name in ("hold_speed_text", "hold_speed_from")),
         ("remarks", pa.string()),
         # Heights for drawing, metres. Also a leg without a path can have them: that is the height at its fix.
         *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),
@@ -81,9 +83,10 @@ PROCEDURE_LINES = pa.schema(
         ("procedure", pa.int32()),
         # Numbers of rows in ``PROCEDURE_LEGS``. ``next_leg``: the one after the turn, null for the others.
         *((name, pa.int32()) for name in ("leg", "next_leg")),
-        # "solid": published. "corner": published, but cut off by the turn. "turn": estimated.
+        # "solid": published. "corner": published, but cut off by the turn. "turn": estimated. "hold": a whole racetrack,
+        # instead of the published inbound track.
         ("kind", pa.string()),
-        ("speed_kt", pa.float64()),  # of a turn
+        ("speed_kt", pa.float64()),  # of a turn or a hold
         ("path", pa.list_(_CORNER)),  # already cut at 180 degrees
         ("heights", pa.list_(pa.float64())),  # one for each corner; null if no height is known
     ]
@@ -149,6 +152,7 @@ def _procedure_legs(found: AeroSet) -> pa.Table:
         "upper_text": pa.array(upper, pa.string()),
         "speed_text": pa.array([_speed(*one) for one in speeds], pa.string()),
         "turn_speed_text": _turn_speeds(found, legs),
+        **_hold_speeds(found, legs),
         "path": path,
         "path_starts": starts,
         "heights": along,
@@ -172,9 +176,20 @@ def _procedure_lines(found: AeroSet) -> pa.Table:
             numbers[turn["uid"], turn[f"{which}part"], turn[f"{which}leg"]] for which in ("", "next_")
         )
         after.setdefault(leg, []).append((following, turn["speed_kt"], arc))
+    waits = found.table("procedure_holds").to_pylist()
+    rounds = _pieces(pa.chunked_array([[hold["geometry"] for hold in waits]], pa.binary()))
+    racetracks = {
+        numbers[hold["uid"], hold["part"], hold["leg"]]: (hold["speed_kt"], pieces)
+        for hold, pieces in zip(waits, rounds, strict=True)
+    }
     lines: list[tuple[int, int, int | None, str, float | None]] = []
     drawn: list[np.ndarray] = []
     for leg, (path, (start_m, end_m)) in enumerate(zip(paths, corners, strict=True)):
+        if leg in racetracks:
+            speed, pieces = racetracks[leg]
+            lines += [(procedures[leg], leg, None, "hold", speed)] * len(pieces)
+            drawn += pieces
+            continue
         pieces = turns.cut(path, start_m, end_m) if start_m or end_m else ([], path, [])
         for kind, some in zip(("corner", "solid", "corner"), pieces, strict=True):
             lines += [(procedures[leg], leg, None, kind, None)] * len(some)
@@ -215,8 +230,21 @@ def _turn_speeds(found: AeroSet, legs: pa.Table) -> pa.Array:
         speeds.setdefault(numbers[turn["uid"], turn["part"], turn["leg"]], []).append(turn["speed_kt"])
     texts: list[str | None] = [None] * len(legs)
     for leg, some in speeds.items():
-        texts[leg] = f"{' to '.join(f'{one:.10g}' for one in sorted({min(some), max(some)}))} kt"
+        texts[leg] = f"{' to '.join(sorted({_knots(min(some)), _knots(max(some))}, key=float))} kt"
     return pa.array(texts, pa.string())
+
+
+def _hold_speeds(found: AeroSet, legs: pa.Table) -> dict[str, pa.Array]:
+    numbers = _numbers_of_legs(legs)
+    texts: list[str | None] = [None] * len(legs)
+    sources: list[str | None] = [None] * len(legs)
+    for hold in found.table("procedure_holds", ("uid", "part", "leg", "speed_kt", "speed_from")).to_pylist():
+        leg = numbers[hold["uid"], hold["part"], hold["leg"]]
+        texts[leg], sources[leg] = f"{_knots(hold['speed_kt'])} kt", hold["speed_from"]
+    return {
+        "hold_speed_text": pa.array(texts, pa.string()),
+        "hold_speed_from": pa.array(sources, pa.string()),
+    }
 
 
 def _pieces(geometry: pa.ChunkedArray) -> list[list[np.ndarray]]:
@@ -243,11 +271,16 @@ def _published(legs: pa.Table, side: str) -> list[str | None]:
     return [None if text == nothing else text for text in legs[f"{side}_text"].to_pylist()]
 
 
+def _knots(speed: float) -> str:
+    """Without the many digits that a speed in km/h has after its conversion."""
+    return f"{round(speed, 1):.10g}"
+
+
 def _speed(knots: float | None, rule: str | None) -> str | None:
     if knots is None:
         return None
     word = {"at_or_above": "min ", "at_or_below": "max "}.get(rule or "", "")
-    return f"{word}{knots:.10g} kt"
+    return f"{word}{_knots(knots)} kt"
 
 
 def _paths(geometry: pa.ChunkedArray) -> tuple[pa.Array, pa.Array, pa.Array]:

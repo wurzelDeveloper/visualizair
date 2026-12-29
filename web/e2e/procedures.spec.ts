@@ -37,6 +37,10 @@ const DEPARTURE: [number, number] = [10.95, 50.5];
 /** On the corner of the departure ENDE 1A, where the estimated turn does not lead along. */
 const CORNER: [number, number] = [10.7, 50.202];
 
+/** On the way back of the holding pattern of WARTE 1A, which is nowhere in the file, and between it and the inbound track. */
+const OUTBOUND: [number, number] = [11.148, 50.2389];
+const WITHIN_HOLD: [number, number] = [11.148, 50.2195];
+
 /** On the route of the drawn file, outside of its zone. */
 const ROUTE: [number, number] = [8.9, 51.7];
 /** On the same route, and in the zone. */
@@ -150,6 +154,34 @@ test('estimates the turn at a fly-by point, and none at a fly-over point', async
   // What is published stays on the map, and can be asked.
   await map.click(...CORNER);
   await expect(names(page)).toHaveText(['ENDE 1A']);
+});
+
+test('shows a holding pattern once around, and says how large it is drawn', async ({ page, map }) => {
+  await add(page, 'turns.xml', 'turns');
+  await expect(legend(page, 'Procedures')).not.toContainText('Holding pattern');
+  await set(page, 'turns').getByRole('checkbox').uncheck();
+  await add(page, 'holds.xml', 'holds');
+  await expect(status(page)).toHaveText('1 procedure on the map');
+  await expect(legend(page, 'Procedures')).toContainText('Holding pattern (size estimated)');
+  // The camera moves to a new set, and these places are near its edge.
+  await list(page)
+    .getByRole('button', { name: /WARTE 1A/ })
+    .click();
+  await expect(steps(page)).toContainText([
+    /OSTEN/,
+    // The way goes on after the hold, for all that do not have to wait.
+    /WARTE.*turn estimated at 250 kt$/,
+    /WARTE.*holding pattern: right turns, 1 min, max 220 ktdrawn at 220 kt$/,
+    /ZIEL/,
+  ]);
+  await expect(card(page)).toContainText('The size of a holding pattern is estimated');
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  await map.moved();
+  await map.click(...WITHIN_HOLD);
+  await expect(card(page)).toHaveCount(0);
+  await map.click(...OUTBOUND);
+  await expect(names(page)).toHaveText(['WARTE 1A']);
 });
 
 test('names the procedure under the pointer', async ({ page, map }) => {
@@ -278,7 +310,8 @@ test('names the kinds of procedures and their source in a saved picture', async 
   await viewer.tab('Airspace');
   await add(page, 'procedures.xml', 'procedures');
   await add(page, 'turns.xml', 'turns');
-  await expect(status(page)).toHaveText('3 procedures on the map');
+  await add(page, 'holds.xml', 'holds');
+  await expect(status(page)).toHaveText('4 procedures on the map');
   await expect(page.locator('.attribution')).toContainText('Procedures: Own file (licence not stated)');
   await page.getByRole('button', { name: 'Save the map as a picture' }).click();
   const saved = page.waitForEvent('download');
@@ -288,5 +321,6 @@ test('names the kinds of procedures and their source in a saved picture', async 
   expect(written).toContain('Departures (SID)');
   expect(written).toContain('Arrivals (STAR)');
   expect(written).toContain('Estimated turn (dotted: published)');
+  expect(written).toContain('Holding pattern (size estimated)');
   expect(written).toContain('Procedures: Own file');
 });

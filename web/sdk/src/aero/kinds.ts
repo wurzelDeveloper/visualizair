@@ -10,6 +10,10 @@ export const DEFAULT_KINDS: readonly AirspaceKind[] = [
 /** All kinds, in the order in which they are drawn: the last ones above the others. */
 export const PROCEDURE_KINDS: readonly ProcedureKind[] = ['approach', 'star', 'sid', 'vfr_route', 'other'];
 
+/** Legs that are a hold: until told otherwise, once around, or until a height. */
+const HOLDS: readonly (string | null)[] = ['HM', 'HF', 'HA'];
+export const isHold = (type: string | null): boolean => HOLDS.includes(type);
+
 /** In the order in which they get their names. */
 export const POINT_KINDS: readonly PointKind[] = ['vfr', 'ifr', 'other'];
 

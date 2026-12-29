@@ -1,5 +1,6 @@
 import type { ResolvedStyle, Rgb } from '../types.ts';
 import type { LabelBoard } from './board.ts';
+import { isHold } from './kinds.ts';
 import { LETTER, LINE, type Piece, rgb } from './labels.ts';
 import { type ProcedureSet, procedureColor } from './procedureSet.ts';
 import type { Place } from './procedureTable.ts';
@@ -156,7 +157,7 @@ type Box = readonly [left: number, top: number, right: number, bottom: number];
 /** Whether nothing in a box would be covered that has to be seen. */
 type IsClear = (box: Box) => boolean;
 
-/** Clear are the estimated turns of a procedure and the dotted corners beside them: a name on them would hide both. */
+/** Clear are the estimated turns of a procedure, the dotted corners beside them and its holds: a name would hide them. */
 function clearOfTurns(set: ProcedureSet, procedure: number, { board }: Room): IsClear {
   const { lines, paths } = set;
   const edges: Edge[] = [];
@@ -223,7 +224,10 @@ function isSamePlace([x, y]: PlacedSymbol['at'], [otherX, otherY]: PlacedSymbol[
   return Math.abs(y - otherY) < SAME_PLACE && across < SAME_PLACE;
 }
 
-/** Beside, above or below a place, wherever there is room, first where it is clear. `x` and `y` are for the first line. */
+/**
+ * Beside, above or below a place or in between, wherever there is room, first where it is clear. `x` and `y` are for the first
+ * line.
+ */
 function freeSpot(
   board: LabelBoard,
   [x, y]: readonly [number, number],
@@ -236,11 +240,16 @@ function freeSpot(
   const width = Math.max(...lines.map((line) => line.length)) * size * LETTER;
   const height = lines.length * LINE * size;
   const middle = -0.5 * height;
+  const aside = 0.7 * away;
   const spots = [
     { left: away, top: middle, align: 'start' },
     { left: -away - width, top: middle, align: 'end' },
     { left: -width / 2, top: -away - height, align: 'middle' },
     { left: -width / 2, top: away, align: 'middle' },
+    { left: aside, top: aside, align: 'start' },
+    { left: -aside - width, top: aside, align: 'end' },
+    { left: aside, top: -aside - height, align: 'start' },
+    { left: -aside - width, top: -aside - height, align: 'end' },
   ] as const;
   const placed = spots.map((spot) => {
     const box: Box = [x + spot.left, y + spot.top, x + spot.left + width, y + spot.top + height];
@@ -257,8 +266,8 @@ function freeSpot(
 /** Each fix once, although one leg ends where the next one begins, and parts share their fixes. */
 export function fixesOf({ table }: ProcedureSet, legs: readonly number[]): Fix[] {
   const { fixes, endHeights, flyOver } = table;
-  const [starts, ends, lower, upper, rules, speeds] = [
-    ...['start_fix', 'end_fix', 'lower_text', 'upper_text', 'height_rule', 'speed_text'],
+  const [types, starts, ends, lower, upper, rules, speeds] = [
+    ...['type', 'start_fix', 'end_fix', 'lower_text', 'upper_text', 'height_rule', 'speed_text'],
   ].map((name) => table.legTexts(name)) as (string | null)[][];
   const found = new Map<string, Fix>();
   const add = (fix: Fix): void => {
@@ -287,7 +296,9 @@ export function fixesOf({ table }: ProcedureSet, legs: readonly number[]): Fix[]
     if (ends![leg] === null && height === null) continue;
     add({
       at: [fixes[2 * leg]!, fixes[2 * leg + 1]!, endHeights[leg]!],
-      ...{ name: ends![leg]!, height, speed: speeds![leg]! },
+      ...{ name: ends![leg]!, height },
+      // That of a hold is only for those who wait there. The card has it.
+      speed: isHold(types![leg]!) ? null : speeds![leg]!,
       ...{ flyOver: flyOver[leg]!, isReached: table.isDrawn(leg) },
     });
   }

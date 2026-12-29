@@ -285,7 +285,7 @@ FEATURES: dict[str, str] = {
     "Runway": "runways",
     "RunwayDirection": "runway directions",
     "SignificantPointInAirspace": "points on the edges of airspaces",
-    "HoldingPattern": "holding patterns",
+    "HoldingPattern": "holding patterns that no procedure uses",
     "SafeAltitudeArea": "minimum sector altitudes",
     "VerticalStructure": "obstacles",
 }
@@ -366,7 +366,6 @@ NOT_NEEDED = (
     # Legs of procedures: how they are flown and checked, not where. Their two letters say more than "legPath".
     "bankAngle",
     "courseDirection",
-    "duration",
     "endConditionDesignator",
     "indicatorFACF",
     "leadDME",

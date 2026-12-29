@@ -145,7 +145,7 @@ You ask for data in SQL, with `ctx.sql(...)` in an analysis and with `ds.sql(...
 | `coverage` | hour and input folder: `hour`, `input_group`, `rows`. No rows means no data, not no traffic |
 | `airports` | airport of the world |
 | `runways` | direction of a runway: 07L and 25R are two rows |
-| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs`, `procedure_turns` | what you have added with `visualizair aero`, empty until then |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs`, `procedure_turns`, `procedure_holds` | what you have added with `visualizair aero`, empty until then |
 | `scoped_flights`, `scoped_points`, `scoped_points_5s`, `scoped_points_30s` | the same with the filters of the page. Only in an analysis |
 | `scoped_times` | stretch of time that the filters let through: `start` belongs to it, `"end"` does not. Only in an analysis |
 
@@ -222,6 +222,11 @@ editions can be there, so say which one you mean:
   of the step after it, the name of the point `fix`, the `angle` in degrees between both directions, `side` (left or
   right), `speed_kt`, `radius_m`, `lead_m`, the metres from the beginning of the turn to the point and from there to its
   end, and `geometry`, the arc as WKB.
+- `procedure_holds` has the racetracks of the [holding patterns](airspaces.md#holding-patterns), whose size is estimated:
+  `set`, `uid`, `part` and `leg` of the step, the name of the point `fix`, `side` (left or right), `speed_kt`,
+  `speed_from` ("hold" or "leg" if a limit is published for one of them, and "icao" for the highest speed of ICAO),
+  `radius_m` of the turns, `straight_m`, the length of the straight sides, `inbound_course` in degrees from true north,
+  and `geometry`, the way once around from the point to the point as WKB.
 
 This query lists the departures of an airport step by step. Both views have `length_m` and `remarks`, so give them short
 names and write these in front of the columns:
@@ -1003,6 +1008,17 @@ line itself, such as a turn, write its metres into `calculated_m` of the leg. Th
 program, and so are [estimated turns](airspaces.md#turns-that-are-estimated) wherever a leg has `fly_over=False`. With
 `True` aircraft have to pass above the point at its end, and with `None`, the default, nobody knows, so in both cases
 the corner stays as it is.
+
+A holding pattern is a leg of the type `HM`, `HF` or `HA`, whose line is the inbound track to the point. Put what else you
+know into its field `hold`, and the program adds [the racetrack](airspaces.md#holding-patterns):
+
+```python
+inbound = LineString([(11.94, 53.38), (12.07, 53.38)])
+wait = aero.Leg(inbound, type="HM", end="NOVEMBER", hold=aero.Hold("right", minutes=1, speed_kt=230))
+```
+
+Without a line, it needs the `position` of the point and the `course` of the hold in degrees from true north. The minutes
+or `length_m` then say how long its straight sides are.
 
 The program checks every record, repairs shapes, turns limits into metres and writes the texts for people. The kinds of
 airspaces are in `aero.KINDS`, those of procedures in `aero.PROCEDURE_KINDS`, and all fields are described in

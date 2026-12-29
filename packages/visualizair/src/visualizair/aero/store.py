@@ -8,6 +8,7 @@
         procedures.parquet                  one row per procedure
         procedure_legs.parquet              one row per leg, with its path as WKB
         procedure_turns.parquet             one row per estimated turn, with its arc as WKB
+        procedure_holds.parquet             one row per holding pattern, with its racetrack as WKB
         issues.parquet                      what could not be used, and why
         documents/<n>-<name>.gz             the files as they came
 
@@ -49,11 +50,11 @@ if TYPE_CHECKING:
 #: 2: procedures, and more columns of the points. Sets of older formats stay as they are: what they do not have is empty.
 FORMAT = 2
 #: Counts up when the tables for the page change, because browsers keep them for as long as the version is the same.
-PAGE_FORMAT = 3
+PAGE_FORMAT = 4
 #: Tables that sets of older formats do not have, with the format that brought them.
-_SINCE = {"procedures": 2, "procedure_legs": 2, "procedure_turns": 2}
+_SINCE = {"procedures": 2, "procedure_legs": 2, "procedure_turns": 2, "procedure_holds": 2}
 #: Tables that a set may lack without being damaged. It then has nothing of the kind.
-_OPTIONAL = {"procedure_turns"}
+_OPTIONAL = {"procedure_turns", "procedure_holds"}
 #: What every Parquet file begins and ends with.
 _PARQUET = b"PAR1"
 _SET = "set.json"
@@ -184,6 +185,23 @@ SCHEMAS = {
             ("geometry", pa.binary()),
         ]
     ),
+    # Calculated from what is published of a hold, see ``holds``.
+    "procedure_holds": pa.schema(
+        [
+            *((name, pa.string()) for name in ("set", "uid")),
+            *((name, pa.int32()) for name in ("part", "leg")),
+            ("fix", pa.string()),
+            ("side", pa.string()),  # of the turns, "left" or "right"
+            ("speed_kt", pa.float64()),
+            (
+                "speed_from",
+                pa.string(),
+            ),  # published for the "hold" or its "leg", or the highest one of "icao"
+            *((name, pa.float64()) for name in ("radius_m", "straight_m")),
+            ("inbound_course", pa.float64()),  # degrees from true north, at the fix
+            ("geometry", pa.binary()),  # from the fix once around
+        ]
+    ),
     "issues": pa.schema(
         [(name, pa.string()) for name in ("severity", "code", "native_id", "name", "detail", "document")]
     ),
@@ -197,6 +215,7 @@ VIEWS = {
     "procedures": "procedures",
     "procedure_legs": "procedure_legs",
     "procedure_turns": "procedure_turns",
+    "procedure_holds": "procedure_holds",
 }
 
 
@@ -697,7 +716,8 @@ def _box(checked: Checked) -> list[float] | None:
         (row["longitude"], row["latitude"], row["longitude"], row["latitude"])
         for row in (*checked.navaids, *checked.points)
     ]
-    if paths := [row["geometry"] for row in checked.procedure_legs if row["geometry"]]:
+    lines = (*checked.procedure_legs, *checked.procedure_holds)
+    if paths := [row["geometry"] for row in lines if row["geometry"]]:
         import shapely
 
         spans += map(tuple, shapely.bounds(shapely.get_parts(shapely.from_wkb(paths))).tolist())

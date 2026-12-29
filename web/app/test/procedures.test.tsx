@@ -25,6 +25,7 @@ import {
   choiceText,
   chosenRunways,
   heightNotes,
+  holdNote,
   isForRunways,
   REPORTS,
   legEnd,
@@ -53,7 +54,7 @@ const procedure = (name: string, change: Partial<Procedure> = {}): Procedure => 
 });
 const leg = (change: Partial<ProcedureLeg>): ProcedureLeg => ({
   ...{ type: 'TF', start: null, end: null, height: null, heightRule: null, speed: null, course: null },
-  ...{ length: null, turn: null, flyOver: null, estimatedTurn: null, remarks: null },
+  ...{ length: null, turn: null, flyOver: null, estimatedTurn: null, estimatedHold: null, remarks: null },
   hasPath: true,
   ...change,
 });
@@ -135,6 +136,13 @@ it('the note about estimated turns is there only with one', () => {
   expect(note(null)).toBeNull();
 });
 
+it('the note about holding patterns is there only with one that is drawn', () => {
+  const note = (estimatedHold: ProcedureLeg['estimatedHold']) =>
+    holdNote({ parts: [{ role: 'missed', name: null, runways: [], legs: [leg({ estimatedHold })] }] });
+  expect(note({ speed: '230 kt', isPublished: true })).toContain('without wind');
+  expect(note(null)).toBeNull();
+});
+
 describe('choices', () => {
   it('without any entry are no filter', () => {
     expect(toggled(null, 'XXMF')).toEqual(['XXMF']);
@@ -201,7 +209,22 @@ const OTHER = procedure('TIMBO 1B', {
   hasPath: false,
   description: 'Climb straight ahead, then turn left.',
 });
-const ILS = procedure('ILS RWY 23', { kind: 'approach', runways: ['23'] });
+const ILS = procedure('ILS RWY 23', {
+  ...{ kind: 'approach', runways: ['23'] },
+  parts: [
+    {
+      ...{ name: null, role: 'missed', runways: [] },
+      legs: [
+        leg({
+          ...{ type: 'HM', end: 'LUMBO', course: 283, hasPath: false },
+          estimatedHold: { speed: '230 kt', isPublished: false },
+          remarks: 'holding pattern: right turns, 1 min',
+        }),
+        leg({ type: 'HM', end: 'TANGO', hasPath: false, remarks: 'holding pattern: left turns' }),
+      ],
+    },
+  ],
+});
 const ROUTE = procedure('Route North', { kind: 'vfr_route', airport: null, runways: [] });
 const ALL = [TIMBO, OTHER, ILS, ROUTE];
 
@@ -224,6 +247,7 @@ function standIn(store: { get(): Readonly<ViewerState> }) {
     loading: false,
     shownProcedures: 2,
     estimatesTurns: false,
+    estimatesHolds: false,
     vfrReports: [true, null] as (boolean | null)[],
     at: vi.fn((): Airspace[] => []),
     get: vi.fn(async () => zone),
@@ -482,6 +506,10 @@ it('explains estimated turns in the legend only if the map shows one', async () 
   aero.estimatesTurns = true;
   await render(<ProcedureLegend key="again" />);
   expect(place.textContent).toContain('Estimated turn (dotted: published)');
+  expect(place.textContent).not.toContain('Holding pattern');
+  aero.estimatesHolds = true;
+  await render(<ProcedureLegend key="holds" />);
+  expect(place.textContent).toContain('Holding pattern (size estimated)');
 });
 
 it('leaves room for the card before the map moves to what was chosen', async () => {
@@ -555,6 +583,18 @@ describe('the card on the map', () => {
     expect(place.textContent).toContain('cannot be compared exactly with the pressure altitude');
     expect(place.textContent).toContain('XXMF, Musterfeld');
     expect(place.textContent).toContain('Procedures, Chart office, 24 Dec 2026');
+  });
+
+  it('tells of a hold what is published and how it is drawn, also without a line of its own', async () => {
+    const { place } = await show(card(null), { selectedProcedure: ILS.ref });
+    const steps = [...place.querySelectorAll('.way li')].map((entry) => entry.textContent);
+    expect(steps).toEqual([
+      'LUMBO283° trueholding pattern: right turns, 1 mindrawn at 230 kt, the highest speed that ICAO allows for holds at this height',
+      // Neither a line nor a course: it cannot be drawn, and says so.
+      'TANGOnot drawnholding pattern: left turns',
+    ]);
+    expect(place.textContent).toContain('The size of a holding pattern is estimated');
+    expect(place.textContent).not.toContain('Estimated turns');
   });
 
   it('lists procedures first and leads to the airspaces of the same place', async () => {

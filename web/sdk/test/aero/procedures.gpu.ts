@@ -157,6 +157,65 @@ test('an estimated turn is a line, and the corner that it cuts off is dotted, in
   }
 });
 
+test('a holding pattern is a closed line in its own colour, with an arrow on the way back', async ({
+  run,
+}) => {
+  const found = await run(async () => {
+    const [south, north, west, east] = [49.96, 50, 9.88, 10];
+    const bend = (x: number, from: number, side: number) =>
+      Array.from({ length: 25 }, (_, i) => {
+        const angle = (Math.PI * i) / 24;
+        return [
+          x + side * 0.03 * Math.sin(angle),
+          from + ((49.96 + 50 - 2 * from) * (1 - Math.cos(angle))) / 2,
+          0,
+        ];
+      });
+    const around = [...bend(east, north, 1), ...bend(west, south, -1), [east, north, 0]];
+    const track = [
+      [west, north, 0],
+      [east, north, 0],
+    ];
+    const rows = (lines?: { kind: 'hold'; path: number[][] }[]) => [
+      { uid: 'a', legs: [{ type: 'HM', end_fix: 'FIXED', path: track, lines }] },
+    ];
+    const camera = { longitude: 9.94, latitude: 49.98, zoom: 10.5, pitch: 0 };
+    const color = (longitude: number, latitude: number): number[] => {
+      const [x, y] = stage.place(longitude, latitude);
+      return stage.pixels().color(x, y);
+    };
+    /** How thick the line is near a place, in pixels. */
+    const width = (longitude: number, latitude: number): number => {
+      const { light } = stage.pixels();
+      const [x, y] = stage.place(longitude, latitude);
+      const thick = (at: number): number =>
+        Array.from({ length: 41 }, (_, i) => light(at, y + i - 20)).filter((value) => value > 40).length;
+      return Math.max(...Array.from({ length: 17 }, (_, i) => thick(x + i - 8)));
+    };
+    await stage.procedures(rows(), { camera });
+    const way = color(9.9, north);
+    await stage.procedures(rows([{ kind: 'hold', path: around }]), { camera });
+    return {
+      way,
+      parts: [color(9.9, north), color(9.9, south), color(10.03, 49.98), color(9.85, 49.98)],
+      inside: color(9.94, 49.98),
+      // Only the outbound side has an arrow, in its middle. What is beside it is as thick as a line.
+      inbound: [width(9.9, north), width(9.94, north), width(9.98, north)],
+      outbound: [width(9.9, south), width(9.94, south), width(9.98, south)],
+    };
+  });
+  const [first, ...others] = found.parts;
+  for (const other of others)
+    other.forEach((value, i) => expect(Math.abs(value - first![i]!)).toBeLessThan(12));
+  const apart = Math.hypot(...first!.map((value, i) => value - found.way[i]!));
+  expect(apart).toBeGreaterThan(25);
+  expect(Math.max(...found.inside)).toBe(0);
+  const [before, middle, after] = found.outbound;
+  expect(middle).toBeGreaterThan(before! + 4);
+  expect(after).toBe(before);
+  expect(new Set(found.inbound).size).toBe(1);
+});
+
 test('an arrow is straight, also shortly before a bend', async ({ run }) => {
   const [above, below] = await run(async () => {
     const path = [

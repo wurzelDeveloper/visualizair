@@ -129,8 +129,11 @@ export class ProcedureTable {
     return this.legs.text(column);
   }
 
-  /** Around the path, or around the fixes if there is no path. */
-  box(procedure: number): Box | null {
+  /**
+   * Around the path, or around the fixes if there is no path. `more` are other lines of it, each as longitude, latitude,
+   * longitude, ...
+   */
+  box(procedure: number, more: readonly Float64Array[] = []): Box | null {
     const boxes: number[] = [];
     const add = (places: Float64Array, from: number, to: number): void => {
       const box = [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number];
@@ -149,6 +152,7 @@ export class ProcedureTable {
       if (this.hasPath[procedure]) for (const [from, to] of this.piecesOf(leg)) add(this.corners, from, to);
       else add(this.fixes, leg, leg + 1);
     }
+    for (const line of more) add(line, 0, line.length / 2);
     return boxAround(Float64Array.from(boxes), 0, boxes.length / 4);
   }
 
@@ -190,6 +194,7 @@ export class ProcedureTable {
   private leg(leg: number): ProcedureLeg {
     const text = (name: string): string | null => this.legTexts(name)[leg] ?? null;
     const number = (name: string): number | null => this.legs.value(name, leg) as number | null;
+    const holdSpeed = text('hold_speed_text');
     return {
       ...{ type: text('type'), start: text('start_fix'), end: text('end_fix') },
       ...{ height: text('height_text'), heightRule: text('height_rule') as LegRule | null },
@@ -198,6 +203,8 @@ export class ProcedureTable {
         turn: text('turn') as ProcedureLeg['turn'],
         flyOver: this.flyOver[leg]!,
         estimatedTurn: text('turn_speed_text'),
+        estimatedHold:
+          holdSpeed === null ? null : { speed: holdSpeed, isPublished: text('hold_speed_from') !== 'icao' },
       },
       ...{ remarks: text('remarks'), hasPath: this.isDrawn(leg) },
     };

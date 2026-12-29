@@ -5,6 +5,7 @@ import type { LabelBoard } from './board.ts';
 import { Finger } from './finger.ts';
 import { DEFAULT_PROCEDURE_KINDS } from './kinds.ts';
 import type { Piece } from './labels.ts';
+import type { LineKind } from './lineTable.ts';
 import type { AeroScene } from './parts.ts';
 import { chosenProcedures, type ProcedureChoice } from './procedureChoice.ts';
 import { procedureNames, selectedLabels } from './procedureLabels.ts';
@@ -45,11 +46,11 @@ export class Procedures {
     return this.shown.reduce((sum, set) => sum + set.shownCount, 0);
   }
 
-  /** Whether a turn on the map is estimated. */
-  get estimatesTurns(): boolean {
+  /** Whether there is such a line on the map. */
+  draws(kind: LineKind): boolean {
     const { selected } = this;
     return [...new Set([...this.shown, ...(selected ? [selected.set] : [])])].some((set) =>
-      set.estimatesTurns(set === selected?.set ? selected.procedure : null),
+      set.draws(kind, set === selected?.set ? selected.procedure : null),
     );
   }
 

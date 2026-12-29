@@ -31,7 +31,7 @@ from aixm.builder import read as read_files
 from visualizair.aero.aixm.curves import WGS84, distance
 from visualizair.aero.aixm.tracks import Tracks
 from visualizair.aero.heights import text
-from visualizair.aero.model import Issue, Leg, Procedure
+from visualizair.aero.model import Hold, Issue, Leg, Limit, Procedure
 
 A, B, C = (10.0, 0.0), (10.2, 0.0), (10.2, 0.2)
 
@@ -526,6 +526,41 @@ def test_a_hold_keeps_its_line_and_the_way_goes_on_from_its_fix(tmp_path):
     assert names(found) == [(None, "BRAVO"), ("BRAVO", "BRAVO"), ("BRAVO", "CHARLIE")]
     assert found[1].remarks == "holding pattern: left turns, 1.5 min, max 230 kt"
     assert corners(found[1]) == [(10.2, -0.08), B] and corners(found[2]) == [B, C]
+    assert found[1].hold == Hold("left", minutes=1.5, speed_kt=230)
+    assert found[0].hold is None
+
+
+def test_what_a_holding_pattern_says_for_drawing_it(tmp_path):
+    use = f"""<aixm:holding><aixm:HoldingUse>{link("theHoldingPattern", "h")}</aixm:HoldingUse></aixm:holding>"""
+    minutes = tag("duration", 1.5, uom="MIN")
+
+    def hold(*content, of_leg=""):
+        pattern = feature("HoldingPattern", "h", *content) if content else ""
+        given = leg("l1", "HM", fix("start", "b", "BRAVO"), minutes, of_leg, use)
+        (one,) = legs(tmp_path, departure("p", "WEST", transition("l1")), given, pattern)
+        return one.hold
+
+    span = """<aixm:outboundLegSpan_endDistance><aixm:HoldingPatternDistance><aixm:length uom="KM">9</aixm:length>
+      </aixm:HoldingPatternDistance></aixm:outboundLegSpan_endDistance>"""
+    found = hold(
+        tag("outboundCourse", 30.5),
+        tag("outboundCourseType", "TRUE_TRACK"),
+        tag("lowerLimit", 90, uom="FL"),
+        tag("lowerLimitReference", "STD"),
+        span,
+    )
+    assert found == Hold(length_m=9000, course=210.5, lower=Limit(90, "FL", "STD"))
+    # A magnetic course is not enough, and nobody knows what the inbound one is measured from.
+    found = hold(tag("outboundCourse", 30), tag("outboundCourseType", "MAG_TRACK"), tag("inboundCourse", 210))
+    assert found == Hold(minutes=1.5)
+    # The course of the leg counts first, because some files mix up both directions of the hold.
+    both = tag("outboundCourse", 210) + tag("outboundCourseType", "TRUE_BRG")
+    assert hold(both, of_leg=course(210)).course is None
+    # The leg says how long, also if the holding pattern is in another file.
+    assert hold() == Hold(minutes=1.5)
+    # A length counts before a time. The core takes it from the leg.
+    assert hold(of_leg=tag("length", 5, uom="NM")) == Hold()
+    assert hold(tag("speedLimit", 425, uom="KM_H")).speed_kt == 229.5
 
 
 def test_an_arc_with_a_fixed_radius(tmp_path):
@@ -716,6 +751,18 @@ def test_nothing_is_said_not_to_be_read_that_is(tmp_path):
         tmp_path, departure("p", "WEST"), feature("SafeAltitudeArea", "s", tag("safeAreaType", "MSA"))
     )
     assert [issue.detail for issue in other.issues] == ["1 minimum sector altitudes"]
+
+
+def test_only_holding_patterns_that_no_procedure_uses_are_not_read(tmp_path):
+    use = f"""<aixm:holding><aixm:HoldingUse>{link("theHoldingPattern", "h")}</aixm:HoldingUse></aixm:holding>"""
+    given = departure("p", "WEST", transition("l1")), leg("l1", "HM", fix("start", "b", "BRAVO"), use)
+    found = Read(tmp_path, *given, feature("HoldingPattern", "h"))
+    assert not [issue for issue in found.issues if issue.code == "not_read_yet"]
+    assert not [label for label, _ in found.match.contents if "holding" in label]
+    found = Read(tmp_path, *given, *(feature("HoldingPattern", name) for name in ("h", "i", "j")))
+    label = "holding patterns that no procedure uses"
+    assert [issue.detail for issue in found.issues if issue.code == "not_read_yet"] == [f"2 {label}"]
+    assert (f"{label}, not read yet", 2) in found.match.contents
 
 
 def test_what_is_odd_about_airports_is_not_reported(tmp_path):
