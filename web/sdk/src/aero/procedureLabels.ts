@@ -14,6 +14,8 @@ interface Room {
 
 /** Before that the names of an airport would cover the lines. Those that pilots fly by sight are shorter and fewer. */
 const NAMES_FROM: Record<ProcedureKind, number> = { sid: 9, star: 9, approach: 9, vfr_route: 8, other: 8 };
+/** The same if only few are on the map. At this level those of one airport fit into the picture. */
+const NAMES_OF_FEW_FROM = 8;
 /** So many times the length of its name a procedure must have on the map. */
 const ROOMY = 3;
 /** On a long way the name stands again after so many pixels, or it would not be in the picture. */
@@ -39,8 +41,8 @@ const SPOTS: Record<ProcedureKind, readonly number[]> = {
 };
 
 /** The names of the procedures on their lines, where there is room. */
-export function procedureNames(set: ProcedureSet, room: Room): Piece[] {
-  return NAMED.filter((kind) => room.region.zoom >= NAMES_FROM[kind])
+export function procedureNames(set: ProcedureSet, room: Room, isFew = false): Piece[] {
+  return NAMED.filter((kind) => room.region.zoom >= (isFew ? NAMES_OF_FEW_FROM : NAMES_FROM[kind]))
     .flatMap((kind) => set.shown(kind))
     .flatMap((i) => namesOnLine(set, i, room, ROOMY));
 }
@@ -191,7 +193,7 @@ export function fixesOf({ table, paths }: ProcedureSet, legs: readonly number[])
   return [...found.values()];
 }
 
-/** "≥ 4000 ft". Without a rule it is only the height that an aircraft is expected to have: "about 4000 ft". */
+/** "≥ 4000 ft". Without a rule the publisher has only calculated it, see `LegRule`: "calculated 4000 ft". */
 export function heightLabel(rule: LegRule | null, lower: string | null, upper: string | null): string | null {
   const [low, high] = [lower, upper].map((text) => text?.replace(/ MSL$/, '') ?? null);
   const one = low ?? high;
@@ -199,5 +201,5 @@ export function heightLabel(rule: LegRule | null, lower: string | null, upper: s
   if (rule === 'between' && low && high) return `${low} to ${high}`;
   if (rule === 'at_or_above') return `≥ ${one}`;
   if (rule === 'at_or_below') return `≤ ${high ?? one}`;
-  return rule === null ? `about ${one}` : one;
+  return rule === null ? `calculated ${one}` : one;
 }

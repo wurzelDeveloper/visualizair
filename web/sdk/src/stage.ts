@@ -7,6 +7,7 @@ import { type AreaColors, AreaTool } from './areaTool.ts';
 import { basemapStyle } from './basemap.ts';
 import { pinchAsWheel } from './pinch.ts';
 import { PixelRatio } from './pixelRatio.ts';
+import { cameraAround, type Insets, type Place } from './fit.ts';
 import { type Box, cameraFor } from './state.ts';
 import type { Camera, ResolvedStyle } from './types.ts';
 
@@ -39,18 +40,14 @@ export interface StageOptions {
   onLayerError(error: Error, layer: Layer): boolean;
 }
 
-/** Pixels at the edges of the map that something covers. */
-export interface Insets {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
 const MAX_PITCH = 75;
 const CAMERA_MS = 700;
-/** A box with less pixels than this cannot be seen as one. */
-const SMALLEST_BOX = 10;
+/** A box with less pixels than `smallest` is too small to be seen. The map then goes so many zoom levels less near than it could. */
+export interface Nearness {
+  smallest: number;
+  farther: number;
+}
+const USUAL: Nearness = { smallest: 10, farther: 3 };
 /** A background map that has not even answered after this time does not come any more. */
 const MAP_TIMEOUT_MS = 15_000;
 /** Pixels of the picture per pixel of the screen, and the longest side that graphics cards are sure to manage. */
@@ -229,10 +226,16 @@ export class Stage {
     this.map.easeTo({ ...rest, ...center, duration });
   }
 
-  /** Shows a box in the middle of what is not covered. */
-  flyTo(box: Box, { top, right, bottom, left }: Insets): void {
+  /** Shows a box in the middle of what is not covered. With `places`, these are seen, and there is room for their names. */
+  flyTo(box: Box, insets: Insets, places: readonly Place[] = []): void {
     const { pitch, bearing } = this.camera;
     const [width, height] = this.size;
+    const { top, right, bottom, left } = insets;
+    if (places.length > 0) {
+      const to = cameraAround(box, places, { pitch, bearing }, [width, height], insets);
+      this.map.flyTo({ ...to, center: [to.longitude, to.latitude], maxDuration: 2000 });
+      return;
+    }
     const { longitude, latitude, zoom } = cameraFor(box, width - left - right, height - top - bottom);
     // Not `padding`: the map would keep that, and the camera in the state would no longer be the middle of the map.
     const offset: [number, number] = [(left - right) / 2, (top - bottom) / 2];
@@ -240,7 +243,7 @@ export class Stage {
   }
 
   /** Moves the map only if the middle of the box cannot be seen, or if the box is too small or too large for the picture. */
-  reveal(box: Box, insets: Insets): void {
+  reveal(box: Box, insets: Insets, { smallest, farther } = USUAL): void {
     const [west, south, east, north] = box;
     const [width, height] = this.size;
     const { top, right, bottom, left } = insets;
@@ -251,14 +254,14 @@ export class Stage {
     const [from, to] = [this.map.project([west, south]), this.map.project([east, north])];
     const extent = Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y));
     // A place without an extent has the same size on the screen at each zoom.
-    const isTiny = extent > 0 && extent < SMALLEST_BOX;
+    const isTiny = extent > 0 && extent < smallest;
     const isLarge = extent > Math.max(width, height);
     const isSeen = x > left && x < width - right && y > top && y < height - bottom;
     if (isSeen && !isTiny && !isLarge) return;
     this.map.easeTo({
       center: [longitude, latitude],
       // A small box with its surroundings, so that one still knows where it is.
-      ...(isTiny && { zoom: Math.max(this.camera.zoom, whole - 3) }),
+      ...(isTiny && { zoom: Math.max(this.camera.zoom, whole - farther) }),
       ...(isLarge && { zoom: whole }),
       offset: [(left - right) / 2, (top - bottom) / 2],
       duration: CAMERA_MS,

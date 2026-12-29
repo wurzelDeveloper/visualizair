@@ -178,7 +178,7 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
   const caption = (
     title: string,
     sets: AeroSetInfo[],
-    entries: { name: string; color: string | undefined }[],
+    entries: { name: string; color: string | undefined; dashed?: boolean }[],
     choice = '',
   ): CaptionLegend => ({
     ...{ title, unit: '', ramp: null, missing: null, rules: [] },
@@ -191,12 +191,12 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
     ]
       .filter(Boolean)
       .join(' '),
-    entries: entries.map(({ name, color }) => ({
-      ...{ label: name, color: color ?? null, count: null, hidden: false },
+    entries: entries.map(({ name, color, dashed }) => ({
+      ...{ label: name, color: color ?? null, count: null, hidden: false, dashed },
     })),
   });
   const kinds = shownProcedureKinds(aero.answer, view).map(({ kind, name }) => ({
-    ...{ name, color: procedures?.kinds[kind] },
+    ...{ name, color: procedures?.kinds[kind], dashed: kind === 'vfr_route' },
   }));
   const groups = shownGroups(aero.answer, view).map(({ group, name }) => ({
     ...{ name, color: airspaces?.groups[group] },

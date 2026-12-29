@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -44,7 +46,7 @@ if TYPE_CHECKING:
     import numpy as np
     from shapely.geometry.base import BaseGeometry
 
-#: Usual names of properties, in small letters without spaces and signs, the best first.
+#: Usual names of properties, in small letters without spaces and signs and with "ae" for "ä", the best first.
 _USUAL = {
     "name": ("name", "title", "label", "designator", "ident", "bezeichnung", "id"),
     "lower": (
@@ -57,17 +59,20 @@ _USUAL = {
         "altmin",
         "lowerm",
         "lowerft",
-        "untergrenze",
+        *("untergrenze", "unterkante", "mindesthoehe", "minhoehe", "hoehemin"),
     ),
-    "upper": ("upper", "upperlimit", "ceiling", "top", "maxalt", "altmax", "upperm", "upperft", "obergrenze"),
+    "upper": (
+        *("upper", "upperlimit", "ceiling", "top", "maxalt", "altmax", "upperm", "upperft"),
+        *("obergrenze", "oberkante", "hoechsthoehe", "maxhoehe", "hoehemax"),
+    ),
     "kind": ("kind", "type", "category", "airspacetype", "typ", "art", "kategorie"),
     "icao_class": ("icaoclass", "airspaceclass", "class", "klasse"),
     "airport": (
         *("airport", "airports", "aerodrome", "icao", "icaocode", "airporticao"),
-        *("flugplatz", "flughafen", "platz"),
+        *("flugplatz", "flugplatzicao", "flughafen", "platz"),
     ),
     "runways": ("runways", "runway", "rwy", "rwys", "pisten", "piste", "landebahn", "bahn"),
-    "ident": ("ident", "identifier", "shortname", "abbreviation", "kurzname", "kennung"),
+    "ident": ("ident", "identifier", "shortname", "abbreviation", "kurzname", "kuerzel", "kennung"),
     "compulsory": (
         "compulsory",
         "mandatory",
@@ -78,7 +83,7 @@ _USUAL = {
     ),
     "remarks": (
         *("remarks", "remark", "description", "desc", "note", "notes", "comment"),
-        *("bemerkung", "bemerkungen", "beschreibung", "hinweis", "anmerkung"),
+        *("bemerkung", "bemerkungen", "beschreibung", "hinweis", "anmerkung", "kommentar"),
     ),
 }
 #: How files write kinds that have another name here.
@@ -118,9 +123,12 @@ _COMPULSORY = {
     **dict.fromkeys(("pflichtmeldepunkt",), True),
     **dict.fromkeys(("false", "no", "nein", "0", "on_request", "bedarf", "bedarfsmeldepunkt"), False),
 }
+_AREAS = ("Polygon", "MultiPolygon")
+_LINES = ("LineString", "MultiLineString")
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 #: "all runways"
 _ALL = {"ALL", "ANY", "ALLE", "BEIDE", "BOTH"}
-_RUNWAY = re.compile(r"(?<![0-9A-Z])(\d{1,2})([LRC]?)(?![0-9A-Z])")
+_RUNWAY = re.compile(r"(?<![0-9A-Z])(0?[1-9]|[12]\d|3[0-6])([LRC]?)(?![0-9A-Z])")
 #: A corner of a line that is closer than this to a point is that point.
 _ON_CORNER_M = 200.0
 _UNITS = {"ft": "FT", "feet": "FT", "'": "FT", "m": "M", "metres": "M", "meters": "M", "fl": "FL"}
@@ -184,9 +192,9 @@ class GeoJsonReader:
         contents = [
             ("areas", sum(_is_area(feature) for feature in features)),
             ("routes and other lines", sum(_is_line(feature) for feature in features)),
-            ("points", sum(_type(feature) == "Point" for feature in features)),
+            ("points", sum(len(_places(feature)) for feature in features)),
         ]
-        others = len(features) - sum(count for _, count in contents)
+        others = sum(not (_is_area(one) or _is_line(one) or _places(one)) for one in features)
         used = {options.get(option) for option in _USUAL}
         unused = [name for name in names if name not in used]
         return Match(
@@ -236,7 +244,7 @@ def _features(document: Document) -> list[Any]:
         return features if isinstance(features, list) else []
     if content.get("type") == "Feature":
         return [content]
-    if content.get("type") in ("Polygon", "MultiPolygon", "LineString", "MultiLineString", "Point"):
+    if content.get("type") in (*_AREAS, *_LINES, "Point", "MultiPoint"):
         return [{"type": "Feature", "properties": {}, "geometry": content}]
     return []
 
@@ -252,27 +260,65 @@ def _type(feature: Any) -> str | None:
 
 
 def _is_area(feature: Any) -> bool:
-    return _type(feature) in ("Polygon", "MultiPolygon")
+    return _type(feature) in _AREAS
 
 
 def _is_line(feature: Any) -> bool:
-    return _type(feature) in ("LineString", "MultiLineString")
+    return _type(feature) in _LINES
+
+
+def _places(feature: Any) -> list[Any]:
+    """The positions of a point, or of several: some map programs write every point as a list of one."""
+    kind = _type(feature)
+    if kind not in ("Point", "MultiPoint"):
+        return []
+    given = feature["geometry"].get("coordinates")
+    return [given] if kind == "Point" else given if isinstance(given, list) else []
+
+
+def _position(given: Any) -> tuple[float, float, float] | None:
+    """Longitude, latitude and height, NaN if there is none. What some programs write after them is not used."""
+    if not isinstance(given, list) or len(given) < 2:
+        return None
+    try:
+        longitude, latitude = map(float, given[:2])
+        height = float(given[2]) if len(given) > 2 and given[2] is not None else math.nan
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return longitude, latitude, height
 
 
 def _check_coordinates(document: Document) -> None:
-    """GeoJSON is always WGS84, but older map programs could write something else and said so."""
+    """GeoJSON is always WGS84, but older map programs could write something else. Some of them said so."""
     crs = document.json().get("crs")
     text = json.dumps(crs) if crs else ""
+    again = "Export it with longitude and latitude (WGS84, EPSG:4326)."
     if crs and not any(known in text for known in ("CRS84", "4326", "4258")):
+        raise AeroError(f"{document.name} uses another coordinate system ({text:.100}). {again}")
+    begins = [found for feature in _features(document) if (found := _begin(feature))]
+    if begins and not any(abs(x) <= 360 and abs(y) <= 90 for x, y, _ in begins):
+        x, y, _ = begins[0]
         raise AeroError(
-            f"{document.name} uses another coordinate system ({text:.100}). Export it with longitude and latitude"
-            " (WGS84, EPSG:4326)."
+            f"{document.name} uses another coordinate system: {x:.10g}, {y:.10g} is no place on the earth. {again}"
         )
 
 
+def _begin(feature: Any) -> tuple[float, float, float] | None:
+    """The first position of a feature, whatever its shape is."""
+    given = feature["geometry"].get("coordinates") if _type(feature) else None
+    while isinstance(given, list) and given and isinstance(given[0], list):
+        given = given[0]
+    return _position(given)
+
+
 def _best(names: Sequence[str], usual: Sequence[str]) -> str:
-    plain = {re.sub(r"[^a-z]", "", name.lower()): name for name in reversed(names)}
+    plain = {re.sub(r"[^a-z]", "", _without_umlauts(name)): name for name in reversed(names)}
     return next((plain[name] for name in usual if name in plain), "")
+
+
+def _without_umlauts(name: str) -> str:
+    """In small letters. Some systems write "ö" as two characters, so they are put together first."""
+    return unicodedata.normalize("NFC", name).lower().translate(_UMLAUTS)
 
 
 def _unclear(features: Sequence[Any], options: dict[str, Any]) -> list[str]:
@@ -306,7 +352,7 @@ def _record(
     from shapely.geometry import shape
 
     properties = _properties(feature)
-    name = str(properties.get(options.name) or "") or f"{_stem(document)} {number}"
+    name = str(_whole(properties.get(options.name)) or "") or f"{_stem(document)} {number}"
     native_id = str(feature.get("id") or "") or _content_id(feature)
     given = str(properties.get(options.kind) or "")
 
@@ -318,26 +364,31 @@ def _record(
 
     remarks = _text(properties.get(options.remarks))
     airports = _airports(properties.get(options.airport))
-    if _type(feature) == "Point":
-        longitude, latitude = feature["geometry"]["coordinates"][:2]
+    if places := _places(feature):
         compulsory = _COMPULSORY.get(_word(properties.get(options.compulsory)))
         if compulsory is None and _word(given) in _POINT_KINDS:
             compulsory = _COMPULSORY.get(_word(given))
-        yield Point(
-            native_id=native_id,
-            name=name,
-            kind=kind_of("point", _POINT_KINDS, options.default_point_kind),
-            source_type=given or "GeoJSON point",
-            longitude=longitude,
-            latitude=latitude,
-            document=document,
-            compulsory=compulsory,
-            ident=_text(properties.get(options.ident)),
-            airports=airports,
-            remarks=remarks,
-        )
+        for n, place in enumerate(places, 1):
+            id = native_id if n == 1 else f"{native_id}-{n}"
+            position = _position(place)
+            if position is None:
+                yield Issue("rejected", "no_position", "it has no position", name, id, document)
+                continue
+            yield Point(
+                native_id=id,
+                name=name,
+                kind=kind_of("point", _POINT_KINDS, options.default_point_kind),
+                source_type=given or "GeoJSON point",
+                longitude=position[0],
+                latitude=position[1],
+                document=document,
+                compulsory=compulsory,
+                ident=_text(properties.get(options.ident)),
+                airports=airports,
+                remarks=remarks,
+            )
         return
-    if _type(feature) is None:
+    if _type(feature) in (None, "MultiPoint"):
         yield Issue("rejected", "no_shape", "it has no shape", name, native_id, document)
         return
     if not (_is_area(feature) or _is_line(feature)):
@@ -354,6 +405,13 @@ def _record(
             limit = Limit(note=f'"{value}"')
         limits.append(_completed(limit, options))
     if _is_line(feature):
+        pieces, problems = _pieces(feature["geometry"])
+        if not pieces:
+            detail = "; ".join(problems) or "it has no line"
+            yield Issue("rejected", "no_path", detail, name, native_id, document)
+            return
+        for problem in problems:
+            yield Issue("warning", "no_path", f"{problem} and is left out", name, native_id, document)
         if len(airports) > 1:
             detail = f"it can belong to one airport only: {', '.join(airports[1:])} is left out"
             yield Issue("warning", "several_airports", detail, name, native_id, document)
@@ -370,7 +428,7 @@ def _record(
                         for path, start, end in _legs(piece, fixes)
                     ]
                 )
-                for piece in _pieces(shape(feature["geometry"]))
+                for piece in pieces
             ],
             document=document,
             airport=airports[0] if airports else None,
@@ -402,7 +460,12 @@ def _word(value: Any) -> str:
 
 
 def _text(value: Any) -> str | None:
-    return None if value is None else str(value).strip() or None
+    return None if value is None else str(_whole(value)).strip() or None
+
+
+def _whole(value: Any) -> Any:
+    """23 for 23.0. A column of whole numbers with an empty cell comes out of many programs like that."""
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 # ---------------------------------------------------------------- lines
@@ -424,33 +487,38 @@ def _named_points(documents: Sequence[Document], options: Options) -> _Fixes:
     for document in documents:
         for feature in _features(document):
             name = _text(_properties(feature).get(options.name))
-            if _type(feature) != "Point" or not name:
-                continue
-            try:
-                longitude, latitude = map(float, feature["geometry"]["coordinates"][:2])
-            except (KeyError, TypeError, ValueError):  # reported when it is read
-                continue
-            names.append(name)
-            places.append((longitude, latitude))
+            for position in map(_position, _places(feature) if name else []):
+                if position:  # the others are reported when they are read
+                    names.append(name)
+                    places.append(position[:2])
     return _Fixes(names, np.array(places).reshape(-1, 2))
 
 
-def _pieces(shape: BaseGeometry) -> list[np.ndarray]:
-    """The corners of each line, with their heights if there are some."""
-    import shapely
+def _pieces(geometry: dict[str, Any]) -> tuple[list[np.ndarray], list[str]]:
+    """The corners of each line, with their heights if there are some, and what is wrong with the lines that are none."""
+    import numpy as np
 
-    has_heights = shape.has_z and shapely.get_coordinates(shape, include_z=True)[:, 2].any()
+    lines = geometry.get("coordinates")
+    several = geometry["type"] == "MultiLineString"
+    pieces, problems = [], []
+    for number, line in enumerate((lines if isinstance(lines, list) else []) if several else [lines], 1):
+        corners = [_position(corner) for corner in line] if isinstance(line, list) else []
+        which = f"line {number} of it" if several else "its line"
+        if None in corners:
+            problems.append(f"{which} has a corner without a position")
+        elif len(corners) < 2:
+            problems.append(f"{which} has fewer than two corners")
+        else:
+            pieces.append(np.array(corners))
     # Map programs write 0 for every corner if they know no height. That must not hide the limits.
-    return [shapely.get_coordinates(line, include_z=has_heights) for line in shapely.get_parts(shape)]
+    has_heights = any(np.nan_to_num(piece[:, 2]).any() for piece in pieces)
+    return pieces if has_heights else [piece[:, :2] for piece in pieces], problems
 
 
-def _legs(corners: np.ndarray, fixes: _Fixes) -> Iterable[tuple[BaseGeometry | None, str | None, str | None]]:
+def _legs(corners: np.ndarray, fixes: _Fixes) -> Iterable[tuple[BaseGeometry, str | None, str | None]]:
     """The line in one piece, or divided at the corners that have a name: path, name of the start, name of the end."""
     from shapely.geometry import LineString
 
-    if len(corners) < 2:
-        yield None, None, None
-        return
     names = _names_of(corners, fixes)
     ends = sorted({0, len(corners) - 1, *names})
     for start, end in pairwise(ends):
@@ -505,12 +573,15 @@ def _airports(value: Any) -> list[str]:
 
 
 def _runways(value: Any) -> list[str]:
-    """ "23", 5, "RWY 05/23" or a list of them. Empty: for all."""
+    """ "23", 5, 23.0, "RWY 05/23" or a list of them. Empty: for all."""
     found = []
     for one in value if isinstance(value, list) else [value]:
-        text = re.sub(r"RUNWAYS?|RWYS?|RW|PISTEN?", " ", str("" if one is None else one).upper()).strip()
+        text = re.sub(r"RUNWAYS?|RWYS?|RW|PISTEN?", " ", (_text(one) or "").upper()).strip()
+        text = re.sub(r"(?<=\d)\.0+(?!\d)", "", text)
         numbers = [number.zfill(2) + side for number, side in _RUNWAY.findall(text)]
-        found += numbers or [part for part in re.split(r"[/,;\s]+", text) if part and part not in _ALL]
+        found += numbers or [
+            part for part in re.split(r"[/,;\s]+", text) if part.strip("0") and part not in _ALL
+        ]
     return found
 
 

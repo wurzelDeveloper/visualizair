@@ -69,6 +69,7 @@ def test_everything_of_a_procedure_is_kept(records):
             turn="left",
             fly_over=True,
             remarks="by  ATC only",
+            calculated_m=250,
         ),
     ]
     found = records(
@@ -111,6 +112,8 @@ def test_everything_of_a_procedure_is_kept(records):
     )
     assert (second["course"], second["turn"], second["fly_over"]) == (360, "left", True)
     assert (second["remarks"], second["length_m"]) == ("by ATC only", row["length_m"])
+    assert (first["calculated_m"], second["calculated_m"]) == (0, 250)
+    assert aero.page_table(found, "procedure_legs")["calculated_m"].to_pylist() == [0, 250]
     shape = shapely.from_wkb(second["geometry"])
     assert (shape.geom_type, shape.has_z) == ("LineString", True)
     assert found.issues() == []
@@ -174,9 +177,10 @@ def test_odd_values_cost_only_themselves(records):
     assert [(row["uid"], row["kind"]) for row in rows] == [("p", "other"), ("p-2", "star")]
     shapes = [row["geometry"] is not None for row in found.table("procedure_legs").to_pylist()]
     assert shapes == [True, *[False] * 6, True, True, True]
+    # Two legs with the same mistake are said together.
     counted = {code: codes(found).count(("warning", code)) for _, code in codes(found)}
     assert counted == {
-        **{"impossible_position": 3, "no_path": 3, "unknown_rule": 3, "impossible_number": 3},
+        **{"impossible_position": 2, "no_path": 3, "unknown_rule": 3, "impossible_number": 3},
         **{"unknown_role": 1, "unknown_kind": 1, "duplicate_id": 1, "unreadable": 0},
     }
 
@@ -218,7 +222,7 @@ def test_between_two_heights_the_way_is_even(records):
     legs = [
         Leg(end="A", lower=feet(3000), height_rule="at_or_above"),
         leg((9, 53), (9, 53.5)),
-        leg((9, 53.5), (9, 53.75), (9, 54), lower=feet(1000), upper=feet(5000), height_rule="at_or_below"),
+        leg((9, 53.5), (9, 53.75), (9, 54), lower=feet(5000), upper=feet(6000)),
         leg((9, 54), (9, 55), lower=feet(7000), upper=feet(9000), height_rule="between"),
         leg((9, 55), (9, 56)),
     ]
@@ -231,6 +235,84 @@ def test_between_two_heights_the_way_is_even(records):
     first = aero.page_table(found, "procedure_legs").to_pylist()[0]
     assert first["end_height_m"] == pytest.approx(3000 * FT)
     assert (first["longitude"], first["latitude"]) == (9, 53)
+
+
+def test_at_or_below_is_no_height_that_is_flown(records):
+    """A missed approach must not climb like a wall to the height that it may not exceed."""
+    up_to = lambda high, low=None: {  # noqa: E731
+        **{"upper": feet(high), "height_rule": "at_or_below"},
+        **({"lower": feet(low)} if low else {}),
+    }
+
+    def ends(*fields):
+        legs = [leg((9, 50 + n), (9, 51 + n), **one) for n, one in enumerate(fields)]
+        found = records(procedure([Leg(end="A", position=(9, 50), lower=feet(0)), *legs]))
+        rows = found.table("procedure_legs").to_pylist()[1:]
+        return [round(row["end_height_m"] / FT, -1) for row in rows]
+
+    top = {"lower": feet(4000)}
+    # Between other heights the way only stays below it, and not lower than its own lower one.
+    assert ends(up_to(3000), top) == [2000, 4000]
+    assert ends(up_to(1000), top) == [1000, 4000]
+    assert ends(up_to(3500, 2500), top) == [2500, 4000]
+    assert ends(up_to(3500, 500), top) == [2000, 4000]
+    # Where nothing follows it is the only height there is, and only the last one of several.
+    assert ends(up_to(3000)) == [3000]
+    assert ends(up_to(3000, 1200)) == [1200]
+    assert ends(up_to(2900), up_to(4000)) == [2000, 4000]
+
+
+def test_a_height_that_nobody_could_fly_is_left_out_and_said(records):
+    """Typing errors of the publisher: 90 ft instead of FL 90, and a zero too much."""
+    climb = [
+        leg((9, 50 + n / 10), (9, 50.1 + n / 10), end=f"P{n}", lower=feet(3000 * (n + 1))) for n in range(4)
+    ]
+    climb[2].lower, climb[2].height_rule, climb[2].remarks = feet(90), "at_or_above", "by day"
+    found = records(procedure(climb))
+    rows = found.table("procedure_legs").to_pylist()
+    assert [round(row["end_height_m"] / FT, -1) for row in rows] == [3000, 6000, 9000, 12000]
+    # What is published stays as it is.
+    assert (rows[2]["lower_text"], rows[2]["lower_m"]) == ("90 ft MSL", pytest.approx(90 * FT))
+    note = "the height does not fit those before and after it and is not used for drawing"
+    assert [row["remarks"] for row in rows] == [None, None, f"by day; {note}", None]
+    (issue,) = found.issues()
+    assert (issue["severity"], issue["code"]) == ("warning", "doubtful_height")
+    assert issue["detail"].startswith("the height at P2 (at or above 90 ft MSL) does not fit")
+
+
+@pytest.mark.parametrize(
+    ("heights", "doubtful"),
+    [
+        ([500, 1000, 12_000], [False, False, True]),  # the last one, with only one beside it
+        ([12_000, 1000, 500], [True, False, False]),
+        ([500, 12_000, 1000], [False, True, False]),
+        ([500, 1000, 4500], [False] * 3),  # steep, but real departures are like that
+        ([500, 3000, 500], [False] * 3),  # 11 %
+        ([500, 12_000], [False] * 2),  # one of the two is wrong, but nobody knows which
+    ],
+)
+def test_which_heights_are_doubtful(heights, doubtful):
+    """Heights in metres, at the ends of ways of 22 km each."""
+    ways = [
+        profile.Way(np.array([[9 + n / 5, 0, np.nan], [9.2 + n / 5, 0, np.nan]]), height)
+        for n, height in enumerate(heights)
+    ]
+    profile.draw([ways], {})
+    assert [way.doubtful for way in ways] == doubtful
+    assert [way.end == height for way, height in zip(ways, heights, strict=True)] == [
+        not one for one in doubtful
+    ]
+
+
+def test_what_is_wrong_with_many_legs_is_said_once(records):
+    without = Limit(1500, "FT", None)
+    legs = [leg((9, 50 + n), (9, 51 + n), lower=without, turn="up") for n in range(5)]
+    issues = records(procedure(legs)).issues()
+    assert sorted(issue["detail"] for issue in issues) == [
+        "part 1, leg 1 and 4 more: lower limit 1500 ft (reference not published): compared as if it were above sea"
+        " level",
+        'part 1, leg 1 and 4 more: the turn "up" is left out',
+    ]
 
 
 def test_heights_of_the_path_come_first(records):
@@ -293,6 +375,9 @@ def test_a_hold_does_not_let_the_way_go_down_and_up_again(records):
     assert heights_of(records(procedure([to, hold, on])))[1] == pytest.approx([3000 * FT] * 2, abs=0.1)
     assert heights_of(records(procedure([hold]))) == [pytest.approx([3000 * FT] * 2, abs=0.1)]
     assert heights_of(records(procedure([Leg(type="HM"), leg((9, 53), (9, 54), type="HM")]))) == [None, None]
+    # Nor after a height that must not be exceeded.
+    to.upper, to.height_rule = feet(8000), "at_or_below"
+    assert heights_of(records(procedure([to, hold, on])))[1] == pytest.approx([8000 * FT] * 2, abs=0.1)
 
 
 def test_steps_of_no_length_and_single_places_break_nothing():

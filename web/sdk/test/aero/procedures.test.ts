@@ -177,6 +177,24 @@ describe('the choice', () => {
     expect(flags(ALL, { runways: ['XXBB/36'] })).toEqual(['dep', 'twin', 'route', 'app']);
   });
 
+  it('of a runway without a line does not draw that of another one', () => {
+    const half: ProcedureRow = {
+      ...{ uid: 'half', runways: '09/27' },
+      legs: [
+        { ...departure.legs[0]!, part: 0, part_runways: '09' },
+        { part: 1, part_runways: '27', end_fix: 'COMMON', at: [10, 50.2] },
+      ],
+    };
+    const set = new ProcedureSet(procedures([half]));
+    set.choose({ ...EVERYTHING, runways: ['XXAA/27'] });
+    expect([set.shownCount, set.shown('sid')]).toEqual([0, []]);
+    set.choose({ ...EVERYTHING, runways: ['XXAA/09'] });
+    expect([set.shownCount, set.shown('sid')]).toEqual([1, [0]]);
+    set.choose({ ...EVERYTHING, runways: ['XXAA/27'] });
+    // Selected in the list, it shows what there is.
+    expect(set.drawnLegsOf(0)).toEqual([0]);
+  });
+
   it('leaves out the parts for other runways', () => {
     const table = procedures(ALL);
     expect(chosenLegs(table, 0)).toEqual([0, 1, 2, 3]);
@@ -283,6 +301,45 @@ describe('what is under the pointer', () => {
     expect(near(finger, [1], false)).toEqual(['twin']);
   });
 
+  it('is found on both sides of the 180th meridian where a line is cut there, and nowhere else', () => {
+    const line: ProcedureRow = {
+      uid: 'x',
+      legs: [
+        {
+          path: [
+            [179.4, -17],
+            [180, -17],
+            [-180, -17],
+            [-179.4, -17],
+          ],
+          path_starts: [0, 2],
+        },
+      ],
+    };
+    const cut = new ProcedureSet(procedures([line]));
+    cut.choose(EVERYTHING);
+    const foundAt = (longitude: number) =>
+      cut.near(new Finger(camera(9, { longitude, latitude: -17 }), size, 0, 500, 400), 7, [], true).length;
+    expect([179.6, 179.9, -179.9, -179.6].map(foundAt)).toEqual([1, 1, 1, 1]);
+    expect([28, 0, -170].map(foundAt)).toEqual([0, 0, 0]);
+  });
+
+  it('is a line as far as it is drawn, also if it goes on behind the camera', () => {
+    const line = (corners: number): ProcedureRow => ({
+      uid: `x${corners}`,
+      legs: [{ path: Array.from({ length: corners }, (_, i) => [10, 48.5 + (4 * i) / (corners - 1)]) }],
+    });
+    const both = new ProcedureSet(procedures([line(2), line(300)]));
+    both.choose(EVERYTHING);
+    for (const zoom of [9, 10, 11])
+      for (const y of [320, 400, 790]) {
+        const finger = new Finger(camera(zoom, { pitch: 60 }), size, 0, 503, y);
+        expect(both.near(finger, 7, [], true).map(({ procedure }) => procedure)).toEqual([0, 1]);
+      }
+    const beside = new Finger(camera(10, { pitch: 60 }), size, 0, 530, 400);
+    expect(both.near(beside, 7, [], true)).toEqual([]);
+  });
+
   it('is found on the other side of the 180th meridian', () => {
     const line: ProcedureRow = {
       uid: 'x',
@@ -310,7 +367,7 @@ describe('the names', () => {
     ['at_or_below', '5000 ft MSL', null, '≤ 5000 ft'],
     ['at', '3000 ft MSL', '3000 ft MSL', '3000 ft'],
     ['between', '4000 ft MSL', 'FL 110', '4000 ft to FL 110'],
-    [null, '4187 ft MSL', null, 'about 4187 ft'],
+    [null, '4187 ft MSL', null, 'calculated 4187 ft'],
     ['at', null, null, null],
   ] as const)('of heights: %s %s %s is %s', (rule, lower, upper, label) =>
     expect(heightLabel(rule, lower, upper)).toBe(label),
@@ -329,6 +386,10 @@ describe('the names', () => {
     // From farther away only those of flights by sight, which are few.
     expect(names(8.5)).toEqual(['ECHO']);
     expect(names(4)).toEqual([]);
+    // Unless there are few of all kinds.
+    const few = procedureNames(set, room(8), true).map(({ text }) => text);
+    expect(few.toSorted()).toEqual(['NORTH 10B', 'NORTH 1A']);
+    expect(procedureNames(set, room(7.5), true)).toEqual([]);
   });
 
   it('of fixes are there once, with what is published of them', () => {
@@ -342,7 +403,7 @@ describe('the names', () => {
     // A fix alone has the height, and the leg after it the line.
     const legs = chosenLegs(set.table, 4);
     expect(fixesOf(set, legs).map(({ name, height }) => [name, height])).toEqual([
-      ['START', 'about 4000 ft'],
+      ['START', 'calculated 4000 ft'],
       ['RW09', null],
     ]);
   });
@@ -456,7 +517,14 @@ describe('procedures of the page', () => {
     expect(await aero.getProcedure({ ...ref, uid: 'nix', name: 'nix' })).toBeNull();
     aero.flyToProcedure(ref);
     await settled();
-    expect(parts.flyTo).toHaveBeenLastCalledWith([9.95, 50, 10.1, 50.6]);
+    // With the heights of the line, which a tilted view needs.
+    expect(parts.flyTo).toHaveBeenLastCalledWith(
+      [9.95, 50, 10.1, 50.6],
+      expect.arrayContaining([
+        [10, 50, 100],
+        [10, 50.6, 3000],
+      ]),
+    );
     aero.flyToProcedure({ set: SET, uid: 'words', name: 'OLD 2C' });
     await settled();
     // The airport of that one is not in the list.
@@ -476,11 +544,14 @@ describe('procedures of the page', () => {
     const { aero, start, show, store, ids, scene } = setup(ALL);
     await start();
     expect(ids()).toEqual([`procedures:${SET}-lines`]);
-    const opacity = () => aero.layers(scene).lines[0]!.props.opacity;
-    const usual = opacity();
+    const others = () => aero.layers(scene).lines[0]!.props as unknown as { opacity: number; pale: number };
+    const usual = others();
+    expect(usual.pale).toBe(0);
     show({ selectedProcedure: { ...ref, uid: 'app', name: 'ILS RWY 09' } });
     expect(ids()).toContain(`procedures:${SET}-selected`);
-    expect(opacity()).toBeLessThan(usual / 2);
+    // Paler themselves: with opacity alone, many that lie on each other would be bright again.
+    expect(others().pale).toBeGreaterThan(0.5);
+    expect(others().opacity).toBeLessThan(usual.opacity);
     expect(ids({ ...scene, altitudeScale: 5 })).toContain(`procedures:${SET}-uprights`);
     const airspace = { set: SET, uid: 'a', name: 'A' };
     show({ selected: airspace });
@@ -491,6 +562,35 @@ describe('procedures of the page', () => {
     expect(ids().filter((id) => id.endsWith('highlighted'))).toEqual([]);
     show({ selectedProcedure: null });
     expect(ids()).toContain(`procedures:${SET}-highlighted`);
+  });
+
+  it('stay as they are if the selected one has no line', async () => {
+    const { aero, start, show, scene } = setup(ALL);
+    await start();
+    const look = () => {
+      const { lines, labels } = aero.layers(scene);
+      return [lines[0]!.props.opacity, labels.length];
+    };
+    const before = look();
+    show({ selectedProcedure: { set: SET, uid: 'words', name: 'OLD 2C' } });
+    expect(look()).toEqual(before);
+    show({ selectedProcedure: ref });
+    expect(look()[0]).not.toBe(before[0]);
+  });
+
+  it('have their names from farther away if they are few, or of a chosen airport', async () => {
+    const many = Array.from({ length: 41 }, (_, i) => ({ ...departure, uid: `d${i}`, name: `NORTH ${i}` }));
+    const { aero, start, show, store, scene } = setup(many);
+    store.set({ camera: camera(8.2, { latitude: 50.4 }) });
+    await start();
+    const hasNames = () => aero.layers(scene).labels.length > 0;
+    expect(hasNames()).toBe(false);
+    show({ procedureAirports: ['XXAA'] });
+    expect(hasNames()).toBe(true);
+    const few = setup(many.slice(1));
+    few.store.set({ camera: camera(8.2, { latitude: 50.4 }) });
+    await few.start();
+    expect(few.aero.layers(scene).labels.length).toBeGreaterThan(0);
   });
 
   it('keep their buffers until the choice or the style changes', async () => {
@@ -529,6 +629,47 @@ describe('procedures of the page', () => {
       ...{ sets: [SET], procedures: true, procedureKinds: ['sid', 'vfr_route'], procedureAirports: null },
       points: true,
     });
+  });
+
+  it('come with points that can be found, asked and flown to', async () => {
+    const counts = { airspaces: 0, navaids: 0, points: 3, procedures: 1, rejected: 0, warnings: 0 };
+    const { aero, api, start, scene, parts, show } = setup([route], { points: true }, { counts });
+    const tables = api.aeroTable.getMockImplementation()!;
+    const point = (name: string, longitude: number, compulsory: boolean | null, more = {}) => ({
+      ...{ uid: name, name, kind: 'vfr', ident: null, airports: 'XXAA/XXBB', compulsory, remarks: null },
+      ...{ longitude, latitude: 50.4 },
+      ...more,
+    });
+    const rows = [
+      point('NOVEMBER 1', 10, null, { ident: 'N1', remarks: 'Church' }),
+      point('NOVEMBER 2', 10.2, true),
+      point('VONEX', 9.8, true, { kind: 'ifr', airports: null }),
+    ];
+    api.aeroTable.mockImplementation(async (set, kind) =>
+      kind === 'points' ? tableBytes(rows) : tables(set, kind),
+    );
+    await start();
+    expect(aero.pointsAt(500, 400)).toEqual([]);
+    aero.layers(scene);
+    const [found, ...others] = aero.pointsAt(505, 400);
+    expect(others).toEqual([]);
+    expect(found).toEqual({
+      ...{ set: SET, uid: 'NOVEMBER 1', name: 'NOVEMBER 1', ident: 'N1', kind: 'vfr', compulsory: null },
+      ...{ airports: ['XXAA', 'XXBB'], remarks: 'Church', longitude: 10, latitude: 50.4 },
+    });
+    expect(aero.pointsAt(515, 400)).toEqual([]);
+    expect(aero.pointsAt(500 - (0.2 * 512 * 2 ** 9) / 360, 400)).toEqual([]);
+    const find = (text: string, limit = 9) => names(aero.findPoints(text, limit).points);
+    expect(find('november')).toEqual(['NOVEMBER 1', 'NOVEMBER 2']);
+    expect(find('n1')).toEqual(['NOVEMBER 1']);
+    expect(find('xxbb 2')).toEqual(['NOVEMBER 2']);
+    expect(aero.findPoints('o', 1)).toMatchObject({ points: [{}], more: 2 });
+    aero.flyToPoint(found!);
+    expect(parts.flyTo.mock.lastCall![0][1]).toBeCloseTo(50.35);
+    // Which triangles the legend has to explain.
+    expect(aero.vfrReports).toEqual([true, null]);
+    show({ pointKinds: ['ifr'] });
+    expect([aero.vfrReports, aero.pointsAt(500, 400)]).toEqual([[], []]);
   });
 
   it('leave the names of the points between them where they are', async () => {

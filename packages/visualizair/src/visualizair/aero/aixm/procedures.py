@@ -54,6 +54,8 @@ class LegData:
     holding: str | None = None
     remarks: list[str] = field(default_factory=list)
     navigation: list[str] = field(default_factory=list)
+    #: Metres of ``points`` that are not from the file.
+    calculated_m: float = 0.0
 
 
 @dataclass

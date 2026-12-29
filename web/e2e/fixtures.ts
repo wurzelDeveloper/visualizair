@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, type Page } from '@playwright/test';
+import type { Camera } from '@visualizair/sdk';
 import { cameraFor } from '../sdk/src/state';
 import { remove, VISUALIZAIR, WORK } from './paths';
 
@@ -68,16 +69,31 @@ function printedAddress(child: ChildProcess): Promise<string> {
 const BOX: [number, number, number, number] = [8, 49.2, 12, 52.985];
 
 export class ViewerPage {
+  /** Where the map looks, if that is not the whole recording. */
+  private camera: Pick<Camera, 'longitude' | 'latitude' | 'zoom'> | null = null;
+
   constructor(readonly page: Page) {}
 
   async loaded(): Promise<void> {
     await expect(this.page.locator('.load-status')).toContainText('points, every position');
   }
 
-  /** Where a place is on the screen while the map shows the whole recording from above. */
+  /** The map has moved by itself, for example to a file that was added. Waits for its end, for `at` and all that use it. */
+  async moved(): Promise<void> {
+    // The page keeps its view twice a second.
+    const kept = () => this.page.evaluate(() => sessionStorage.getItem('visualizair.view'));
+    await expect(async () => {
+      const before = await kept();
+      await this.page.waitForTimeout(700);
+      expect(await kept()).toBe(before);
+      this.camera = JSON.parse(before!).camera;
+    }).toPass();
+  }
+
+  /** Where a place is on the screen while the map looks from above. */
   async at(longitude: number, latitude: number): Promise<{ x: number; y: number }> {
     const map = (await this.page.locator('.map').boundingBox())!;
-    const camera = cameraFor(BOX, map.width, map.height);
+    const camera = this.camera ?? cameraFor(BOX, map.width, map.height);
     const pixels = (512 * 2 ** camera.zoom) / 360;
     const north = (degrees: number) =>
       (Math.log(Math.tan(Math.PI / 4 + (degrees * Math.PI) / 360)) * 180) / Math.PI;

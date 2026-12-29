@@ -82,7 +82,8 @@ flowchart LR
 | Use the result elsewhere | Export of what the filters leave, with licence and explanation, that can be imported again | 3 |
 | Density maps; arrivals and departures per airport | Two bundled plugins | 7 |
 | You supply the trajectories | The core never downloads traffic; fetching test days is a separate package, `visualizair-testdata` | 3, 11 |
-| IFR and VFR procedures later | Place reserved in the aeronautical model | 8 |
+| IFR and VFR procedures, in 2D and 3D | SIDs, STARs and approaches from AIXM; VFR reporting points from openAIP and AIXM | 8 |
+| VFR routes, which are in none of the files we know, and other objects of your own | Lines, points and areas drawn in QGIS, read from GeoJSON | 8 |
 
 ## 3. Data: import and storage
 
@@ -296,6 +297,7 @@ changes costs very little:
 | Search, filter or colour flights | one small texture with a colour per flight is rewritten | none |
 | Filter by an attribute, such as the runway | the same texture | one table the first time |
 | Choose kinds or classes of airspaces | outlines of those that are shown, and small textures with their look, are rewritten | none |
+| Choose kinds, airports or runways of procedures | the buffers of those that are shown are rewritten | none |
 | Colour by altitude, time or speed | the graphics card looks the colour up in a scale of 256 colours | none |
 | Hover, click | the graphics card reports the flight under the cursor | one flight on click |
 | Flights through an area or an airspace | the server returns flight numbers, which go into the same texture | one small list, again after a change of times or altitude band |
@@ -412,6 +414,9 @@ second zoom level. With the German data at zoom level 6, this takes more than ha
 2D, and it changes 0.1 % of the pixels. The speed is in section 4. Only the selected airspace has filled walls,
 because many transparent volumes behind each other cannot be sorted perfectly, and nobody could read them anyway.
 
+Procedures are lines at their heights, with the same altitude scale as the tracks. Only the selected one has thin
+upright lines from its points to the ground. Where no height is known, the line lies on the ground.
+
 Results of analyses lie flat on the ground in 3D, with the tracks above them.
 
 Terrain, a globe view and pressure correction of altitudes are not in the first release. Limits given relative to the
@@ -444,9 +449,9 @@ the TypeScript types are generated, and any other program can use the same endpo
 | `GET /api/exports/{id}.zip` | a finished export |
 | `POST /api/results/{id}/show` | a notebook asks the open pages to show its result |
 | `GET /api/aero` | sources with their countries, and the sets on this computer |
-| `POST /api/aero/fetch`, `POST /api/aero/inspect`, `POST /api/aero/import` | download countries; look at own files; add them |
+| `POST /api/aero/fetch`, `POST /api/aero/inspect`, `POST /api/aero/import` | download countries; look at own files; add them, also in the place of an older set |
 | `DELETE /api/aero/sets/{set}`, `GET /api/aero/sets/{set}/issues` | remove a set; what could not be read, and why |
-| `GET /api/aero/sets/{set}/{table}.arrow` | airspaces, navaids or points of one set |
+| `GET /api/aero/sets/{set}/{table}.arrow` | airspaces, navaids, points, procedures or their legs of one set |
 | `GET /api/aero/airports.arrow`, `runways.arrow` | airports and runways of the world |
 | `GET /api/files` | folders and files that can be imported |
 | `POST /api/imports/inspect`, `POST /api/imports` | what the files are and what is unclear; import them |
@@ -715,8 +720,8 @@ ones, and `--import-from` sets other places.
 |---|---|---|
 | OurAirports | airports and 34,954 directions of runways, worldwide | bundled (public domain) |
 | openAIP, the default | airspaces, navaids, reporting points per country | you tick countries, the tool downloads and keeps them |
-| Your AIXM 5.1 file | airspaces, navaids and points, often with upper airspace and sectors | you add the file in the page or with `visualizair aero add` |
-| Your GeoJSON file | any areas, for example study regions | the same way; you say which property is the name and the limit |
+| Your AIXM 5.1 file | airspaces, navaids, points and procedures, often with upper airspace and sectors | you add the file in the page or with `visualizair aero add` |
+| Your GeoJSON file | what you have drawn: areas, routes and reporting points | the same way; you say which property is the name and the limit |
 
 ### Adapters
 
@@ -761,7 +766,10 @@ plugin, and the engine checks every record again, whoever has read it.
 - **Parts of a larger airspace** are hidden only if the source names the larger one, and if that one has the same kind
   and class, really covers them and is itself on the map.
 - **Hours of activity** are kept and shown, but not applied.
-- **Procedures and routes** come later. They bring new records and layers, but no change to the adapters.
+- **A procedure has parts, and a part has legs**, in the order in which they are flown: the way from one runway, the
+  common part, the final approach. Departures, arrivals, approaches, VFR routes and any other line are the same record
+  with another kind, so a route drawn by hand is shown, listed and queried like a published one. The adapters did not
+  change for them.
 
 You choose sets, then kind and class, and the altitude band also applies. If a country has several sources, they are not
 merged, and you choose which ones are shown.
@@ -770,6 +778,35 @@ A **set** is one source, one country and one date, stored as a folder of Parquet
 to a recording. A new download is a new set beside the old one, so a saved view and a result can name what they were
 made with, and two different files with one title and date are two sets. A set that is damaged is named, can be removed,
 and does not keep the others from being used.
+
+### Procedures
+
+The German AIXM file decided most of what the reader does. Its legs name the point at which they end as their start, and
+their lines stop at a point and begin again after the turn. The reader makes the line longer if the next one begins
+straight ahead, or puts in the one arc that touches both lines. It added 813 turns in this way, 697 of them with a side
+that the file publishes. Everywhere else the gap stays, and the procedure says so. How many metres of a leg were
+calculated in this or another way is stored with it, in all a tenth of the length. Of 1,918 procedures, 1,140 are drawn
+completely and 16 in part, while for 762 the file does not give the way.
+
+A second program with code of its own compared all 1,918 procedures and 12,265 legs with the raw file, among other
+things their order, heights, speeds, turns and points, and found no difference except names and points that the reader
+cleans on purpose, and one leg without a line. For legs that go straight from point to point, 6,046 of 6,063 published
+lengths agree with our lines within 20 m. Nobody has compared the lines with the published charts, and there was no real
+file of another country.
+
+Heights between the published ones are assumed for drawing, and `aero/profile.py` says how. They are stored beside the
+published ones and never in their place. A published height that no aircraft could reach from its neighbours is kept and
+reported, but not drawn, which concerns two legs of the German file.
+
+The three German files with procedures, waypoints and navaids are added in 9 s, with 0.3 GB of memory. On the map, the
+legs that several procedures share are drawn once, from one set of buffers per set. With the real day over Germany, all
+flights and 585 procedures, panning and zooming in 2D ran at 62 to 64 frames per second, against 59 to 63 without
+procedures, so one pass differs from the next by more than the procedures cost. A longer comparison in turns, at a time
+when the computer was slower as a whole, gave 46 frames per second with them and 49 without. In an earlier one, their
+lines took 0.1 to 0.3 ms per frame.
+
+An own file can take the place of an older version of itself. The new set is complete before it changes places with the
+old one, so an import that fails or is cancelled leaves exactly one of the two.
 
 ### Flights through an airspace
 
@@ -841,6 +878,7 @@ orange = "#c2410c"
 | `scales` | colour scales for altitude, time, speed and density, with unit and a colour for missing values. Viridis and its relatives are there by name |
 | `tracks` | default look, selection, and rules by column |
 | `airspaces` | a colour for each group of kinds, width of lines, opacity of areas, size of names |
+| `procedures` | a colour for each kind, width and opacity of lines, size of names |
 | `basemap` | background map |
 | `plugins.<id>` | settings of a plugin, whose own `style.toml` declares their names, types and defaults |
 
@@ -901,7 +939,7 @@ cannot be reached, the bundled one takes its place. `--offline` forbids download
 ```text
 packages/
   visualizair/            Python: adapters, import, levels, queries, plugin interface, style, command line
-    .../aero/             airspaces: model, store, download, readers for openAIP, AIXM and GeoJSON
+    .../aero/             airspaces and procedures: model, store, download, readers for openAIP, AIXM and GeoJSON
     .../bundled/          density map, arrivals, departures and runways: plugins that use only the public interface
     .../templates/        what `visualizair plugin new` copies
   visualizair-server/     Python: HTTP, workers, saved views, the built page
@@ -950,6 +988,7 @@ imports `app`, so plugins do not depend on the page.
 | Depth order of tracks coloured by altitude in 3D | Switch on depth testing in 3D and measure it |
 | A year at once stays below the goal: 22 fps for the whole year of Hamburg at L2, 134 in playback. Pixels are the limit, not points | Look at a density map first |
 | AIXM from publishers other than Germany, Spain and the UK, AIXM 5.2, real shapes across the 180th meridian | The import report lists what was not understood |
+| Procedures from publishers other than Germany, and the drawn lines against the published charts | The card says what is missing; draw the procedure from the chart |
 | Hours of activity of restricted areas are shown, not applied | Filter in a notebook with `airspaces.times` |
 
 ## 13. Order of work
@@ -964,4 +1003,5 @@ Each step ends with something you can use.
 | 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
 | 5. Release | Docker image, export, documentation, test-data package | **done**. The source is on GitHub, without a release so far: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. With Python, the commands also worked on computers of GitHub with Windows and macOS (section 12) |
 
-Procedures, comparing days, live data (new chunks appended as they arrive) and maps inside notebooks come later.
+Procedures came after these steps (section 8). Comparing days, live data (new chunks appended as they arrive) and maps
+inside notebooks come later.

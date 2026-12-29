@@ -9,7 +9,7 @@ import {
 import { Buffer } from '@luma.gl/core';
 import { Model } from '@luma.gl/engine';
 import type { Rgb } from '../types.ts';
-import { cameraUniforms, rasterModule } from './looks.ts';
+import { cameraUniforms, rasterModule, THINNEST } from './looks.ts';
 import { COLOR_SHIFT, NO_WAYS, WAY_ARROWS, WAY_DASHED, WAY_EDGE, type Ways } from './ways.ts';
 
 interface OwnProps {
@@ -18,6 +18,8 @@ interface OwnProps {
   width?: number;
   /** 0 is flat; otherwise heights are drawn this many times too high. */
   altitudeScale?: number;
+  /** How far the colours go towards that of the casing, from 0 to 1. */
+  pale?: number;
   /** From this zoom level on, arrows show in which direction it is flown. */
   arrowsFrom?: number;
   /** Pixels on each side of a line that set it off from what is below. */
@@ -27,8 +29,6 @@ interface OwnProps {
 }
 export type WayLayerProps = OwnProps & LayerProps;
 
-/** Lines far away, as a part of the width in the middle of the map. */
-const THINNEST = 0.45;
 /**
  * Dashed lines are wider, and their dashes and gaps are so many pixels long: many airspaces have dashed edges too, some of
  * nearly the same colour.
@@ -58,24 +58,6 @@ out vec2 vPlace;
 out float vHalfWidth;
 flat out int vMark;
 
-vec2 onScreen(vec4 clip, vec2 halfScreen) { return clip.xy / clip.w * halfScreen; }
-
-vec2 direction(vec2 from, vec2 to, vec2 otherwise) {
-  vec2 way = to - from;
-  float reach = length(way);
-  return reach > 1.0e-3 ? way / reach : otherwise;
-}
-
-/** From a corner to the side of the line where two edges meet, for a line that reaches one pixel far. */
-vec2 joint(vec2 one, vec2 other, vec2 own) {
-  vec2 sum = one + other;
-  vec2 normal = vec2(-own.y, own.x);
-  if (dot(sum, sum) < 0.1) return normal;
-  sum = normalize(sum);
-  vec2 bisector = vec2(-sum.y, sum.x);
-  return bisector / max(dot(bisector, normal), 0.4);
-}
-
 void main(void) {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // outside the view: nothing is drawn
   vColor = vec4(0.0);
@@ -89,23 +71,12 @@ void main(void) {
   vec4 clipA = airspace_clip(before.zw, heights.y);
   vec4 clipB = airspace_clip(after.xy, heights.z);
 
-  // Behind the camera, positions on the screen are upside down.
-  float nearest = 0.01 * airspace.focus;
-  if (clipA.w < nearest && clipB.w < nearest) return;
-  if (clipA.w < nearest) clipA = mix(clipA, clipB, (nearest - clipA.w) / (clipB.w - clipA.w));
-  if (clipB.w < nearest) clipB = mix(clipB, clipA, (nearest - clipB.w) / (clipA.w - clipB.w));
-
+  if (!atCamera(clipA, clipB)) return;
   vec2 halfScreen = airspace.screen * 0.5;
   vec2 a = onScreen(clipA, halfScreen);
   vec2 b = onScreen(clipB, halfScreen);
-  vec2 along = direction(a, b, vec2(1.0, 0.0));
-  vec2 offset = vec2(-along.y, along.x);
   vec4 clipOther = airspace_clip(atEnd ? after.zw : before.xy, atEnd ? heights.w : heights.x);
-  if (clipOther.w >= nearest) {
-    vec2 other = onScreen(clipOther, halfScreen);
-    vec2 next = atEnd ? direction(b, other, along) : direction(other, a, along);
-    offset = joint(along, next, along);
-  }
+  vec2 offset = sideways(a, b, atEnd, clipOther, halfScreen);
 
   // Far away lines are thinner, so that one sees which ones are in front.
   float depth = clamp(airspace.focus / (atEnd ? clipB.w : clipA.w), ${THINNEST}, 1.0);
@@ -116,9 +87,8 @@ void main(void) {
   float reach = hasArrows ? max(vHalfWidth, depth * 0.5 * airspace.arrow) : vHalfWidth;
   float across = side * (reach + 0.5); // half a pixel more for the smooth edge
   uint rgb = mark >> ${COLOR_SHIFT}u;
-  vColor = airspace.casing > 0.0
-    ? airspace.casingColor
-    : vec4(vec3(float(rgb >> 16u), float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0, 1.0);
+  vec3 color = vec3(float(rgb >> 16u), float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0;
+  vColor = airspace.casing > 0.0 ? airspace.casingColor : vec4(mix(color, airspace.casingColor.rgb, airspace.pale), 1.0);
   vColor.a *= airspace.opacity;
   vPlace = vec2(across, (atEnd ? distances.y : distances.x) * airspace.pixelsPerUnit);
   vec4 clip = atEnd ? clipB : clipA;
@@ -135,13 +105,6 @@ in vec2 vPlace;
 in float vHalfWidth;
 flat in int vMark;
 out vec4 fragColor;
-
-/** 1 in the first \`length\` pixels of every \`period\`, with smooth ends. */
-float dashes(float place, float period, float length) {
-  float at = abs(mod(place, period) - 0.5 * length);
-  at = min(at, period - at);
-  return clamp(0.5 * length - at + 0.5, 0.0, 1.0);
-}
 
 void main(void) {
   float ratio = airspace.pixelRatio;
@@ -185,6 +148,7 @@ export class WayLayer extends Layer<Required<OwnProps>> {
     ways: { type: 'object', value: NO_WAYS, compare: false },
     width: 2,
     altitudeScale: 0,
+    pale: 0,
     arrowsFrom: 9.5,
     casingWidth: 0,
     casingColor: { type: 'object', value: [0, 0, 0], compare: true },
@@ -224,7 +188,7 @@ export class WayLayer extends Layer<Required<OwnProps>> {
   }
 
   override draw(options: LayerDrawOptions): void {
-    const { ways, altitudeScale, width, arrowsFrom, opacity } = this.props;
+    const { ways, altitudeScale, width, pale, arrowsFrom, opacity } = this.props;
     const { casingWidth, casingColor, casingOpacity } = this.props;
     const { project } = options.shaderModuleProps;
     const { zoom } = project.viewport;
@@ -234,7 +198,7 @@ export class WayLayer extends Layer<Required<OwnProps>> {
     if (edges <= 0) return;
     const common = {
       ...cameraUniforms(project.viewport, ratio, altitudeScale),
-      opacity,
+      ...{ opacity, pale },
       lineScale: ratio * width * widthShare(zoom),
       ...{ casingColor: [...casingColor.map((value) => value / 255), casingOpacity] },
     };

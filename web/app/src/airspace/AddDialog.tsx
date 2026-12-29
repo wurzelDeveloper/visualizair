@@ -60,6 +60,7 @@ export function AddDialog({ open, onClose, add }: { open: boolean; onClose: () =
             busy={busy}
             mistake={mistake?.message ?? null}
             onBack={add.back}
+            onReplace={(id) => void add.propose(id)}
             old={old}
             onAdd={(options, set, replace) => void add.begin(options, set, replace)}
           />

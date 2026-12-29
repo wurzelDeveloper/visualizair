@@ -15,8 +15,12 @@ import { COLOR_SHIFT, LegPaths, WAY_ARROWS, WAY_DASHED, type Ways } from './ways
 
 export type ProcedureEmphasis = 'selected' | 'highlighted';
 
-/** All others, while a procedure is selected. */
-const DIMMED = 0.3;
+/**
+ * All others, while a procedure is selected: they go this far towards the background, and are a little transparent. With
+ * transparency alone, many that lie on each other would be as bright as before.
+ */
+const PALE = 0.65;
+const DIMMED = 0.6;
 /** The one that is selected, as a part of the width of the others. Its arrows can be seen from farther away. */
 const WIDER = 1.8;
 const ARROWS_FROM = 7.5;
@@ -37,8 +41,8 @@ export const procedureColor = ({ procedures: { kinds } }: ResolvedStyle, kind: P
 export class ProcedureSet {
   readonly table: ProcedureTable;
   readonly paths: LegPaths;
-  /** One flag per procedure. */
-  passes: Uint8Array;
+  /** 1 for each procedure that is on the map. */
+  private isShown: Uint8Array;
   private choice: ProcedureChoice | null = null;
   /** Legs on the map in the order in which they are drawn. */
   private legs: number[] = [];
@@ -55,7 +59,7 @@ export class ProcedureSet {
     this.table = table;
     this.id = `procedures:${table.set}`;
     this.paths = new LegPaths(table);
-    this.passes = new Uint8Array(table.length);
+    this.isShown = new Uint8Array(table.length);
     this.procedureOf = new Int32Array(table.firstLeg[table.length]!);
     for (let i = 0; i < table.length; i++) this.procedureOf.fill(i, table.firstLeg[i], table.firstLeg[i + 1]);
   }
@@ -63,22 +67,24 @@ export class ProcedureSet {
   choose(choice: ProcedureChoice): void {
     if (choice === this.choice) return;
     this.choice = choice;
-    this.passes = chosenProcedures(this.table, choice);
+    // One for the chosen runway may have its line for another one only.
+    this.isShown = chosenProcedures(this.table, choice).map((passes, i) =>
+      passes && this.drawn(chosenLegs(this.table, i, choice.runways)).length > 0 ? 1 : 0,
+    );
     this.legs = PROCEDURE_KINDS.flatMap((kind) => this.shown(kind)).flatMap((i) => this.drawnLegsOf(i));
     this.chosen.clear();
   }
 
   /** Procedures of a kind that are on the map. */
   shown(kind: ProcedureKind): number[] {
-    const { kinds, hasPath } = this.table;
+    const { kinds } = this.table;
     const found: number[] = [];
-    for (let i = 0; i < kinds.length; i++)
-      if (this.passes[i] && hasPath[i] && kinds[i] === kind) found.push(i);
+    for (let i = 0; i < kinds.length; i++) if (this.isShown[i] && kinds[i] === kind) found.push(i);
     return found;
   }
 
   get shownCount(): number {
-    return this.passes.reduce((sum, passes, i) => sum + (passes & this.table.hasPath[i]!), 0);
+    return this.isShown.reduce((sum, shown) => sum + shown, 0);
   }
 
   /** Its legs for the chosen runways. All of them if there is none: then it was selected in a list. */
@@ -90,6 +96,16 @@ export class ProcedureSet {
   /** Those with a path. */
   drawnLegsOf(procedure: number): number[] {
     return this.drawn(this.legsOf(procedure));
+  }
+
+  /** The corners of its lines, with their heights in metres. */
+  placesOf(procedure: number): [longitude: number, latitude: number, metres: number][] {
+    const { corners, firstCorner } = this.table;
+    const places: [number, number, number][] = [];
+    for (const leg of this.drawnLegsOf(procedure))
+      for (let i = firstCorner[leg]!; i < firstCorner[leg + 1]!; i++)
+        places.push([corners[2 * i]!, corners[2 * i + 1]!, this.paths.heights[i]!]);
+    return places;
   }
 
   private drawn(legs: number[]): number[] {
@@ -108,7 +124,8 @@ export class ProcedureSet {
         ...this.common(scene),
         id: `${this.id}-lines`,
         ways: this.made.ways,
-        ...{ width, opacity: opacity * (isDimmed ? DIMMED : 1), casingWidth: 1.25, casingOpacity: 0.6 },
+        ...{ width, opacity: opacity * (isDimmed ? DIMMED : 1), pale: isDimmed ? PALE : 0 },
+        ...{ casingWidth: 1.25, casingOpacity: 0.6 },
       }),
     ];
   }
@@ -184,8 +201,10 @@ export class ProcedureSet {
       const same = paths.sameAs[leg]!;
       let distance = distances.get(same);
       if (distance === undefined) {
-        const [from, to] = [table.firstCorner[same]!, table.firstCorner[same + 1]!];
-        distances.set(same, (distance = finger.distance(paths.raster, paths.heights, from, to)));
+        const pieces = table
+          .piecesOf(same)
+          .map(([from, to]) => finger.distance(paths.raster, paths.heights, from, to));
+        distances.set(same, (distance = Math.min(...pieces)));
       }
       const procedure = this.procedureOf[leg]!;
       if (distance <= reach && distance < (found.get(procedure) ?? Infinity)) found.set(procedure, distance);

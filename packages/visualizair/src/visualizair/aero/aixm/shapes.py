@@ -70,12 +70,13 @@ def line(node: Node | None) -> list[Position]:
 
 
 def track(node: Node | None) -> list[Position]:
-    """The points of a line that is flown, in its direction. An empty list if there is none."""
+    """The points of a line that is flown, in its direction. An empty list if there is none, or only one place."""
     pieces = _member(node) if node else []
     if any(piece.border for piece in pieces):
         raise ValueError("it is a reference to another line")
     points = curves.join(pieces, closed=False).points
-    return [points[0], *(new for old, new in pairwise(points) if new != old)] if points else []
+    points = [*points[:1], *(new for old, new in pairwise(points) if new != old)]
+    return points if len(points) > 1 else []
 
 
 def _member(node: Node) -> list[Piece]:

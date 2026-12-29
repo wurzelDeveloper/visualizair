@@ -66,6 +66,7 @@ PROCEDURE_LEGS = pa.schema(
         ("remarks", pa.string()),
         # Heights for drawing, metres. Also a leg without a path can have them: that is the height at its fix.
         *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),
+        ("calculated_m", pa.float64()),  # metres of ``path`` that are not from the file, such as a turn
         ("path", pa.list_(_CORNER)),  # empty if there is none
         # Where the pieces of ``path`` begin: [0], or [0, 14] if it is cut at 180 degrees. Empty without a path.
         ("path_starts", pa.list_(pa.int32())),

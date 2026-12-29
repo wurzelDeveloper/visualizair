@@ -674,6 +674,9 @@ class AeroFetchRequest(Model):
 class AeroInspectRequest(Model):
     paths: list[str] = Field(min_length=1, max_length=1000)
     options: dict[str, Any] = Field(description="fields of the options of the reader")
+    replace: Annotated[str, Field(max_length=300)] | Absent = Field(
+        None, description="id of a set of own files that the new one is to take the place of"
+    )
 
 
 class AeroSetFields(Model):
@@ -701,9 +704,6 @@ class GivenSetFields(AeroSetFields):
 
 class AeroImportRequest(AeroInspectRequest):
     set: GivenSetFields
-    replace: Annotated[str, Field(max_length=300)] | Absent = Field(
-        None, description="id of a set of own files that the new one takes the place of"
-    )
 
 
 class FoundContent(Model):

@@ -59,6 +59,8 @@ class Checked:
         self.issues: list[dict[str, Any]] = []
         #: Table and id to the last number that was given to it.
         self._uids: dict[tuple[str, str], int] = {}
+        #: What is odd about the procedure that is being read: code and text -> the legs with it.
+        self._odd_legs: dict[tuple[str, str], list[str]] = {}
         self._shapes: list[shapely.Geometry] = []
 
     def add(self, record: Any) -> None:
@@ -221,6 +223,7 @@ class Checked:
             "valid_to": _utc(record.valid_to),
             "document": document.name,
         }
+        self._odd_legs.clear()
         legs: list[dict[str, Any]] = []
         ways: list[list[profile.Way]] = []
         paths: list[list[np.ndarray]] = []
@@ -232,16 +235,19 @@ class Checked:
                 "part_role": self._known(record, part.role, PART_ROLES, "unknown_role", "common"),
                 "part_runways": _codes(part.runways),
             }
-            places = [f"{part.name or f'part {number + 1}'}, leg {n + 1}: " for n in range(len(part.legs))]
-            own = [self._path(record, leg, place) for leg, place in zip(part.legs, places, strict=True)]
-            rows = [
-                {**shared, "leg": n, **self._leg(record, leg, places[n])} for n, leg in enumerate(part.legs)
-            ]
+            places = [f"{part.name or f'part {number + 1}'}, leg {n + 1}" for n in range(len(part.legs))]
+            own = [self._path(leg, place) for leg, place in zip(part.legs, places, strict=True)]
+            rows = [{**shared, "leg": n, **self._leg(leg, places[n])} for n, leg in enumerate(part.legs)]
             _place_ends(rows, own)
             ways.append([_way(row, path) for row, path in zip(rows, own, strict=True)])
             legs += rows
             paths += own
         profile.draw(ways, _grounds(row, record.parts, ways))
+        self._mark_doubtful(record, legs, [way for part in ways for way in part])
+        for (code, detail), places in self._odd_legs.items():
+            # A line of a file can become many legs, which then all have the same mistake.
+            more = f" and {len(places) - 1} more" if len(places) > 1 else ""
+            self._issue("warning", code, record, f"{places[0]}{more}: {detail}")
         shapes = []
         for leg, way, path in zip(legs, (way for part in ways for way in part), paths, strict=True):
             leg |= {"start_height_m": way.start, "end_height_m": way.end, "geometry": None}
@@ -263,21 +269,36 @@ class Checked:
         self.procedures.append(row)
         self.procedure_legs += legs
 
-    def _path(self, record: Procedure, leg: Leg, where: str) -> list[np.ndarray]:
+    def _mark_doubtful(
+        self, record: Procedure, legs: Sequence[dict[str, Any]], ways: Sequence[profile.Way]
+    ) -> None:
+        for leg in (leg for leg, way in zip(legs, ways, strict=True) if way.doubtful):
+            lower, upper = (
+                leg[f"{side}_text"] if leg[f"{side}_m"] is not None else None for side in ("lower", "upper")
+            )
+            height = heights.with_rule(lower, upper, leg["height_rule"])
+            fix = f" at {leg['end_fix']}" if leg["end_fix"] else ""
+            why = "does not fit the heights before and after it, so it is not used for drawing"
+            self._issue("warning", "doubtful_height", record, f"the height{fix} ({height}) {why}")
+            note = "the height does not fit those before and after it and is not used for drawing"
+            leg["remarks"] = "; ".join(filter(None, (leg["remarks"], note)))
+
+    def _path(self, leg: Leg, where: str) -> list[np.ndarray]:
         if leg.path is None:
             return []
         try:
             return geometry.line(leg.path)
         except geometry.ShapeError as reason:
-            self._issue("warning", reason.args[0], record, f"{where}{reason.args[1]}")
+            self._odd(where, *reason.args)
             return []
 
-    def _leg(self, record: Procedure, leg: Leg, where: str) -> dict[str, Any]:
-        longitude, latitude = self._position(record, leg, where)
-        limits = {
-            **self._limit(record, leg.lower, "lower", where),
-            **self._limit(record, leg.upper, "upper", where),
-        }
+    def _leg(self, leg: Leg, where: str) -> dict[str, Any]:
+        longitude, latitude = self._position(leg, where)
+        limits = {}
+        for side, limit in (("lower", leg.lower), ("upper", leg.upper)):
+            for code, detail in heights.problems(limit):
+                self._odd(where, code, f"{side} limit {detail}")
+            limits |= _limit(limit, side)
         return {
             "type": _text(leg.type),
             "start_fix": _text(leg.start),
@@ -285,58 +306,49 @@ class Checked:
             "longitude": longitude,
             "latitude": latitude,
             **limits,
-            "height_rule": self._one_of(record, leg.height_rule, RULES, "height rule", where),
-            "speed_kt": self._number(record, leg.speed_kt, "speed", where, 0, 2000),
-            "speed_rule": self._one_of(record, leg.speed_rule, RULES[:-1], "speed rule", where),
-            "course": self._number(record, leg.course, "course", where, 0, 360),
-            "length_m": self._number(record, leg.length_m, "length", where, 0, 5e7),
-            "turn": self._one_of(record, leg.turn, ("left", "right"), "turn", where),
+            "height_rule": self._one_of(leg.height_rule, RULES, "height rule", where),
+            "speed_kt": self._number(leg.speed_kt, "speed", where, 0, 2000),
+            "speed_rule": self._one_of(leg.speed_rule, RULES[:-1], "speed rule", where),
+            "course": self._number(leg.course, "course", where, 0, 360),
+            "length_m": self._number(leg.length_m, "length", where, 0, 5e7),
+            "turn": self._one_of(leg.turn, ("left", "right"), "turn", where),
             "fly_over": _truth(leg.fly_over),
             "remarks": _text(leg.remarks),
+            "calculated_m": self._number(leg.calculated_m, "calculated length", where, 0, 5e7),
         }
 
-    def _position(self, record: Procedure, leg: Leg, where: str) -> tuple[float | None, float | None]:
+    def _position(self, leg: Leg, where: str) -> tuple[float | None, float | None]:
         if leg.position is None:
             return None, None
         longitude, latitude = map(float, leg.position)
         if abs(longitude) <= 180 and abs(latitude) <= 90:  # false for NaN
             return longitude, latitude
-        detail = f"{where}its fix at {longitude}, {latitude} is not on the earth"
-        self._issue("warning", "impossible_position", record, detail)
+        self._odd(where, "impossible_position", f"its fix at {longitude}, {latitude} is not on the earth")
         return None, None
 
-    # ---------------------------------------------------------------- parts of records
+    def _odd(self, where: str, code: str, detail: str) -> None:
+        self._odd_legs.setdefault((code, detail), []).append(where)
 
-    def _one_of(
-        self, record: Any, value: str | None, known: Sequence[str], what: str, where: str
-    ) -> str | None:
+    def _one_of(self, value: str | None, known: Sequence[str], what: str, where: str) -> str | None:
         if value is None or value in known:
             return value
-        self._issue("warning", "unknown_rule", record, f'{where}the {what} "{value}" is left out')
+        self._odd(where, "unknown_rule", f'the {what} "{value}" is left out')
         return None
 
-    def _number(
-        self, record: Any, value: float | None, what: str, where: str, least: float, most: float
-    ) -> float | None:
+    def _number(self, value: float | None, what: str, where: str, least: float, most: float) -> float | None:
         if value is None:
             return None
         if isinstance(value, int | float) and least <= value <= most:  # false for NaN
             return float(value)
-        self._issue("warning", "impossible_number", record, f"{where}the {what} {value!r:.50} is left out")
+        self._odd(where, "impossible_number", f"the {what} {value!r:.50} is left out")
         return None
+
+    # ---------------------------------------------------------------- parts of records
 
     def _limit(self, record: Any, limit: Limit, side: str, place: str) -> dict[str, Any]:
         for code, detail in heights.problems(limit):
             self._issue("warning", code, record, f"{place}{side} limit {detail}")
-        return {
-            f"{side}_value": limit.value,
-            f"{side}_unit": limit.unit,
-            f"{side}_ref": limit.ref,
-            f"{side}_note": limit.note,
-            f"{side}_m": heights.metres(limit),
-            f"{side}_basis": heights.basis(limit),
-            f"{side}_text": heights.text(limit),
-        }
+        return _limit(limit, side)
 
     def _check_published(self, record: Airspace, lower: Limit, upper: Limit, place: str) -> None:
         missing = {
@@ -453,6 +465,18 @@ class _Rejected(ValueError):
     """Code and explanation."""
 
 
+def _limit(limit: Limit, side: str) -> dict[str, Any]:
+    return {
+        f"{side}_value": limit.value,
+        f"{side}_unit": limit.unit,
+        f"{side}_ref": limit.ref,
+        f"{side}_note": limit.note,
+        f"{side}_m": heights.metres(limit),
+        f"{side}_basis": heights.basis(limit),
+        f"{side}_text": heights.text(limit),
+    }
+
+
 def _text(value: Any) -> str | None:
     if value is None:
         return None
@@ -489,12 +513,13 @@ def _place_ends(rows: Sequence[dict[str, Any]], paths: Sequence[Sequence[np.ndar
 
 def _way(row: dict[str, Any], path: Sequence[np.ndarray]) -> profile.Way:
     lower, upper = row["lower_m"], row["upper_m"]
-    first, second = (upper, lower) if row["height_rule"] == "at_or_below" else (lower, upper)
+    loose = row["height_rule"] == "at_or_below" and upper is not None
     return profile.Way(
         np.concatenate(path) if path else np.empty((0, 3)),
-        first if first is not None else second,
+        lower if lower is not None else upper,
         None if row["longitude"] is None else (row["longitude"], row["latitude"]),
         hold=row["type"] in HOLDS,
+        between=(-math.inf if lower is None else lower, upper) if loose else None,
     )
 
 

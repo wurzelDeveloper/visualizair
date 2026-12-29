@@ -8,8 +8,9 @@ export interface AeroParts {
   api: Api;
   store: Store<ViewerState>;
   style(): ResolvedStyle;
-  flyTo(box: Box): void;
-  /** Moves the map only as far as it takes to see this box. */
+  /** `places` have heights in metres. In the tilted view they are seen, too, and there is room for names beside them. */
+  flyTo(box: Box, places?: readonly [longitude: number, latitude: number, metres: number][]): void;
+  /** Moves the map only if this box cannot be seen well. */
   reveal(box: Box): void;
   /** The map needs a new picture. */
   redraw(): void;

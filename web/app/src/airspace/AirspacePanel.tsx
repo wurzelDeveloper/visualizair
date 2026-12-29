@@ -51,7 +51,11 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
   const withWays = shown.filter(withProcedures);
   return (
     <div className="airspace scroll" key="main">
-      <Find hasSets={withAreas.length > 0} hasProcedures={withWays.length > 0} />
+      <Find
+        hasSets={withAreas.length > 0}
+        hasProcedures={withWays.length > 0}
+        hasPoints={view.points && shown.some(({ counts }) => counts.points > 0)}
+      />
       {empty ? (
         <GetData answer={answer} work={work} onAddFile={onAddFile} onBack={null} />
       ) : (

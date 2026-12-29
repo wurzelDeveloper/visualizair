@@ -51,6 +51,8 @@ const SYMBOLS = {
   /** Every flight has to report there; at the others only on request. */
   compulsory: { lines: polygon(3, 17), areas: polygon(3, 17) },
   report: { lines: polygon(3, 17), areas: null },
+  /** The source does not say which of the two it is. Charts have nothing for this. */
+  vfr_point: { lines: polygon(3, 17), areas: circle(4.5) },
   waypoint: { lines: star(19), areas: null },
   compulsory_waypoint: { lines: star(19), areas: star(19) },
   dot: { lines: circle(3), areas: circle(5) },

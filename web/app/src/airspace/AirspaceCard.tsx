@@ -6,6 +6,7 @@ import { useStateKey, useViewer } from '../hooks';
 import { Icon } from '../ui/Icon';
 import { Card, type Place } from './Card';
 import { limitsOf, openLimits, sameRef } from './limits';
+import { MarkButton } from './MarkButton';
 import { dateOf, dateText, titleWithSource } from './sets';
 import { setAero, useAero } from './useAero';
 import { fullName, kindText } from './words';
@@ -14,19 +15,18 @@ interface AirspaceCardProps {
   /** Where the map was clicked; null shows only the one that is marked. */
   place: Place | null;
   onClose: () => void;
+  above?: ReactNode;
   /** Below the list. */
   children?: ReactNode;
 }
 
 /** All airspaces at a place, one above the other as they lie in the air. */
-export function AirspaceCard({ place, onClose, children }: AirspaceCardProps) {
+export function AirspaceCard({ place, onClose, above, children }: AirspaceCardProps) {
   const viewer = useViewer();
   const aero = useAero();
   const { selected } = useStateKey('aero');
   const alone = useAirspace(place ? null : selected);
   const list = place ? aero.at(place.longitude, place.latitude) : alone ? [alone] : [];
-  // The pointer may have left with the card.
-  useEffect(() => () => aero.highlight(null), [aero]);
   if (list.length === 0) return null;
   return (
     <Card
@@ -36,27 +36,24 @@ export function AirspaceCard({ place, onClose, children }: AirspaceCardProps) {
       place={place}
       onClose={onClose}
     >
+      {above}
       <ul className="scroll">
         {list.map((airspace) => {
           const { ref } = airspace;
           const isOpen = sameRef(ref, selected);
           return (
             <li key={`${ref.set} ${ref.uid}`} style={{ borderColor: colourOf(viewer, airspace) }}>
-              <button
-                type="button"
+              <MarkButton
                 aria-expanded={isOpen}
                 onClick={() => setAero(viewer, { selected: isOpen && place ? null : ref })}
-                onPointerEnter={() => aero.highlight(ref)}
-                onPointerLeave={() => aero.highlight(null)}
-                onFocus={() => aero.highlight(ref)}
-                onBlur={() => aero.highlight(null)}
+                onMark={(on) => aero.highlight(on ? ref : null)}
               >
                 <Limits volumes={airspace.volumes} />
                 <span className="names">
                   <strong>{airspace.name}</strong>
                   <span className="hint">{kindText(airspace)}</span>
                 </span>
-              </button>
+              </MarkButton>
               {isOpen && <About airspace={airspace} />}
             </li>
           );

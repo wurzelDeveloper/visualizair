@@ -22,8 +22,9 @@ import {
   toggled,
   withoutPath,
 } from './procedures';
+import { MarkButton } from './MarkButton';
 import { ProcedureSwatch } from './ProcedureSwatch';
-import { setAero, useAero } from './useAero';
+import { setAero, showCard, useAero } from './useAero';
 
 /** Found by a text, at most. */
 const MOST = 20;
@@ -66,6 +67,9 @@ export function ProcedureSection({ sets }: { sets: AeroSetInfo[] }) {
       </p>
       {isOn ? (
         <>
+          {aero.shownProcedures > 0 && (
+            <p className="hint">Right-click a line to see which ones it is, also where flights lie on it.</p>
+          )}
           <Kinds kinds={there} chosen={chosen} />
           <NotDrawn amount={choice ? 0 : withoutPath(sets, chosen)} />
           {choice && (
@@ -97,7 +101,7 @@ function NotDrawn({ amount }: { amount: number }) {
   if (amount === 0) return null;
   return (
     <p className="hint">
-      {count(amount)} more {amount === 1 ? 'has' : 'have'} no coordinates in the data, so nothing of{' '}
+      {count(amount)} more {amount === 1 ? 'has' : 'have'} no usable coordinates in the data, so nothing of{' '}
       {amount === 1 ? 'it' : 'them'} is drawn. The list below has {amount === 1 ? 'it' : 'them'}, too.
     </p>
   );
@@ -155,8 +159,10 @@ function Airports({ chosen }: { chosen: readonly ProcedureKind[] }) {
     isSearch && exact.length === 0 ? aero.findProcedures(wanted, MOST) : { procedures: [], more: 0 };
   // One alone needs no click.
   const open = opened ?? (all.length === 1 ? keyOf(all[0]!) : CLOSED);
-  // The pointer may have left with the list.
-  useEffect(() => () => aero.highlightProcedure(null), [aero]);
+  // The list can lie below the edge of the panel, and then nobody would see that something was found.
+  useEffect(() => {
+    if (text) list.current?.scrollIntoView({ block: 'nearest' });
+  }, [text]);
   if (all.length === 0) return aero.loading ? <p className="hint">Loading the procedures…</p> : null;
   return (
     <>
@@ -338,7 +344,7 @@ function OfKind({ kind, name, procedures, isHidden, initially }: OfKindProps) {
 
 /** Marks a procedure, and goes there if there is something to see. */
 export function choose(viewer: ViewerApi, { ref, hasPath }: Procedure): void {
-  setAero(viewer, { selected: null, selectedProcedure: ref, procedures: true });
+  showCard(viewer, { selected: null, selectedProcedure: ref, procedures: true });
   if (hasPath) viewer.aero.flyToProcedure(ref);
 }
 
@@ -349,20 +355,16 @@ function Entry({ procedure, hint }: { procedure: Procedure; hint: string }) {
   const { ref, name, hasPath, description } = procedure;
   return (
     <li>
-      <button
-        type="button"
+      <MarkButton
         className="procedure-entry"
         aria-current={sameProcedure(ref, selectedProcedure)}
         onClick={() => choose(viewer, procedure)}
-        onPointerEnter={() => aero.highlightProcedure(ref)}
-        onPointerLeave={() => aero.highlightProcedure(null)}
-        onFocus={() => aero.highlightProcedure(ref)}
-        onBlur={() => aero.highlightProcedure(null)}
+        onMark={(on) => aero.highlightProcedure(on ? ref : null)}
       >
         <span className="name">{name}</span>
         <span className="hint">{hint}</span>
         {!hasPath && <span className="hint not-drawn">{description ? 'text only' : 'not drawn'}</span>}
-      </button>
+      </MarkButton>
     </li>
   );
 }

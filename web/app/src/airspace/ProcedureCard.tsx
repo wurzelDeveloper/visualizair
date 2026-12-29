@@ -4,7 +4,17 @@ import { plural } from '../format';
 import { useStateKey, useViewer } from '../hooks';
 import { Icon } from '../ui/Icon';
 import { Card, type Place } from './Card';
-import { legEnd, legWay, partTitle, procedureText, sameProcedure, wayStart } from './procedures';
+import { MarkButton } from './MarkButton';
+import {
+  heightNotes,
+  isCalculated,
+  legEnd,
+  legWay,
+  partTitle,
+  procedureText,
+  sameProcedure,
+  wayStart,
+} from './procedures';
 import { dateOf, dateText, titleWithSource } from './sets';
 import { setAero, useAero } from './useAero';
 
@@ -12,19 +22,18 @@ interface ProcedureCardProps {
   /** Those that were found where the map was clicked; null shows only the one that is marked. */
   found: { place: Place; procedures: readonly Procedure[] } | null;
   onClose: () => void;
+  above?: ReactNode;
   /** Below the list. */
   children?: ReactNode;
 }
 
 /** The procedures at a place, the nearest first, or one that was chosen by its name. */
-export function ProcedureCard({ found, onClose, children }: ProcedureCardProps) {
+export function ProcedureCard({ found, onClose, above, children }: ProcedureCardProps) {
   const viewer = useViewer();
   const aero = useAero();
   const { selectedProcedure: selected } = useStateKey('aero');
   const whole = useProcedure(selected);
   const list = found?.procedures ?? (whole ? [whole] : []);
-  // The pointer may have left with the card.
-  useEffect(() => () => aero.highlightProcedure(null), [aero]);
   if (list.length === 0) return null;
   const { style, mode } = viewer;
   return (
@@ -35,23 +44,20 @@ export function ProcedureCard({ found, onClose, children }: ProcedureCardProps) 
       place={found?.place ?? null}
       onClose={onClose}
     >
+      {above}
       <ul className="scroll">
         {list.map((procedure) => {
           const { ref, name, kind, hasPath, description } = procedure;
           const isOpen = !found || sameProcedure(ref, selected);
           return (
             <li key={`${ref.set} ${ref.uid}`} style={{ borderColor: style?.[mode].procedures.kinds[kind] }}>
-              <button
-                type="button"
+              <MarkButton
                 className="procedure"
                 aria-expanded={isOpen}
                 onClick={() =>
                   setAero(viewer, { selected: null, selectedProcedure: isOpen && found ? null : ref })
                 }
-                onPointerEnter={() => aero.highlightProcedure(ref)}
-                onPointerLeave={() => aero.highlightProcedure(null)}
-                onFocus={() => aero.highlightProcedure(ref)}
-                onBlur={() => aero.highlightProcedure(null)}
+                onMark={(on) => aero.highlightProcedure(on ? ref : null)}
               >
                 <span className="names">
                   <strong>{name}</strong>
@@ -63,7 +69,7 @@ export function ProcedureCard({ found, onClose, children }: ProcedureCardProps) 
                     </span>
                   )}
                 </span>
-              </button>
+              </MarkButton>
               {isOpen && (whole ? <About procedure={whole} /> : <p className="about hint">Loading…</p>)}
             </li>
           );
@@ -81,7 +87,7 @@ function About({ procedure }: { procedure: Procedure }) {
   const set = aero.answer?.sets.find(({ id }) => id === ref.set);
   const date = set && dateOf(set);
   const place = airport && aero.procedureAirports().find(({ code }) => code === airport)?.name;
-  const isExpected = parts.some(({ legs }) => legs.some(hasExpectedHeight));
+  const notes = heightNotes(procedure);
   const facts: [string, string | null | undefined][] = [
     ['Airport', place && `${airport}, ${place}`],
     ['Designator', designator !== name ? designator : null],
@@ -113,11 +119,7 @@ function About({ procedure }: { procedure: Procedure }) {
           </section>
         );
       })}
-      {isExpected && (
-        <p className="hint">
-          An expected height only says how high aircraft are there. It is no restriction.
-        </p>
-      )}
+      {notes.length > 0 && <p className="hint">{notes.join(' ')}</p>}
       <dl>
         {facts.map(
           ([label, text]) =>
@@ -141,8 +143,6 @@ function About({ procedure }: { procedure: Procedure }) {
   );
 }
 
-const hasExpectedHeight = ({ height, heightRule }: ProcedureLeg) => height !== null && heightRule === null;
-
 /** One leg: where it leads to, how high and how fast one has to be there, and how to get there. */
 function Step({ leg, isLast }: { leg: ProcedureLeg; isLast: boolean }) {
   const { height, speed, remarks, flyOver, hasPath, type } = leg;
@@ -152,8 +152,8 @@ function Step({ leg, isLast }: { leg: ProcedureLeg; isLast: boolean }) {
       <span className={leg.end === null ? 'fix hint' : 'fix'}>{legEnd(leg, isLast)}</span>
       <span className="limits-there">
         {height && (
-          <span className={hasExpectedHeight(leg) ? 'hint' : undefined}>
-            {hasExpectedHeight(leg) ? `expected ${height}` : height}
+          <span className={isCalculated(leg) ? 'hint' : undefined}>
+            {isCalculated(leg) ? `calculated ${height}` : height}
           </span>
         )}
         {speed && <span>{speed}</span>}

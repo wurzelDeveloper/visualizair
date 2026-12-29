@@ -26,12 +26,15 @@ export function flatMap(zoom: number): Projection {
   };
 }
 
-/** The screen, for a camera that looks at the map from the side. */
-export function tiltedMap(
+/**
+ * Pixels, y to the bottom, wherever a place is, also beside the picture. `away` says how far it is from the camera, where 1
+ * is the middle of the map. Below 0 it is behind the camera, and the pixels say nothing.
+ */
+export function onScreen(
   camera: Camera,
   [width, height]: readonly [number, number],
   altitudeScale: number,
-): Projection {
+): (longitude: number, latitude: number, metres: number) => [x: number, y: number, away: number] {
   const viewport = new WebMercatorViewport({ ...camera, width, height });
   const { viewProjectionMatrix: matrix, focalDistance } = viewport;
   return (longitude, latitude, metres) => {
@@ -40,11 +43,25 @@ export function tiltedMap(
     const onAxis = (axis: number): number =>
       matrix[axis]! * x + matrix[4 + axis]! * y + matrix[8 + axis]! * z + matrix[12 + axis]!;
     const away = onAxis(3);
-    if (away < NEAR * focalDistance || away > FAR * focalDistance) return null;
-    const [right, down] = [
+    return [
       (0.5 + (0.5 * onAxis(0)) / away) * width,
       (0.5 - (0.5 * onAxis(1)) / away) * height,
+      away / focalDistance,
     ];
+  };
+}
+
+/** The screen, for a camera that looks at the map from the side. */
+export function tiltedMap(
+  camera: Camera,
+  size: readonly [number, number],
+  altitudeScale: number,
+): Projection {
+  const [width, height] = size;
+  const project = onScreen(camera, size, altitudeScale);
+  return (longitude, latitude, metres) => {
+    const [right, down, away] = project(longitude, latitude, metres);
+    if (away < NEAR || away > FAR) return null;
     if (right < -EDGE || down < -EDGE || right > width + EDGE || down > height + EDGE) return null;
     return [right, down];
   };

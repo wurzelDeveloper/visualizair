@@ -14,9 +14,9 @@ import {
   type ViewerState,
 } from '@visualizair/sdk';
 import { AddDialog } from './airspace/AddDialog';
-import { AirspaceLegend, ProcedureLegend } from './airspace/AirspaceLegend';
+import { AirspaceLegend, PointLegend, ProcedureLegend } from './airspace/AirspaceLegend';
+import { useCardInset } from './airspace/Card';
 import { MapCard, type Click } from './airspace/MapCard';
-import { ProcedureLabel } from './airspace/ProcedureLabel';
 import { keepAero, NOTHING_MARKED, setAero } from './airspace/useAero';
 import { useAeroAdd } from './airspace/useAeroAdd';
 import { useAeroWork } from './airspace/useAeroWork';
@@ -31,6 +31,7 @@ import { setFilter } from './filters/filterState';
 import {
   LookContext,
   ServicesContext,
+  useCorner,
   useCurrent,
   useMediaQuery,
   useServices,
@@ -241,13 +242,14 @@ function Page({ map }: { map: HTMLElement }) {
         }
       : null;
   const [clicked, setClicked] = useState<Click | null>(null);
-  /** Shows what is there, and returns how much. Procedures are lines, so they are looked for around the pixel. */
+  /** Shows what is there, and returns how much. Procedures and points are looked for around the pixel. */
   const lookAt = (longitude: number, latitude: number, pixel?: [x: number, y: number]): number => {
     const procedures = pixel ? viewer.aero.proceduresAt(...pixel) : [];
+    const points = pixel ? viewer.aero.pointsAt(...pixel) : [];
     const airspaces = viewer.aero.at(longitude, latitude);
-    const found = procedures.length + airspaces.length;
+    const found = procedures.length + points.length + airspaces.length;
     const shows = procedures.length > 0 ? 'procedures' : 'airspaces';
-    setClicked(found > 0 ? { longitude, latitude, procedures, shows } : null);
+    setClicked(found > 0 ? { longitude, latitude, procedures, points, shows } : null);
     const { selected, selectedProcedure } = viewer.store.get().aero;
     // One alone needs no further click.
     const next =
@@ -263,6 +265,8 @@ function Page({ map }: { map: HTMLElement }) {
   useViewerEvent('click', ({ longitude, latitude, x, y }) => void lookAt(longitude, latitude, [x, y]));
   useViewerEvent('dataset', () => setClicked(null));
   const marked = useSelect('aero', ({ aero }) => aero.selected !== null || aero.selectedProcedure !== null);
+  const hasCard = current !== null && !bare && !drawing && (clicked !== null || marked);
+  useCardInset(map, hasCard);
   const closeCard = () => {
     setClicked(null);
     if (marked) setAero(viewer, NOTHING_MARKED);
@@ -371,7 +375,6 @@ function Page({ map }: { map: HTMLElement }) {
         <main className="stage" data-details={hasSelection && !bare}>
           {current && !bare && !drawing && <HoverLabel current={current} map={map} />}
           {current && !bare && !drawing && <ResultLabel map={map} />}
-          {current && !bare && !drawing && <ProcedureLabel map={map} />}
           <div className="notices">
             {drawing && (
               <NoticeBox kind="info">
@@ -407,8 +410,8 @@ function Page({ map }: { map: HTMLElement }) {
               </NoticeBox>
             ))}
           </div>
-          <Foot current={current} bare={bare} drawing={drawing} look={look} />
-          {current && !bare && !drawing && (clicked || marked) && (
+          <Foot current={current} bare={bare} drawing={drawing} look={look} hasCard={hasCard} />
+          {hasCard && (
             <MapCard
               click={clicked}
               onShow={(shows) => setClicked(clicked && { ...clicked, shows })}
@@ -502,9 +505,19 @@ function Failure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   );
 }
 
+interface FootProps {
+  current: OpenDataset | null;
+  bare: boolean;
+  drawing: boolean;
+  look: Look;
+  hasCard: boolean;
+}
+
 /** What lies on the lower edge of the map, and in its middle if it is empty. */
-function Foot(props: { current: OpenDataset | null; bare: boolean; drawing: boolean; look: Look }) {
-  const { current, bare, drawing, look } = props;
+function Foot(props: FootProps) {
+  const { current, bare, drawing, look, hasCard } = props;
+  const foot = useRef<HTMLDivElement>(null);
+  useCorner(foot, hasCard);
   // Here and not in LoadStatus: the first message comes before there is a dataset to show.
   const [progress, setProgress] = useState<LoadProgress | null>(null);
   // During playback it comes with every step of the clock and mostly says the same again.
@@ -514,11 +527,12 @@ function Foot(props: { current: OpenDataset | null; bare: boolean; drawing: bool
   return (
     <>
       {!bare && !drawing && <EmptyMap current={current} loading={loading} />}
-      <div className="stage-foot">
+      <div className="stage-foot" ref={foot}>
         {!bare && (
           <div className="legends">
             <ResultLegends />
             <ProcedureLegend />
+            <PointLegend />
             <AirspaceLegend />
             <LegendOnMap answer={look.answer} look={look.count} />
           </div>

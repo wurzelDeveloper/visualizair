@@ -144,6 +144,7 @@ test('adds an AIXM file and says what it does not know about it', async ({ page,
 
   // Only then are they drawn, and can be asked for.
   await expect(page.getByText('2 airspaces on the map')).toBeVisible();
+  await map.moved();
   await map.click(11.15, 49.7);
   await expect(names(page)).toHaveText(['POWER STATION']);
   await expect(card(page)).toContainText('Prohibited');
@@ -165,6 +166,7 @@ test('asks what the numbers of a GeoJSON file mean', async ({ page, map }) => {
   await expect(page.getByRole('checkbox', { name: /^Protected/ })).toBeChecked();
   await expect(page.getByText('2 airspaces on the map')).toBeVisible();
   // Both are here, the higher one first.
+  await map.moved();
   await map.click(8.9, 51.85);
   await expect(names(page)).toHaveText(['Quiet hills', 'Quiet valley']);
   await expect(card(page).locator('.limits').first()).toContainText('5000 m');

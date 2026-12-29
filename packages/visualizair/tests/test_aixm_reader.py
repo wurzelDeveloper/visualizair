@@ -554,6 +554,21 @@ def test_what_nobody_reads_is_listed(tmp_path):
     assert {issue.severity for issue in found.issues} == {"info"}
 
 
+@pytest.mark.parametrize(
+    "beside",
+    [
+        "<gml:boundedBy><gml:Envelope><gml:lowerCorner>50 10</gml:lowerCorner></gml:Envelope></gml:boundedBy>",
+        "<gml:description>Around the airport</gml:description>",
+        "<gml:name>Zone</gml:name>",
+    ],
+)
+def test_what_gml_allows_beside_the_time_slices_is_no_content(tmp_path, beside):
+    zone = airspace("a", SHAPE).replace("</gml:identifier>", f"</gml:identifier>{beside}")
+    found = Read(tmp_path, zone)
+    assert found["A"].kind == "ctr"
+    assert not found.issues
+
+
 def test_empty_elements_are_nothing(tmp_path):
     nil = '<aixm:localType xsi:nil="true" nilReason="unknown"/><aixm:protectedRoute xsi:nil="true"/>'
     found = Read(tmp_path, airspace("a", nil, SHAPE))

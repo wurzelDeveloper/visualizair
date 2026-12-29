@@ -8,7 +8,8 @@ import {
 } from '@visualizair/sdk';
 import { useStateKey, useViewer } from '../hooks';
 import { IconButton } from '../ui/controls';
-import { PROCEDURES } from './procedures';
+import { PointSwatch } from './Points';
+import { PROCEDURES, REPORTS } from './procedures';
 import { ProcedureSwatch } from './ProcedureSwatch';
 import { hasAirspaces, shownSets, withProcedures } from './sets';
 import { Swatch } from './Swatch';
@@ -77,25 +78,46 @@ export function ProcedureLegend() {
   );
 }
 
+/** The triangles of the points for VFR: what a filled one means is not written beside it on the map. */
+export function PointLegend() {
+  const { vfrReports } = useAero();
+  if (!useStateKey('aero').points) return null;
+  const entries = REPORTS.filter(({ compulsory }) => vfrReports.includes(compulsory));
+  return (
+    <LegendBox
+      title="VFR points"
+      isOn
+      entries={entries.map(({ compulsory, name }) => ({
+        key: name,
+        name,
+        swatch: <PointSwatch kind="vfr" compulsory={compulsory} />,
+      }))}
+    />
+  );
+}
+
 interface LegendBoxProps {
   /** "Airspaces" */
   title: string;
   isOn: boolean;
-  onSwitch: (on: boolean) => void;
+  onSwitch?: (on: boolean) => void;
   entries: { key: string; name: string; swatch: ReactNode }[];
 }
 
 function LegendBox({ title, isOn, onSwitch, entries }: LegendBoxProps) {
+  if (isOn && entries.length === 0) return null;
   return (
     <section className="legend" aria-label={title}>
       <header>
-        <IconButton
-          icon={isOn ? 'eye' : 'eyeOff'}
-          label={`${isOn ? 'Hide' : 'Show'} the ${title.toLowerCase()}`}
-          className="eye"
-          aria-pressed={isOn}
-          onClick={() => onSwitch(!isOn)}
-        />
+        {onSwitch && (
+          <IconButton
+            icon={isOn ? 'eye' : 'eyeOff'}
+            label={`${isOn ? 'Hide' : 'Show'} the ${title.toLowerCase()}`}
+            className="eye"
+            aria-pressed={isOn}
+            onClick={() => onSwitch(!isOn)}
+          />
+        )}
         <h2 className={isOn ? undefined : 'hint'}>{isOn ? title : `${title} are hidden`}</h2>
       </header>
       {entries.length > 0 && (

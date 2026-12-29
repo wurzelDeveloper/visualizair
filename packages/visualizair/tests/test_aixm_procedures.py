@@ -29,6 +29,7 @@ from aixm.builder import (
 from aixm.builder import read as read_files
 
 from visualizair.aero.aixm.curves import WGS84, distance
+from visualizair.aero.aixm.tracks import Tracks
 from visualizair.aero.heights import text
 from visualizair.aero.model import Issue, Leg, Procedure
 
@@ -213,6 +214,56 @@ def test_a_procedure_in_words_only_is_kept(tmp_path):
     assert (one.description, one.incomplete) == ("Fly west.", "The file gives its way only in words.")
 
 
+def test_legs_that_are_there_but_cannot_be_drawn_are_not_called_missing(tmp_path):
+    """The user can add the file with the waypoints or legs, if he knows that they are what is missing."""
+    one = procedure(
+        tmp_path,
+        departure("p", "WEST", tag("instruction", "Fly west."), transition("l1", "l2", "gone")),
+        leg("l1", "IF", fix("start", "b", "BRAVO")),
+        leg("l2", "TF", fix("start", "c", "CHARLIE"), height("ABOVE_LOWER", "5000 FT MSL")),
+    )
+    assert [leg.end for leg in one.parts[0].legs] == ["BRAVO", "CHARLIE"]
+    assert one.incomplete == (
+        "None of its 3 legs can be drawn, because the files give no line that can be read, and too little to know the"
+        " way without it. 1 of them is missing in these files."
+    )
+    one = procedure(tmp_path, departure("p", "WEST", transition("l1")))
+    assert one.incomplete == (
+        "Its only leg is missing in these files. The publisher may have another file with the legs."
+    )
+
+
+def test_references_may_name_the_file(tmp_path):
+    listed = transition("l1").replace("urn:uuid:", "XX_Leg.xml#uuid.")
+    assert corners(legs(tmp_path, departure("p", "WEST", listed), leg("l1", "TF", flown(A, B)))[0]) == [A, B]
+
+
+@pytest.mark.parametrize("type", ["APPROACH", "FINAL", "MISSED", "RWY", "EN_ROUTE", "ENGINE_OUT", "OTHER:X"])
+@pytest.mark.parametrize("name", ["StandardInstrumentDeparture", "StandardInstrumentArrival"])
+def test_every_procedure_can_have_every_phase(tmp_path, name, type):
+    """The standard has one list of phases for all of them."""
+    text = feature(
+        name, "p", tag("designator", "WEST"), transition("l1", type="COMMON"), transition("l2", type=type)
+    )
+    lines = [leg("l1", "TF", flown(A, B)), leg("l2", "TF", flown(B, C))]
+    assert len(procedure(tmp_path, text, *lines).parts) == 2
+
+
+def test_a_mistake_in_one_procedure_does_not_stop_the_others(tmp_path, monkeypatch):
+    make = Tracks.procedure
+
+    def procedure_or_mistake(self, data):
+        if data.name == "WEST":
+            raise ValueError("oops")
+        return make(self, data)
+
+    monkeypatch.setattr(Tracks, "procedure", procedure_or_mistake)
+    found = Read(tmp_path, departure("p", "WEST"), departure("q", "EAST"))
+    assert list(found.procedures) == ["EAST"]
+    (issue,) = found.issues
+    assert (issue.severity, issue.code, issue.name) == ("rejected", "unreadable", "WEST")
+
+
 def test_procedures_and_legs_may_be_in_different_files(tmp_path):
     first = message(departure("p", "WEST", transition("l1")))
     _, records = read_files(
@@ -312,7 +363,9 @@ def test_a_line_that_begins_after_the_turn_is_made_longer(tmp_path):
         leg("l1", "TF", fix("start", "b", "BRAVO"), flown(A, B)),
         leg("l2", "TF", fix("start", "c", "CHARLIE"), flown(late, C)),
     )
-    assert corners(one.parts[0].legs[1]) == [B, late, C]
+    longer = one.parts[0].legs[1]
+    assert corners(longer) == [B, late, C]
+    assert (longer.remarks, longer.calculated_m) == (None, pytest.approx(distance(B, late), abs=0.1))
     assert one.incomplete is None
 
 
@@ -323,6 +376,7 @@ def test_a_line_that_begins_before_the_fix_is_cut(tmp_path):
         leg("l2", "TF", fix("start", "c", "CHARLIE"), flown((10.2, -0.05), C)),
     )
     assert corners(one.parts[0].legs[1]) == [B, C]
+    assert one.parts[0].legs[1].calculated_m == 0
 
 
 @pytest.mark.parametrize("published", ["LEFT", None])
@@ -342,6 +396,10 @@ def test_the_turn_between_two_lines_is_the_arc_that_touches_both(tmp_path, publi
     assert len(turn) > 10
     assert all(abs(distance(centre, place) - 5000) < 5 for place in turn[:-1])
     assert one.incomplete is None
+    # The file does not have it, and that is said.
+    assert (first.remarks, first.calculated_m) == (None, 0)
+    assert second.remarks == "turn at its beginning calculated"
+    assert second.calculated_m == pytest.approx(math.pi / 2 * 5000, rel=0.01)
 
 
 def test_a_long_way_round_needs_no_published_side(tmp_path):
@@ -431,6 +489,14 @@ def test_a_missed_approach_that_begins_above_the_runway_is_cut(tmp_path):
     assert corners(one.parts[1].legs[0]) == [B, (10.3, 0.0)]
 
 
+def test_a_missed_approach_that_climbs_mostly_before_the_runway_keeps_its_line(tmp_path):
+    """Otherwise its whole climb would be in the few metres that are left behind the runway."""
+    missed = leg("m", "CA", flown((10.19, 0.0), (10.201, 0.0)), feature_name="MissedApproachLeg")
+    one = procedure(tmp_path, approach("m"), FINAL, missed)
+    assert corners(one.parts[1].legs[0]) == [(10.19, 0.0), (10.201, 0.0)]
+    assert one.incomplete is None
+
+
 def test_a_missed_approach_far_away_from_the_final_one_stays_where_it_is(tmp_path):
     """It may begin at the missed approach point, which is not always the end of the final approach."""
     missed = leg("m", "CA", flown((10.5, 0.0), (10.5, 0.2)), feature_name="MissedApproachLeg")
@@ -510,6 +576,7 @@ def test_a_missing_line_is_drawn_only_if_it_must_be_straight(tmp_path, type, con
     assert (second.end, second.position) == ("CHARLIE", C)
     if drawn:
         assert corners(second) == [B, C] and one.incomplete is None
+        assert second.calculated_m == pytest.approx(distance(B, C), abs=0.1)
     else:
         assert second.path is None
         assert one.incomplete == "1 of its 2 legs is not drawn, because the file gives no line for it."
@@ -618,7 +685,21 @@ def test_a_line_without_length_is_none(tmp_path, points):
         leg("l1", "CA", flown(*points)),
         leg("l2", "TF", fix("start", "c", "CHARLIE"), flown(B, C)),
     )
-    assert [leg.path is None for leg in one.parts[0].legs] == [True, False]
+    assert [corners(leg) for leg in one.parts[0].legs] == [[B, C]]
+    assert one.incomplete == "1 of its 2 legs is not drawn, because the file gives no line for it."
+
+
+@pytest.mark.parametrize("points", [[C], [C, C]])
+@pytest.mark.parametrize("type", ["TF", "IF", "CA"])
+def test_a_line_of_one_place_does_not_stop_the_file(tmp_path, type, points):
+    """Also as the second leg, where the way before it leads somewhere."""
+    texts = [
+        leg("l1", "TF", fix("start", "b", "BRAVO"), flown(A, B)),
+        leg("l2", type, fix("start", "c", "CHARLIE"), flown(*points)),
+    ]
+    first, second = two_legs(tmp_path, *texts, point("c", "CHARLIE", C)).parts[0].legs
+    assert corners(first) == [A, B]
+    assert (corners(second) == [B, C]) if type == "TF" else second.path is None
 
 
 def test_positions_instead_of_references(tmp_path):

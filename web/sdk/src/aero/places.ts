@@ -1,11 +1,12 @@
 import type { ResolvedStyle } from '../types.ts';
-import type { LabelBoard } from './board.ts';
+import { plain } from './airspaceSet.ts';
+import type { LabelBoard, Projection } from './board.ts';
 import { Columns } from './columns.ts';
 import { POINT_KINDS } from './kinds.ts';
 import { type Piece, rgb } from './labels.ts';
 import type { Region } from './region.ts';
 import type { PlacedSymbol, SymbolName } from './symbols.ts';
-import type { AirportPlace, PointKind } from './types.ts';
+import type { AirportPlace, PointKind, PointPlace } from './types.ts';
 
 /** How the places of one kind look. */
 interface Look {
@@ -25,7 +26,7 @@ const DETAILS = 3;
 /** Symbols with names, those in front first. */
 export class Places {
   /** Longitude, latitude, longitude, ... */
-  private readonly places: Float64Array;
+  protected readonly places: Float64Array;
   private readonly looks: (Look | undefined)[];
   private readonly order: Uint32Array;
   private readonly lines: (row: number) => (string | null)[];
@@ -80,6 +81,25 @@ export class Places {
       );
     }
     return { symbols, pieces };
+  }
+
+  /** Rows whose symbol is at a place of the screen, the nearest first. */
+  at(
+    x: number,
+    y: number,
+    screen: Projection,
+    zoom: number,
+    isWanted: (row: number) => boolean,
+  ): { row: number; distance: number }[] {
+    const found: { row: number; distance: number }[] = [];
+    for (const row of this.order) {
+      const look = this.looks[row];
+      if (!look || look.from > zoom || !isWanted(row)) continue;
+      const place = screen(this.places[2 * row]!, this.places[2 * row + 1]!, 0);
+      const distance = place ? Math.hypot(place[0] - x, place[1] - y) : Infinity;
+      if (distance <= look.size / 2) found.push({ row, distance });
+    }
+    return found.sort((a, b) => a.distance - b.distance);
   }
 }
 
@@ -147,13 +167,13 @@ export class Airports extends Places {
   }
 
   private place(row: number): AirportPlace {
-    const { columns } = this;
+    const { columns, places } = this;
     return {
       code: columns.text('airport')[row]!,
       name: columns.text('name')[row] ?? '',
       municipality: columns.text('municipality')[row] ?? null,
-      longitude: columns.numbers('longitude')[row]!,
-      latitude: columns.numbers('latitude')[row]!,
+      longitude: places[2 * row]!,
+      latitude: places[2 * row + 1]!,
     };
   }
 }
@@ -190,20 +210,27 @@ const POINT: Look = { symbol: 'dot', size: 14, from: 10.5, named: 11.5 };
 
 /** Named points: for flights by instruments, for VFR, and others. */
 export class Points extends Places {
+  /** Whether one has to report at the points for VFR: each answer that occurs, null if the source gives none. */
+  readonly reports: ReadonlySet<boolean | null>;
+  private readonly set: string;
+  private readonly columns: Columns;
   private readonly kinds: PointKind[];
+  private readonly compulsory: (boolean | null)[];
+  private searched: string[][] | null = null;
 
   constructor(set: string, bytes: Uint8Array) {
     const columns = new Columns(`Points of ${set}`, bytes);
     const [names, idents, airports] = ['name', 'ident', 'airports'].map((name) => columns.text(name));
     const kinds = columns.text('kind') as PointKind[];
-    const isCompulsory = columns.truths('compulsory');
+    const compulsory = columns.answers('compulsory');
     const look = (kind: PointKind, row: number): Look => {
-      if (kind === 'vfr') return { ...VFR, symbol: isCompulsory[row] ? 'compulsory' : 'report' };
+      if (kind === 'vfr') return { ...VFR, symbol: vfrSymbol(compulsory[row]!) };
       if (kind === 'ifr')
-        return { ...WAYPOINT, symbol: isCompulsory[row] ? 'compulsory_waypoint' : 'waypoint' };
+        return { ...WAYPOINT, symbol: compulsory[row] ? 'compulsory_waypoint' : 'waypoint' };
       return POINT;
     };
-    const rank = (row: number): number => 2 * POINT_KINDS.indexOf(kinds[row]!) - isCompulsory[row]!;
+    const rank = (row: number): number =>
+      2 * POINT_KINDS.indexOf(kinds[row]!) - (compulsory[row] === true ? 1 : 0);
     super(
       columns.places('longitude', 'latitude'),
       Uint32Array.from(kinds, (_, row) => row).sort((a, b) => rank(a) - rank(b) || a - b),
@@ -216,10 +243,44 @@ export class Points extends Places {
         return [isInName ? name.slice(airport.length + 1) : name, airport?.replaceAll('/', ', ') ?? null];
       },
     );
+    this.set = set;
+    this.columns = columns;
     this.kinds = kinds;
+    this.compulsory = compulsory;
+    this.reports = new Set(compulsory.filter((_, row) => kinds[row] === 'vfr'));
   }
 
   ofKinds(kinds: readonly PointKind[]): (row: number) => boolean {
     return (row) => kinds.includes(this.kinds[row]!);
   }
+
+  point(row: number): PointPlace {
+    const text = (name: string): string | null => this.columns.text(name)[row] ?? null;
+    return {
+      ...{ set: this.set, uid: text('uid') ?? String(row), name: text('name') ?? text('ident') ?? '' },
+      ...{ ident: text('ident'), kind: this.kinds[row]!, compulsory: this.compulsory[row]! },
+      ...{ airports: text('airports')?.split('/') ?? [], remarks: text('remarks') },
+      ...{ longitude: this.places[2 * row]!, latitude: this.places[2 * row + 1]! },
+    };
+  }
+
+  /** Points with all words in name, short name or airports. A lower `quality` fits better. */
+  find(text: string): { row: number; quality: number }[] {
+    const whole = plain(text);
+    const words = text.split(/\s+/).map(plain).filter(Boolean);
+    if (whole === '') return [];
+    const [names, idents, airports] = ['name', 'ident', 'airports'].map((name) => this.columns.text(name));
+    this.searched ??= names!.map((name, row) => [plain(name), plain(idents![row]), plain(airports![row])]);
+    return this.searched.flatMap((texts, row) => {
+      const has = (part: string): boolean => texts.some((entry) => entry.includes(part));
+      if (!has(whole) && !words.every(has)) return [];
+      const [name = '', ident] = texts;
+      const quality = name === whole || ident === whole ? 0 : name.startsWith(whole) ? 1 : 2;
+      return [{ row, quality: 3 * quality + POINT_KINDS.indexOf(this.kinds[row]!) }];
+    });
+  }
 }
+
+/** Filled where every flight has to report, open where only on request. */
+const vfrSymbol = (compulsory: boolean | null): SymbolName =>
+  compulsory === null ? 'vfr_point' : compulsory ? 'compulsory' : 'report';

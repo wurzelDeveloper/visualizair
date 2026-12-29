@@ -12,6 +12,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 - [Colours](#colours)
 - [Density, arrivals and departures](#density-arrivals-and-departures)
 - [Airspaces, airports and runways](#airspaces-airports-and-runways)
+- [Departures, arrivals and VFR routes](#departures-arrivals-and-vfr-routes)
 - [Keep what you see: views and pictures](#keep-what-you-see-views-and-pictures)
 - [Export](#export)
 - [How far to trust the numbers](#how-far-to-trust-the-numbers)
@@ -23,7 +24,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 | | |
 |---|---|
 | 1 | Search, and below it how many flights are on the map |
-| 2 | Tabs: filters, list of flights, airspaces, analyses |
+| 2 | Tabs: filters, list of flights, airspaces and procedures, analyses |
 | 3 | The map. Drag to move, wheel to zoom, click a track to select it |
 | 4 | The timeline. Its curve says how many aircraft were in the air |
 | 5 | The recording. Click its name to open or import another one |
@@ -147,6 +148,22 @@ These are in the tab **Airspace**. [The page about airspaces](airspaces.md) expl
 your own areas, and what their limits mean.
 
 ![The flights through an area of one's own, up to 5,000 ft](images/airspace.webp)
+
+## Departures, arrivals and VFR routes
+
+The same tab shows procedures, so that you can see how the tracks lie beside a published way. Departures (SID), arrivals
+(STAR) and approaches come from an AIXM file, which you get from the air navigation service of the country and add with
+**Add a file**. VFR routes are usually found only on charts, but you can draw them in a map program and add them, too.
+
+In the section **Procedures**, tick the kinds that you want, and press **Only** beside an airport to leave out all
+others. Click a procedure in the list or on the map to see its points with their heights and speeds. In 3D, it is drawn
+at its heights.
+
+![An invented VFR route with its points and heights](images/own-objects.webp)
+
+Many procedures are missing in the files, and some of what you see is calculated, such as turns and the heights between
+two points. [The page about airspaces](airspaces.md#procedures) says what you can rely on, and how to
+[draw your own routes, points and areas](airspaces.md#your-own-objects).
 
 ## Keep what you see: views and pictures
 

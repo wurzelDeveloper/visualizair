@@ -128,7 +128,7 @@ def test_kinds_are_recognised_and_others_named_once(file):
 
 
 def test_records_that_are_no_areas(file):
-    several = {"type": "MultiPoint", "coordinates": [[0, 0], [1, 1]]}
+    several = {"type": "GeometryCollection", "geometries": []}
     path = file(feature(name="A"), feature(several, name="B"), feature(None, name="C"), "nothing")
     found = aero.add([path])
     assert found.answer()["counts"]["airspaces"] == 1
@@ -142,8 +142,10 @@ def test_another_coordinate_system_is_refused(file):
     crs["properties"]["name"] = "urn:ogc:def:crs:OGC:1.3:CRS84"
     assert aero.inspect([file(feature(), crs=crs)]).reader == "geojson"
     metres = {"type": "Polygon", "coordinates": [[[5e5, 5e6], [6e5, 5e6], [6e5, 6e6], [5e5, 5e6]]]}
-    with pytest.raises(aero.AeroError, match="nothing in these files"):
-        aero.add([file(feature(metres))])
+    # Without a word about it: the numbers say it.
+    with pytest.raises(aero.AeroError, match="another coordinate system: 500000, 5000000 is no place"):
+        aero.inspect([file(feature(metres), feature(None), "nothing")])
+    assert aero.inspect([file(feature(metres), feature())]).reader == "geojson"
 
 
 def test_a_file_can_be_a_single_shape(tmp_path):
@@ -305,6 +307,121 @@ def test_everything_of_a_point(file):
     assert second["compulsory"] is False
 
 
+def test_several_points_in_one_shape(file):
+    """Map programs write layers of points like this, mostly with one position each."""
+    one = feature({"type": "MultiPoint", "coordinates": [[9, 53]]}, name="WHISKEY", Pflicht="ja")
+    more = feature({"type": "MultiPoint", "coordinates": [[9.2, 53], [9.4, 53], ["x"]]}, name="E", id=5)
+    more["id"] = "east"
+    empty = feature({"type": "MultiPoint", "coordinates": []}, name="none")
+    path = file(one, more, empty, line((9, 53), (9.2, 53), name="A"))
+    assert aero.inspect([path]).contents == [
+        *(("routes and other lines", 1), ("points", 4)),
+        ("others, not read", 1),
+    ]
+    found = aero.add([path])
+    points = found.table("points").to_pylist()
+    assert [(row["name"], row["longitude"], row["compulsory"]) for row in points] == [
+        *(("WHISKEY", 9, True), ("E", 9.2, None), ("E", 9.4, None)),
+    ]
+    assert [row["uid"] for row in points][1:] == ["east", "east-2"]
+    assert legs_of(found) == [(0, "WHISKEY", "E")]
+    assert [(issue["code"], issue["name"]) for issue in found.issues()] == [
+        ("no_position", "E"),
+        ("no_shape", "none"),
+    ]
+
+
+def test_a_file_can_be_several_points_only(tmp_path):
+    path = tmp_path / "VRP.json"
+    path.write_text(json.dumps({"type": "MultiPoint", "coordinates": [[9, 53], [9, 54]]}))
+    assert aero.add([path]).table("points")["latitude"].to_pylist() == [53, 54]
+
+
+@pytest.mark.parametrize(
+    ("given", "runways"),
+    [
+        (23.0, ["23"]),
+        ("23.0", ["23"]),
+        ("05.0/23.0", ["05", "23"]),
+        ([5.0, "RWY 23L"], ["05", "23L"]),
+        (0, []),
+        ("00", []),
+        ("36", ["36"]),
+        ("N/S", ["N", "S"]),
+        ("alle", []),
+    ],
+)
+def test_runways_as_programs_write_them(file, given, runways):
+    path = file(line((9, 53), (9, 54), name=5.0, runways=given))
+    (row,) = aero.add([path]).table("procedures").to_pylist()
+    assert (row["runways"], row["name"]) == (runways, "5")
+
+
+@pytest.mark.parametrize(
+    ("option", "name"),
+    [
+        *(("ident", name) for name in ("Kürzel", "K\u0075\u0308rzel")),  # the second one as macOS writes it
+        *(("lower", name) for name in ("Mindesthöhe", "min_hoehe", "Unterkante", "Höhe min")),
+        *(("upper", name) for name in ("Höchsthöhe", "Höhe max", "Oberkante", "max. Höhe")),
+        *(("remarks", "Kommentar"), ("airport", "Flugplatz_ICAO")),
+    ],
+)
+def test_german_names_of_properties(file, option, name):
+    seen = aero.inspect([file(line((9, 53), (9, 54), **{name: "x"}))])
+    assert seen.options["properties"][option]["default"] == name
+
+
+def test_small_faults_of_a_line_cost_only_themselves(file):
+    path = file(
+        line([[9, 53], [9, 54]], [[9, 55]], [[9, 55], [None, 56]], name="pieces"),
+        line((9, 53), (9, 54, 600), (9, 55, 800), name="heights"),
+        line((9, 53, 100, 7), (9, 54, 200, 8), name="measured"),
+    )
+    found = aero.add([path])
+    rows = aero.page_table(found, "procedure_legs").to_pylist()
+    assert [row["heights"] for row in rows] == [None, [600, 600, 800], [100, 200]]
+    assert [(issue["severity"], issue["detail"]) for issue in found.issues()] == [
+        ("warning", "line 2 of it has fewer than two corners and is left out"),
+        ("warning", "line 3 of it has a corner without a position and is left out"),
+    ]
+
+
+def test_a_missing_reference_is_said_once_for_a_line(file):
+    points = [point(9 + n / 10, 53, name=f"P{n}") for n in range(6)]
+    route = line(*((9 + n / 10, 53) for n in range(6)), name="A", lower=1500)
+    found = aero.add([file(route, *points)], {"unit": "ft", "reference": "not known"})
+    assert len(legs_of(found)) == 5
+    (issue,) = found.issues()
+    assert issue["code"] == "reference_not_published"
+    assert issue["detail"].startswith("part 1, leg 1 and 4 more: lower limit 1500 ft")
+
+
+def test_a_file_that_replaces_another_one_gets_its_options_proposed(file):
+    def route(**properties):
+        return line((9, 53), (9, 54), **properties)
+
+    chosen = {"name": "Spur", "ident": "Kennz", "lower": "von", "unit": "m", "reference": "AGL"}
+    old = aero.add([file(route(Spur="A", Kennz="B", von=300))], chosen | {"default_line_kind": "star"})
+    new = file(route(Spur="A", name="long text", von=300, Kurzname="C"), name="new.geojson")
+
+    def proposed(seen):
+        return {name: option["default"] for name, option in seen.options["properties"].items()}
+
+    assert proposed(aero.inspect([new]))["name"] == "name"
+    seen = aero.inspect([new], replace=old.id)
+    options = proposed(seen)
+    assert [options[name] for name in ("name", "lower", "unit", "reference", "default_line_kind")] == [
+        *("Spur", "von", "m", "AGL", "star")
+    ]
+    # It has no property with this name, so there is a new proposal.
+    assert options["ident"] == "Kurzname"
+    assert seen.confirm == ["unit", "reference"]
+    assert seen.notes == ["Properties that are not used: name"]
+    # What is chosen now counts more, and a set that is not there proposes nothing.
+    assert proposed(aero.inspect([new], {"name": "name"}, old.id))["name"] == "name"
+    assert proposed(aero.inspect([new], replace="files/Gone/2026-12-24"))["name"] == "name"
+
+
 def test_lines_that_cannot_be_drawn(file):
     path = file(
         line((9, 53), (9, 54), name="good", airport="XXMF, XXAB"),
@@ -315,7 +432,7 @@ def test_lines_that_cannot_be_drawn(file):
     drawn = {row["name"]: row["has_path"] for row in found.table("procedures").to_pylist()}
     assert drawn == {"good": True, "nowhere": False}
     assert {(issue["severity"], issue["code"]) for issue in found.issues()} == {
-        ("rejected", "unreadable"),
+        ("rejected", "no_path"),
         ("warning", "several_airports"),
         ("warning", "impossible_position"),
         ("info", "no_path"),

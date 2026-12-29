@@ -17,7 +17,7 @@ from ..plugins.errors import ParameterError
 from ..plugins.parameters import check_parameters, plain_parameters, schema_of
 from . import files, registry, store
 from .countries import NAMES
-from .model import AeroError, AeroMissing, AeroReader, Document, Licence, Match, Probe, Progress, SetFields
+from .model import AeroError, AeroReader, Document, Licence, Match, Probe, Progress, SetFields
 
 if TYPE_CHECKING:
     from ..plugins import Cancel
@@ -75,10 +75,15 @@ class Inspection:
         return "\n".join(lines)
 
 
-def inspect(paths: Sequence[str | Path], options: Mapping[str, Any]) -> Inspection:
+def inspect(
+    paths: Sequence[str | Path], options: Mapping[str, Any], replaced: str | None = None
+) -> Inspection:
     with _workplace() as folder:
         documents, notes = files.collect(paths, folder)
         reader, match = _recognise(documents, options)
+        if replaced and (chosen := _chosen_before(replaced, reader, match, options)):
+            reader, match = _recognise(documents, {**chosen, **options})
+            match.options |= chosen
         return Inspection(
             reader=reader.id,
             title=match.title,
@@ -118,7 +123,7 @@ def add(
         used = documents if match.documents is None else match.documents
         date = wanted.effective_from or dt.datetime.now(dt.UTC).date()
         name, wanted.title = _free(wanted.title, date, used, old)
-        made = _make(
+        return _make(
             reader,
             match,
             used,
@@ -130,10 +135,8 @@ def add(
             date,
             progress,
             cancel,
+            old.id if old else None,
         )
-        if old and made.id != old.id:
-            _remove_replaced(old, made)
-        return made
 
 
 def _own(id: str) -> store.AeroSet:
@@ -149,15 +152,25 @@ def _kept(proposed: SetFields, old: store.AeroSet) -> SetFields:
     return replace(proposed, **{name: value for name in names if (value := old.facts["info"][name])})
 
 
-def _remove_replaced(old: store.AeroSet, made: store.AeroSet) -> None:
-    """If the old one cannot go, the new one goes, so that nobody has both without knowing it."""
+def _chosen_before(id: str, reader: AeroReader, match: Match, options: Mapping[str, Any]) -> dict[str, Any]:
+    """The options that a set was made with, as far as they fit other files: what they do not have cannot be chosen."""
     try:
-        store.remove(old.id)
-    except AeroMissing:  # somebody else has removed it in the meantime
-        pass
-    except BaseException:
-        store.remove(made.id)
-        raise
+        facts = _own(id).facts
+    except AeroError:  # there is no such set, so there is nothing to propose
+        return {}
+    if facts.get("reader") != reader.id or not isinstance(facts.get("options"), dict):
+        return {}
+    chosen = {
+        name: value
+        for name, value in facts["options"].items()
+        # Empty: the old files had no such property, which says nothing about the new ones.
+        if value != "" and name not in options and value in match.choices.get(name, [value])
+    }
+    try:
+        check_parameters(reader.Options, {**match.options, **chosen, **options})
+    except ParameterError:  # stored by another version of the reader
+        return {}
+    return chosen
 
 
 def fetch(source_id: str, country: str, progress: Progress, cancel: Cancel | None) -> store.AeroSet:
@@ -229,6 +242,7 @@ def _recognise(documents: list[Document], options: Mapping[str, Any]) -> tuple[A
     """The reader that is most certain. Files that it does not take are named in its notes."""
     probe = Probe(documents, dict(options))
     best: tuple[AeroReader, Match] | None = None
+    failed = []
     for reader in registry.readers().values():
         try:
             match = reader.detect(probe)
@@ -236,7 +250,8 @@ def _recognise(documents: list[Document], options: Mapping[str, Any]) -> tuple[A
             raise
         except Exception as error:
             # A mistake in one plugin must not make the files of all other readers unreadable.
-            warnings.warn(f"The reader {reader.id!r} failed ({type(error).__name__}: {error})", stacklevel=2)
+            failed.append(f"The reader {reader.id!r} failed ({type(error).__name__}: {error})")
+            warnings.warn(failed[-1], stacklevel=2)
             continue
         if match and (best is None or match.confidence > best[1].confidence):
             best = reader, match
@@ -245,6 +260,8 @@ def _recognise(documents: list[Document], options: Mapping[str, Any]) -> tuple[A
         if problems:
             raise AeroError(" ".join(list(problems.values())[:5]))
         names = _shortened([document.name for document in documents])
+        if failed:
+            raise AeroError(f"{names} cannot be read. {'. '.join(failed)}.")
         raise AeroError(
             f"No reader knows {names}. Possible are openAIP and other GeoJSON files, and AIXM 5.1. More readers can"
             " come with plugins."
@@ -372,6 +389,7 @@ def _make(
     date: dt.date,
     progress: Progress,
     cancel: Cancel | None,
+    replaced: str | None = None,
 ) -> store.AeroSet:
     from .checks import Checked  # brings shapely
 
@@ -410,6 +428,7 @@ def _make(
         checked,
         _info(documents, wanted, source, date),
         {"reader": reader.id, "options": plain_parameters(parsed), "engine": __version__},
+        replaced,
     )
 
 

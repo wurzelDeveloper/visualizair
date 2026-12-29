@@ -227,10 +227,10 @@ PHASES: dict[str, str] = {
     "MISSED": "missed",
     "ENGINE_OUT": "common",
 }
-#: The order in which the parts are flown.
+#: The order in which the parts are flown. The standard has one list of phases for all procedures, so any can have each.
 PART_ORDER: dict[str, tuple[str, ...]] = {
-    "sid": ("runway", "common", "enroute"),
-    "star": ("enroute", "common", "runway"),
+    "sid": ("runway", "common", "enroute", "approach", "final", "missed"),
+    "star": ("enroute", "common", "runway", "approach", "final", "missed"),
     "approach": ("enroute", "approach", "common", "runway", "final", "missed"),
 }
 #: CodeAltitudeUseType, used for heights and speeds, to ``RULES``.

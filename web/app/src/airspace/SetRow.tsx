@@ -1,5 +1,11 @@
 import { useId, useState } from 'react';
-import type { AeroAnswer, AeroSetInfo, AeroView, DatasetDetail } from '@visualizair/sdk';
+import {
+  withSet,
+  type AeroAnswer,
+  type AeroSetInfo,
+  type AeroView,
+  type DatasetDetail,
+} from '@visualizair/sdk';
 import { setFilter } from '../filters/filterState';
 import { count, plural } from '../format';
 import { useStateKey, useViewer } from '../hooks';
@@ -31,7 +37,8 @@ interface SetRowProps {
 /** One country or file: shown or not, from where and when, and what to be careful about. */
 export function SetRow({ set, answer, work, recording, onReplace }: SetRowProps) {
   const viewer = useViewer();
-  const { sets } = useStateKey('aero');
+  const view = useStateKey('aero');
+  const { sets } = view;
   const [open, setOpen] = useState(false);
   const id = useId();
   const shown = sets.includes(set.id);
@@ -45,9 +52,10 @@ export function SetRow({ set, answer, work, recording, onReplace }: SetRowProps)
     // Of one country and source, only one date is meant to be on the map.
     const isOther = (other: string) => other !== set.id && !isSameData(other, set.id);
     setAero(viewer, {
+      // Of an own file all of it is meant, as right after it was added.
+      ...(!shown && (set.added ? withSet(view, set) : onlyPlaces(set))),
       sets: shown ? sets.filter((entry) => entry !== set.id) : [...sets.filter(isOther), set.id],
       ...NOTHING_MARKED,
-      ...(!shown && onlyPlaces(set)),
     });
   };
   return (
@@ -174,6 +182,12 @@ function More({ set, answer, work, onReplace }: Pick<SetRowProps, 'set' | 'answe
         </div>
       ) : (
         <div className="set-actions">
+          {set.box && (
+            <button type="button" onClick={() => aero.flyToSet(set.id)}>
+              <Icon name="target" />
+              Go to
+            </button>
+          )}
           {canUpdate && (
             <button
               type="button"

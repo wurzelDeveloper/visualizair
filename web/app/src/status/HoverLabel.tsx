@@ -2,15 +2,30 @@ import { useState, type ReactNode } from 'react';
 import type { OpenDataset, ViewerEvents } from '@visualizair/sdk';
 import { feet } from '../format';
 import { useViewer, useViewerEvent } from '../hooks';
+import { ProcedureNames } from '../airspace/ProcedureNames';
 import { clock, dayName } from '../time';
 
-/** Name of the flight under the pointer, beside it. */
+/** Name of the flight under the pointer, beside it, and of the procedures that lie there. */
 export function HoverLabel({ current, map }: { current: OpenDataset; map: HTMLElement }) {
   const [hover, setHover] = useState<ViewerEvents['hover']>(null);
+  const [below, setBelow] = useState<ViewerEvents['procedureHover']>(null);
   useViewerEvent('hover', setHover);
-  if (!hover || hover.index >= current.flights.length) return null;
-  const { flights } = current;
-  const value = (column: string) => flights.value(column, hover.index);
+  useViewerEvent('procedureHover', setBelow);
+  const flight = hover && hover.index < current.flights.length ? hover : null;
+  const at = flight ?? below;
+  if (!at) return null;
+  return (
+    <MapLabel at={at} map={map}>
+      <div className="stacked">
+        {flight && <FlightLine current={current} index={flight.index} />}
+        {below && <ProcedureNames procedures={below.procedures} />}
+      </div>
+    </MapLabel>
+  );
+}
+
+function FlightLine({ current: { flights }, index }: { current: OpenDataset; index: number }) {
+  const value = (column: string) => flights.value(column, index);
   const start = value('start') as number;
   const highest = value('altitude_max_m');
   const second = [
@@ -18,13 +33,11 @@ export function HoverLabel({ current, map }: { current: OpenDataset; map: HTMLEl
     typeof highest === 'number' && `up to ${feet(highest)} ft`,
   ];
   return (
-    <MapLabel at={hover} map={map}>
-      <div>
-        <strong>{String(value('callsign') ?? value('registration') ?? value('icao24') ?? 'Unnamed')}</strong>
-        {value('typecode') !== null && <span>{String(value('typecode'))}</span>}
-        <span className="hint">{second.filter(Boolean).join(', ')}</span>
-      </div>
-    </MapLabel>
+    <p>
+      <strong>{String(value('callsign') ?? value('registration') ?? value('icao24') ?? 'Unnamed')}</strong>
+      {value('typecode') !== null && <span>{String(value('typecode'))}</span>}
+      <span className="hint">{second.filter(Boolean).join(', ')}</span>
+    </p>
   );
 }
 

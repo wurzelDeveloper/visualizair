@@ -1,5 +1,6 @@
 """From files to a set: what is stored, what is reported, and what the page and SQL get of it."""
 
+import contextlib
 import datetime as dt
 import gzip
 import json
@@ -18,7 +19,7 @@ from pydantic import BaseModel
 from shapely.geometry import box
 
 import visualizair as vz
-from visualizair import aero
+from visualizair import aero, patient
 from visualizair.aero import registry, store
 from visualizair.aero.checks import Checked
 from visualizair.aero.model import (
@@ -657,16 +658,49 @@ def test_the_old_set_stays_if_the_new_file_is_useless(old, new_file, tmp_path, m
     with pytest.raises(Cancelled):
         aero.add([new_file], replace=old.id, cancel=cancel)
 
-    def busy(id):
+    def busy(folder, aside, id):
         if id == old.id:
             raise aero.AeroError("Another program is reading it.")
-        return remove(id)
+        return put_aside(folder, aside, id)
 
-    remove = store.remove
-    monkeypatch.setattr(store, "remove", busy)
+    put_aside = store._put_aside
+    monkeypatch.setattr(store, "_put_aside", busy)
     with pytest.raises(aero.AeroError, match="Another program"):
         aero.add([new_file], replace=old.id)
     assert [one.id for one in aero.sets()] == [old.id]
+
+
+@pytest.mark.parametrize("same_day", [True, False])
+@pytest.mark.parametrize("name", ["rename", "remove_folder"])
+def test_a_cancel_at_any_moment_leaves_either_the_old_or_the_new_set(
+    old, new_file, monkeypatch, name, same_day
+):
+    """The server cancels with a signal, which can come before or after every step."""
+    work = getattr(patient, name)
+    fields = {"title": "VFR Hamburg", "effective_from": "2026-11-26" if same_day else "2026-12-24"}
+    results = []
+    for moment in range(12):
+        calls = []
+
+        def cancelled(*given, moment=moment, calls=calls):
+            calls.append(given)
+            if len(calls) == moment // 2 + 1 and moment % 2 == 0:
+                raise Cancelled
+            done = work(*given)
+            if len(calls) == moment // 2 + 1:
+                raise Cancelled
+            return done
+
+        for one in aero.sets():
+            aero.remove(one.id)
+        first = aero.add([new_file.parents[1] / "old" / "routes.geojson"], fields=fields | {"title": "Old"})
+        with monkeypatch.context() as patched:
+            patched.setattr(patient, name, cancelled)
+            with contextlib.suppress(Cancelled):
+                aero.add([new_file], fields=fields, replace=first.id)
+        (left,) = aero.sets()
+        results.append(rows(left)[0]["name"])
+    assert set(results) == ({"OLD", "NEW"} if name == "rename" else {"NEW"})
 
 
 def test_only_own_sets_that_exist_can_be_replaced(old, new_file):
@@ -801,6 +835,7 @@ def test_damaged_sets_are_named_and_do_not_disturb_the_others(records):
     facts = json.loads((found.folder / "set.json").read_text())
     contents = {
         "not-json": "{",
+        "format-as-text": json.dumps({**facts, "format": str(facts["format"])}),
         "list": "[]",
         "newer": json.dumps({**facts, "format": 99}),
         "no-counts": json.dumps({**facts, "info": {**facts["info"], "counts": None}}),
@@ -1092,6 +1127,15 @@ def test_a_reader_that_fails_does_not_stop_the_others(tmp_path, monkeypatch):
     monkeypatch.setattr(registry, "readers", lambda: {"broken": Broken(), **bundled})
     with pytest.warns(UserWarning, match="broken.*oops"):
         assert aero.inspect([write(tmp_path, "x.geojson", airspace())]).reader == "openaip"
+    # If nobody else knows the file, its mistake is a better reason than that no reader knows it.
+    (tmp_path / "y.txt").write_text("something")
+    with (
+        pytest.warns(UserWarning, match="broken.*oops"),
+        pytest.raises(
+            aero.AeroError, match=r"y.txt cannot be read. The reader 'broken' failed \(KeyError: 'oops'"
+        ),
+    ):
+        aero.inspect([tmp_path / "y.txt"])
 
 
 def test_a_plugin_adds_a_source_and_a_reader():

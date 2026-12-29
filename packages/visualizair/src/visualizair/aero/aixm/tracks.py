@@ -6,7 +6,8 @@ Two habits of files matter here:
    the start point, and that is where most legs END. So the type of the leg and the leg before it decide, see ``_ends``.
 2. What happens between two legs. Lines end at a fix and begin again where the aircraft is on the next one, so the turn is
    missing. If the next line only begins later on the straight way from the fix, it is made longer. If one circular arc
-   touches both lines, it is that turn. In all other cases the gap stays, and ``incomplete`` says so.
+   touches both lines, it is that turn. In all other cases the gap stays, and ``incomplete`` says so. What is added is
+   counted in ``Leg.calculated_m``, and a remark names the turns.
 """
 
 from __future__ import annotations
@@ -194,15 +195,16 @@ class Tracks:
         way, found = _Way(), []
         if role == "missed" and landing and legs and legs[0].type != "IF" and legs[0].points:
             # It has no first fix: its first line begins somewhere above the runway, but its length counts from the end of
-            # the final approach.
-            whole, gap = _connected(landing, legs[0])
-            legs[0] = legs[0] if gap else replace(legs[0], points=whole)
+            # the final approach. A short one can lie before the runway for the most part. That one stays as it is.
+            joined, gap = _connected(landing, legs[0])
+            if not gap and _length(joined.points) > _length(legs[0].points) / 2:
+                legs[0] = joined
         for i in range(len(legs)):
             if legs[i].type == "IF" and legs[i].points and i + 1 < len(legs) and legs[i + 1].points:
                 # The way from the first fix belongs to the first leg that is flown.
                 rest, _ = _connected(legs[i].points, legs[i + 1])
-                whole = [*legs[i].points, *rest]
-                legs[i], legs[i + 1] = replace(legs[i], points=[]), replace(legs[i + 1], points=whole)
+                whole = [*legs[i].points, *rest.points]
+                legs[i], legs[i + 1] = replace(legs[i], points=[]), replace(rest, points=whole)
             if leg := self._leg(legs[i], way, lacks):
                 found.append(leg)
             if i == 0 and role == "missed" and landing and way.points:
@@ -217,14 +219,17 @@ class Tracks:
         """The leg, and ``way`` as it is after it."""
         start, end = _ends(data, way.fix)
         hold = data.type in _HOLDS
-        points, gap = list(data.points), False
-        if points and not hold:
-            points, gap = _connected(way.points, data)
-        elif not points and data.type != "IF" and not hold:
+        gap = False
+        if data.points and not hold:
+            data, gap = _connected(way.points, data)
+        elif not data.points and data.type != "IF" and not hold:
             points = _straight(data, way, start, end)
+            data = replace(data, points=points, calculated_m=_length(points))
+        points = data.points
         nothing = not (points or start or end or data.speed_kt)
         if nothing and data.lower.value is None and data.upper.value is None:
-            lacks["empty"] += data.type != "IF"
+            lacks["empty"] += 1
+            lacks["empty and flown"] += data.type != "IF"
             way.points, way.fix = [], None
             return None
         path = _line(points)
@@ -248,6 +253,7 @@ class Tracks:
             turn=data.turn,
             fly_over=here.fly_over if here else None,
             remarks=self._leg_remarks(data, here),
+            calculated_m=round(data.calculated_m, 1),
         )
         way.fix = end
         way.points = points if len(points) > 1 else [end.position] if end and end.position else []
@@ -334,29 +340,38 @@ def _straight(leg: LegData, way: _Way, start: Fix | None, end: Fix | None) -> li
     return curves.geodesic([a, b]).points if leg.type in ("TF", "CF", "DF") else []
 
 
-def _connected(before: list[Position], leg: LegData) -> tuple[list[Position], bool]:
-    """The line of a leg from the end of the way before it, and whether a gap is left."""
+def _length(points: Sequence[Position]) -> float:
+    return sum(curves.distance(a, b) for a, b in pairwise(points))
+
+
+def _connected(before: list[Position], leg: LegData) -> tuple[LegData, bool]:
+    """The leg with its line from the end of the way before it, and whether a gap is left."""
     points = leg.points
     if not before or curves.distance(before[-1], points[0]) <= _TOUCH_M:
-        return points, False
+        return leg, False
     here = before[-1]
     ahead, _, apart = WGS84.inv(*here, *points[0])
     out = _bearing(points)
     off = abs(_turn(ahead - out))
-    straight = curves.geodesic([here, points[0]]).points[:-1] + points
+    added = curves.geodesic([here, points[0]]).points[:-1]
+    straight = replace(leg, points=added + points, calculated_m=leg.calculated_m + apart)
     if off < _STRAIGHT:
         return straight, False
     if off > 180 - _STRAIGHT and curves.distance(points[0], points[1]) > apart:
         # It begins far behind the fix and leads over it.
-        return [here, *points[1:]], False
+        return replace(leg, points=[here, *points[1:]]), False
     if apart < _SAME_FIX_M:
         # Too short for a turn. Two lines side by side would even fit to a full circle.
         return straight, False
     if len(before) > 1 and (turn := _arc(before, points, leg.turn)):
-        return turn + points, False
+        added_m = _length([*turn, points[0]])
+        remarks = [*leg.remarks, "turn at its beginning calculated"]
+        return replace(
+            leg, points=turn + points, calculated_m=leg.calculated_m + added_m, remarks=remarks
+        ), False
     if off < _ALMOST_STRAIGHT:
         return straight, False
-    return points, True
+    return leg, True
 
 
 def _arc(before: Sequence[Position], after: Sequence[Position], side: str | None) -> list[Position] | None:
@@ -401,13 +416,27 @@ def _joined(texts: Sequence[str], between: str, longest: int | None = None) -> s
     return text or None
 
 
+def _undrawn(legs: int, elsewhere: int) -> str:
+    """The publisher lists legs, but none of them is on the map."""
+    if elsewhere == legs:
+        its = "Its only leg is" if legs == 1 else f"All of its {legs} legs are"
+        return f"{its} missing in these files. The publisher may have another file with the legs."
+    its = "Its only leg cannot" if legs == 1 else f"None of its {legs} legs can"
+    text = f"{its} be drawn, because the files give no line that can be read, and too little to know the way without it."
+    if elsewhere:
+        text += f" {elsewhere} of them {'is' if elsewhere == 1 else 'are'} missing in these files."
+    return text
+
+
 def _incomplete(lacks: Counter[str], drawn: bool, data: ProcedureData) -> str | None:
+    if not drawn and lacks["legs"] > lacks["empty"]:
+        return _undrawn(lacks["legs"], lacks["not in the files"])
     if not drawn and data.instructions:
         return "The file gives its way only in words."
     if not drawn:
         return "The file only names this procedure and does not give its way."
     parts = []
-    legs = lacks["without a line"] + lacks["not in the files"] + lacks["empty"]
+    legs = lacks["without a line"] + lacks["not in the files"] + lacks["empty and flown"]
     if legs:
         verb, them = ("is", "it") if legs == 1 else ("are", "them")
         parts.append(

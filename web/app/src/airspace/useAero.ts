@@ -1,4 +1,5 @@
 import { useEffect, useReducer } from 'react';
+import { flushSync } from 'react-dom';
 import { readSession, type AeroApi, type AeroView, type ViewerApi } from '@visualizair/sdk';
 import { useViewer } from '../hooks';
 
@@ -12,6 +13,10 @@ export function useAero(): AeroApi {
 
 export const setAero = (viewer: ViewerApi, patch: Partial<AeroView>): void =>
   viewer.store.set({ aero: { ...viewer.store.get().aero, ...patch } });
+
+/** Marks something, with its card at once: what the camera goes to next then comes to the part of the map beside it. */
+export const showCard = (viewer: ViewerApi, patch: Partial<AeroView>): void =>
+  flushSync(() => setAero(viewer, patch));
 
 const KEY = 'visualizair.aero';
 

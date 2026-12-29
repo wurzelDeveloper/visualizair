@@ -32,13 +32,16 @@ export class Finger {
     this.y = this.halfHeight - y;
   }
 
-  /** Pixels to the line through the corners `from` to `to` (without that one). Infinity: it is not in the picture. */
+  /**
+   * Pixels to the line through the corners `from` to `to` (without that one), which must not go across the 180th meridian.
+   * Infinity: it is not in the picture.
+   */
   distance(raster: Int32Array, heights: Float32Array, from: number, to: number): number {
     const { matrix, altitudeScale, halfWidth, halfHeight, nearest } = this;
     // The copy of the world that is nearest to the middle.
     const turn = WORLD * Math.round((this.middle - raster[2 * from]! * RASTER_STEP) / WORLD);
     let least = Infinity;
-    let [beforeX, beforeY, isBefore] = [0, 0, false];
+    let [oldX, oldY, oldAway] = [0, 0, 0];
     for (let i = from; i < to; i++) {
       const x = raster[2 * i]! * RASTER_STEP + turn;
       const y = raster[2 * i + 1]! * RASTER_STEP;
@@ -46,13 +49,27 @@ export class Finger {
       if (altitudeScale > 0)
         z = heights[i]! * altitudeScale * METRE * Math.cosh((y / WORLD - 0.5) * 2 * Math.PI);
       const away = matrix[3]! * x + matrix[7]! * y + matrix[11]! * z + matrix[15]!;
-      const isSeen = away > nearest;
-      const atX =
-        ((matrix[0]! * x + matrix[4]! * y + matrix[8]! * z + matrix[12]!) / away) * halfWidth - this.x;
-      const atY =
-        ((matrix[1]! * x + matrix[5]! * y + matrix[9]! * z + matrix[13]!) / away) * halfHeight - this.y;
-      if (isSeen && isBefore) least = Math.min(least, distanceToZero(beforeX, beforeY, atX, atY));
-      [beforeX, beforeY, isBefore] = [atX, atY, isSeen];
+      const across = matrix[0]! * x + matrix[4]! * y + matrix[8]! * z + matrix[12]!;
+      const along = matrix[1]! * x + matrix[5]! * y + matrix[9]! * z + matrix[13]!;
+      if (i > from && (away >= nearest || oldAway >= nearest)) {
+        // An edge that reaches behind the camera is drawn up to there, see `atCamera` in looks.ts.
+        const [begin, end] = [
+          oldAway < nearest ? (nearest - oldAway) / (away - oldAway) : 0,
+          away < nearest ? (nearest - oldAway) / (away - oldAway) : 1,
+        ];
+        const pixels = (share: number, old: number, now: number, half: number, wanted: number): number =>
+          ((old + share * (now - old)) / (oldAway + share * (away - oldAway))) * half - wanted;
+        least = Math.min(
+          least,
+          distanceToZero(
+            pixels(begin, oldX, across, halfWidth, this.x),
+            pixels(begin, oldY, along, halfHeight, this.y),
+            pixels(end, oldX, across, halfWidth, this.x),
+            pixels(end, oldY, along, halfHeight, this.y),
+          ),
+        );
+      }
+      [oldX, oldY, oldAway] = [across, along, away];
     }
     return least;
   }

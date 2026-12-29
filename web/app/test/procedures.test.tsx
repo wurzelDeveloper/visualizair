@@ -1,24 +1,32 @@
 // @vitest-environment happy-dom
-import { act, type ReactNode } from 'react';
+import { act, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createStore,
   DEFAULT_AERO,
+  type AeroAnswer,
   type AeroApi,
   type AeroSetInfo,
   type AeroView,
   type Airspace,
+  type PointPlace,
   type Procedure,
   type ProcedureKind,
   type ProcedureLeg,
+  type ViewerApi,
   type ViewerState,
 } from '@visualizair/sdk';
+import { AirspaceLegend, PointLegend } from '../src/airspace/AirspaceLegend';
+import { useCardInset } from '../src/airspace/Card';
+import { Find } from '../src/airspace/Find';
 import { MapCard, type Click } from '../src/airspace/MapCard';
 import {
   choiceText,
   chosenRunways,
+  heightNotes,
   isForRunways,
+  REPORTS,
   legEnd,
   legWay,
   partTitle,
@@ -29,8 +37,10 @@ import {
   withoutPath,
   withPoints,
 } from '../src/airspace/procedures';
+import { MarkButton } from '../src/airspace/MarkButton';
 import { ProcedureSection } from '../src/airspace/ProcedureSection';
-import { ServicesContext } from '../src/hooks';
+import { SetRow } from '../src/airspace/SetRow';
+import { ServicesContext, useCorner, useStateKey } from '../src/hooks';
 
 const SET = 'files/procedures/2026-12-24';
 
@@ -93,6 +103,26 @@ describe('words', () => {
     expect(choiceText({ ...chosen, procedureAirports: null })).toBe('XXMF: only runways 05, 23.');
     expect(chosenRunways(chosen, 'XXMF')).toEqual(['05', '23']);
     expect(chosenRunways(chosen, 'XXAB')).toEqual([]);
+  });
+});
+
+describe('notes about heights', () => {
+  const notes = (kind: ProcedureKind, height: string | null, change: Partial<ProcedureLeg> = {}) =>
+    heightNotes({
+      kind,
+      parts: [{ role: 'common', name: null, runways: [], legs: [leg({ height, ...change })] }],
+    }).join(' ');
+  it('say what a calculated height is, only where there is one', () => {
+    expect(notes('sid', '859 ft MSL')).toContain('slowest climb');
+    expect(notes('sid', 'at 859 ft MSL', { heightRule: 'at' })).not.toContain('calculated');
+    // The heights of an approach are no climb.
+    expect(notes('approach', '859 ft MSL')).toContain('no restriction');
+    expect(notes('approach', '859 ft MSL')).not.toContain('climb');
+    expect(notes('sid', null)).toBe('');
+  });
+  it('warn of the other scale of heights of flights, except for flight levels', () => {
+    expect(notes('star', 'at 5000 ft MSL', { heightRule: 'at' })).toContain('pressure altitude');
+    expect(notes('star', 'at FL 110', { heightRule: 'at' })).toBe('');
   });
 });
 
@@ -171,6 +201,11 @@ const zone = {
   ...{ designator: null, activity: null, volumes: [] },
 } as unknown as Airspace;
 
+const NOVEMBER: PointPlace = {
+  ...{ set: SET, uid: 'n', name: 'NOVEMBER', ident: 'N', kind: 'vfr', compulsory: null, airports: ['XXMF'] },
+  ...{ remarks: 'Bridge over the river', longitude: 9, latitude: 51 },
+};
+
 /** Answers like the real one as far as the page can tell. */
 function standIn(store: { get(): Readonly<ViewerState> }) {
   const chosen = (kind: ProcedureKind) =>
@@ -179,11 +214,17 @@ function standIn(store: { get(): Readonly<ViewerState> }) {
     answer: { sets: [info], sources: [] },
     loading: false,
     shownProcedures: 2,
+    vfrReports: [true, null] as (boolean | null)[],
     at: vi.fn((): Airspace[] => []),
     get: vi.fn(async () => zone),
     highlight: vi.fn(),
     highlightProcedure: vi.fn(),
     flyToProcedure: vi.fn(),
+    flyToPoint: vi.fn(),
+    flyToSet: vi.fn(),
+    find: () => ({ airspaces: [], more: 0 }),
+    findAirports: () => [],
+    findPoints: () => ({ points: [NOVEMBER], more: 0 }),
     onChange: () => () => undefined,
     procedureCounts: () => new Map<ProcedureKind, number>([['sid', 2]]),
     procedureAirports: () => [
@@ -213,7 +254,12 @@ async function show(page: ReactNode, change: Partial<AeroView> = {}) {
   localStorage.clear();
   const store = createStore({ aero: view(change), filter: { area: null } } as unknown as ViewerState);
   const aero = standIn(store);
-  const viewer = { store, aero, style: null, mode: 'dark' };
+  const viewer: Pick<ViewerApi, 'insets'> = Object.assign({
+    store,
+    aero,
+    style: null,
+    mode: 'dark' as const,
+  });
   const place = document.body.appendChild(document.createElement('div'));
   const root = createRoot(place);
   ended.push(() => {
@@ -235,7 +281,7 @@ async function show(page: ReactNode, change: Partial<AeroView> = {}) {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-  return { place, aero, store, render, button, press, type, state: () => store.get().aero };
+  return { place, aero, store, viewer, render, button, press, type, state: () => store.get().aero };
 }
 
 describe('the section of procedures', () => {
@@ -244,7 +290,7 @@ describe('the section of procedures', () => {
   it('lists an airport with its runways and procedures by kind', async () => {
     const { place, press, button, state } = await show(section);
     expect(place.textContent).toContain('2 procedures on the map');
-    expect(place.textContent).toContain('1 more has no coordinates');
+    expect(place.textContent).toContain('1 more has no usable coordinates');
     expect(button(/TIMBO 1A/)).toBeUndefined();
     await press(/^XXMF/);
     expect(button(/^Departures \(SID\)/)!.textContent).toContain('2');
@@ -311,8 +357,167 @@ describe('the section of procedures', () => {
   });
 });
 
+describe('a name that is marked on the map', () => {
+  it('takes its mark along when it vanishes below the pointer', async () => {
+    const onMark = vi.fn();
+    const { place, render } = await show(<MarkButton onMark={onMark}>TIMBO 1A</MarkButton>);
+    const button = place.querySelector('button')!;
+    await act(async () => button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+    expect(onMark.mock.calls).toEqual([[true]]);
+    await render(null);
+    expect(onMark.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('leaves the marks of others alone', async () => {
+    const onMark = vi.fn();
+    const { render } = await show(<MarkButton onMark={onMark}>TIMBO 1A</MarkButton>);
+    await render(null);
+    expect(onMark).not.toHaveBeenCalled();
+  });
+});
+
+describe('points', () => {
+  const legend = (place: Element) =>
+    [...place.querySelectorAll('.legend li')].map((entry) => entry.textContent);
+
+  it('are explained in the legend, those of which the duty to report is unknown as well', async () => {
+    const { place } = await show(<PointLegend />, { points: true });
+    expect(place.querySelector('h2')!.textContent).toBe('VFR points');
+    expect(legend(place)).toEqual([REPORTS[0]!.name, REPORTS[2]!.name]);
+    expect((await show(<PointLegend />, { points: false })).place.textContent).toBe('');
+  });
+
+  it('tell on a click what is published of them, also above procedures', async () => {
+    const click: Click = {
+      ...{ longitude: 9, latitude: 51, procedures: [], points: [NOVEMBER], shows: 'airspaces' },
+    };
+    const { place, render } = await show(<MapCard click={click} onShow={vi.fn()} onClose={vi.fn()} />, {
+      points: true,
+    });
+    expect(place.querySelector('h2')!.textContent).toBe('Point');
+    expect(place.textContent).toContain('NOVEMBER');
+    expect(place.textContent).toContain('Bridge over the river');
+    await render(
+      <MapCard
+        click={{ ...click, procedures: [ILS], shows: 'procedures' }}
+        onShow={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(place.querySelector('h2')!.textContent).toBe('1 procedure here');
+    expect(place.textContent).toContain('NOVEMBER');
+  });
+
+  it('can be found by name while they are on the map', async () => {
+    const find = (hasPoints: boolean) => <Find hasSets hasProcedures={false} hasPoints={hasPoints} />;
+    const { type, press, button, aero, state, render } = await show(find(true), {
+      points: true,
+      pointKinds: ['ifr'],
+    });
+    await type('novem');
+    await press(/^NOVEMBER/);
+    expect(aero.flyToPoint).toHaveBeenCalledWith(NOVEMBER);
+    // Of a kind that was hidden, nothing would be there.
+    expect(state().pointKinds).toEqual(['ifr', 'vfr']);
+    await render(find(false));
+    expect(button(/^NOVEMBER/)).toBeUndefined();
+  });
+});
+
+describe('a set in the list', () => {
+  const answer = { sets: [info], sources: [], online: true } as unknown as AeroAnswer;
+  const own = {
+    ...{ ...info, counts: { ...info.counts, points: 3 }, pointKinds: ['vfr'], box: [9, 51, 10, 52] },
+  } as unknown as AeroSetInfo;
+  const row = (
+    <SetRow
+      set={own}
+      answer={answer}
+      work={{ job: null } as never}
+      recording={{ box: null, start: 1_798_000_000, end: 1_798_003_600 } as never}
+      onReplace={null}
+    />
+  );
+
+  it('shows all of an own file when it is ticked, as after adding it', async () => {
+    const { place, state } = await show(row, { sets: [], points: false, procedures: false });
+    await act(async () => place.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    expect(state()).toMatchObject({ sets: [SET], points: true, procedures: true });
+  });
+
+  it('leads the map there', async () => {
+    const { press, aero } = await show(row);
+    await press(/^More about/);
+    await press('Go to');
+    expect(aero.flyToSet).toHaveBeenCalledWith(SET);
+  });
+});
+
+it('has no empty legend for airspaces of which no kind is shown', async () => {
+  const areas = {
+    ...info,
+    counts: { ...info.counts, airspaces: 1 },
+    kinds: [{ kind: 'fir', group: 'other' }],
+  };
+  const { place, aero, render } = await show(null);
+  aero.answer.sets = [areas as unknown as AeroSetInfo];
+  await render(<AirspaceLegend />);
+  expect(place.textContent).toBe('');
+});
+
+it('leaves room for the card before the map moves to what was chosen', async () => {
+  let left: number | undefined;
+  const map = { clientWidth: 1400 } as HTMLElement;
+  function Page() {
+    useCardInset(map, useStateKey('aero').selectedProcedure !== null);
+    return <ProcedureSection sets={[info]} />;
+  }
+  const { press, aero, viewer, store } = await show(<Page />);
+  aero.flyToProcedure.mockImplementation(() => (left = viewer.insets?.left));
+  await press(/^XXMF/);
+  await press(/^TIMBO 1A/);
+  expect(left).toBe(324);
+  await act(async () => store.set({ aero: view({}) }));
+  expect(viewer.insets!.left).toBe(0);
+});
+
+it('tells which corner the legends cover, as long as they are there', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const size = (width: number, height: number) => (element: HTMLElement | null) => {
+    if (element)
+      Object.defineProperties(element, { offsetWidth: { value: width }, offsetHeight: { value: height } });
+  };
+  function Page({ legends }: { legends: boolean }) {
+    const foot = useRef<HTMLDivElement>(null);
+    useCorner(foot, legends);
+    return (
+      <div ref={foot}>
+        <div className="legends" key={String(legends)} ref={size(legends ? 272 : 0, 250)} />
+      </div>
+    );
+  }
+  const { render, viewer } = await show(<Page legends />);
+  expect(viewer.insets).toMatchObject({ left: 0, corner: { width: 282 } });
+  await render(<Page legends={false} />);
+  expect(viewer.insets!.corner).toBeUndefined();
+  await render(null);
+  expect(viewer.insets).toMatchObject({ left: 0, right: 0 });
+});
+
 describe('the card on the map', () => {
-  const click: Click = { longitude: 9, latitude: 51, procedures: [TIMBO, ILS], shows: 'procedures' };
+  const click: Click = {
+    longitude: 9,
+    latitude: 51,
+    procedures: [TIMBO, ILS],
+    points: [],
+    shows: 'procedures',
+  };
   const card = (value: Click | null, onShow = vi.fn()) => (
     <MapCard click={value} onShow={onShow} onClose={vi.fn()} />
   );
@@ -323,9 +528,11 @@ describe('the card on the map', () => {
     expect(steps).toEqual([
       'MF050',
       'TIMBOat or above 4000 ft MSLmax 220 kt051° true, 5.0 NM',
-      'LUMBOexpected 6000 ft MSL1.0 NMnot drawn',
+      'LUMBOcalculated 6000 ft MSL1.0 NMnot drawn',
     ]);
-    expect(place.textContent).toContain('It is no restriction.');
+    expect(place.textContent).toContain('A calculated height is no restriction.');
+    expect(place.textContent).toContain('It comes from the slowest climb that the procedure is built on.');
+    expect(place.textContent).toContain('cannot be compared exactly with the pressure altitude');
     expect(place.textContent).toContain('XXMF, Musterfeld');
     expect(place.textContent).toContain('Procedures, Chart office, 24 Dec 2026');
   });

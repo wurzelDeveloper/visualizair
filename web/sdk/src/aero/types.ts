@@ -106,6 +106,8 @@ export interface AeroInspectRequest {
   paths: string[];
   /** Fields of the options of the reader. */
   options: Record<string, unknown>;
+  /** Id of an own set that the files shall replace: what was chosen for it is proposed again, as far as it fits. */
+  replace?: string;
 }
 
 export interface AeroInspection {
@@ -214,7 +216,11 @@ export interface Airspace {
   coveredBy: string | null;
 }
 
-/** How a height or speed of a leg is meant. null: only how high an aircraft is expected to be. */
+/**
+ * How a height of a leg is meant. null: it is no restriction. The publisher has calculated it from the gradient that the
+ * procedure is built on. For departures and missed approaches that is the slowest climb (often 3.3 or 2.5 %), so aircraft are
+ * usually much higher there.
+ */
 export type LegRule = 'at' | 'at_or_above' | 'at_or_below' | 'between';
 
 export interface ProcedureLeg {
@@ -262,6 +268,23 @@ export interface Procedure {
   }[];
 }
 
+/** A named point, for flights by sight (VFR) or by instruments (IFR), or another one. */
+export interface PointPlace {
+  set: string;
+  uid: string;
+  name: string;
+  /** "N" */
+  ident: string | null;
+  kind: PointKind;
+  /** Whether every flight has to report there, or only on request. null: the source does not say. */
+  compulsory: boolean | null;
+  /** ICAO codes. */
+  airports: string[];
+  remarks: string | null;
+  longitude: number;
+  latitude: number;
+}
+
 export interface AirportPlace {
   /** ICAO code, or that of the country if it has none. */
   code: string;
@@ -281,6 +304,8 @@ export interface AeroApi {
   /** Puts a stored set on the map, with its kinds if nothing of it could be seen otherwise. New sets come by themselves. */
   show(set: string): Promise<void>;
   remove(set: string): Promise<void>;
+  /** To the area that its content covers. */
+  flyToSet(set: string): void;
   issues(set: string): Promise<AeroIssue[]>;
   /** Sets that the state wants to show and that are not on this computer. */
   readonly missing: readonly string[];
@@ -315,6 +340,13 @@ export interface AeroApi {
   flyToProcedure(ref: ProcedureRef): void;
   /** Procedures drawn at this place on the screen, the nearest first. */
   proceduresAt(x: number, y: number): Procedure[];
+  /** Points whose symbol is drawn at this place on the screen, the nearest first. */
+  pointsAt(x: number, y: number): PointPlace[];
+  /** Text in name, short name or airport of the points of the shown sets. Nothing while points are switched off. */
+  findPoints(text: string, limit: number): { points: PointPlace[]; more: number };
+  flyToPoint(point: PointPlace): void;
+  /** What the VFR points on the map say about reporting, see `PointPlace.compulsory`: each answer that occurs. */
+  readonly vfrReports: readonly PointPlace['compulsory'][];
   /** Marks a procedure as long as the pointer is on its name in the page. */
   highlightProcedure(ref: ProcedureRef | null): void;
   /** Marks an airspace as long as the pointer is on its name in the page. */

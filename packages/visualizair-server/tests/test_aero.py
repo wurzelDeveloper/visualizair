@@ -408,7 +408,10 @@ def test_own_routes_from_the_file_to_the_map(client, files):
     """Procedures and points, and a new file that takes the place of the old one."""
     example = Path(__file__).parents[3] / "docs" / "examples" / "vfr-procedures.geojson"
     shutil.copy(example, files / "routes.geojson")
-    first = until(client, add(client, files / "routes.geojson", title="Routes", effectiveFrom="2026-11-26"))
+    given = {"default_line_kind": "star"}
+    first = until(
+        client, add(client, files / "routes.geojson", given, title="Routes", effectiveFrom="2026-11-26")
+    )
     assert first["state"] == "done", first
     (found,) = client.get("/api/aero").json()["sets"]
     assert found["counts"]["procedures"] == 3
@@ -424,6 +427,14 @@ def test_own_routes_from_the_file_to_the_map(client, files):
     assert [row["procedure"] for row in legs] == [0, 0, 1, 1, 2]
     assert len(legs[0]["path"]) == len(legs[0]["heights"]) == 4
     assert client.get(f"{address}/volumes.arrow").status_code == 422
+
+    # The choices for the old one are proposed again.
+    asked = {"paths": [str(files / "routes.geojson")], "options": {}, "replace": found["id"]}
+    seen = client.post("/api/aero/inspect", json=asked)
+    assert seen.status_code == 200, seen.text
+    assert seen.json()["options"]["properties"]["default_line_kind"]["default"] == "star"
+    gone = client.post("/api/aero/inspect", json=asked | {"replace": "files/Gone/2026-12-24"})
+    assert gone.json()["options"]["properties"]["default_line_kind"]["default"] == "vfr_route"
 
     fields = FIELDS | {"title": "Routes", "effectiveFrom": "2026-12-24"}
     body = {"paths": [str(files / "routes.geojson")], "options": {}, "set": fields, "replace": found["id"]}

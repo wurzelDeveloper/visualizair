@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { flatMap, LabelBoard, type Projection, tiltedMap } from '../../src/aero/board.ts';
+import { Columns } from '../../src/aero/columns.ts';
 import { POINT_KINDS } from '../../src/aero/kinds.ts';
 import { airspaceLabels, byImportance, shortLimit } from '../../src/aero/labels.ts';
 import { PlaceIndex } from '../../src/aero/placeIndex.ts';
@@ -185,6 +186,13 @@ describe('airports', () => {
     ]);
   });
 
+  it('are named without reading the whole table each time', () => {
+    const read = vi.spyOn(Columns.prototype, 'numbers');
+    for (const code of ['XXAB', 'XXLA']) expect(airports.byCode(code)).not.toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
   it('are found by code, name and town, large ones first', () => {
     const codes = (text: string, limit = 9) => airports.find(text, limit).map(({ code }) => code);
     expect(codes('xxab')).toEqual(['XXAB']);
@@ -241,8 +249,15 @@ describe('points', () => {
     expect(texts).toEqual(['BELOW', 'TECH']);
   });
 
+  it('of VFR look like points to report at on request only if the file says so', () => {
+    const symbols = (compulsory: boolean | null) => choose([row('ECHO', 'vfr', { compulsory })], 12).symbols;
+    expect(symbols(true)).toEqual(['compulsory']);
+    expect(symbols(false)).toEqual(['report']);
+    expect(symbols(null)).toEqual(['vfr_point']);
+  });
+
   it('appear one kind after the other, and only those that are chosen', () => {
-    const rows = [row('ECHO', 'vfr'), row('ALPHA', 'ifr'), row('TECH', 'other')];
+    const rows = [row('ECHO', 'vfr', { compulsory: false }), row('ALPHA', 'ifr'), row('TECH', 'other')];
     expect(choose(rows, 7.5).symbols).toEqual([]);
     expect(choose(rows, 8).symbols).toEqual(['report']);
     expect(choose(rows, 9.5).symbols).toEqual(['report', 'waypoint']);

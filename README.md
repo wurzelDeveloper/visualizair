@@ -14,6 +14,8 @@ runs on your own computer and shows the map in your browser, and nothing is uplo
 - **Analyses** give you density maps, arrivals and departures, and the runway of each landing, and you can write your
   own in Python and SQL.
 - **Airspaces** are read from openAIP, AIXM 5.1 or GeoJSON, and you can see which flights went through them.
+- **Departures, arrivals and approaches** are read from AIXM 5.1 and drawn in 2D and 3D. VFR routes and reporting points
+  that you have drawn from a chart come in as GeoJSON.
 - For everything else, you can **export** what the filters leave to Python, R, QGIS or Excel, or go on in a notebook.
 
 ## Start
@@ -89,7 +91,7 @@ them with each recording and writes them into pictures and exports.
 | [Getting started](docs/getting-started.md) | from nothing to the example day, then your own files |
 | [Guide to the page](docs/guide.md) | filters, playback, 3D, analyses, pictures, export |
 | [Docker](docs/docker.md) | folders, ports, safety, Podman, Compose |
-| [Airspaces](docs/airspaces.md) | where they come from and what their heights mean |
+| [Airspaces and procedures](docs/airspaces.md) | where they come from, what their heights mean, and how to draw your own |
 | [Write a plugin](docs/plugins.md) | your own analyses, filters, layers and file formats |
 | [The engine](packages/visualizair/README.md) | in notebooks and on the command line: import, SQL, options |
 | [The server](packages/visualizair-server/README.md) | options, safety, HTTP interface |

@@ -170,7 +170,12 @@ class Aeronautics:
         self, request: models.AeroInspectRequest, is_given_up: Callable[[], Awaitable[bool]]
     ) -> dict[str, Any]:
         """What is in the files, and what only the user can know. Nothing is stored."""
-        task = {"task": "aero-inspect", "paths": await self._files(request), "options": request.options}
+        task = {
+            "task": "aero-inspect",
+            "paths": await self._files(request),
+            "options": request.options,
+            "replace": request.replace or None,
+        }
         return await self._jobs.look_at_files(task, is_given_up)
 
     async def add(self, request: models.AeroImportRequest) -> Job:

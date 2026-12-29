@@ -2,6 +2,7 @@ import type {
   AeroSetInfo,
   AeroView,
   PointKind,
+  PointPlace,
   Procedure,
   ProcedureKind,
   ProcedureLeg,
@@ -22,6 +23,28 @@ export const POINTS: { kind: PointKind; name: string; one: string }[] = [
   { kind: 'ifr', name: 'Waypoints', one: 'Waypoint' },
   { kind: 'other', name: 'Other points', one: 'Other point' },
 ];
+
+/** What one has to do at a point for VFR. The dot of the last one is only on this map, charts have no symbol for it. */
+export const REPORTS = [
+  { compulsory: true, name: 'compulsory' },
+  { compulsory: false, name: 'on request' },
+  { compulsory: null, name: 'reporting duty not published' },
+] as const;
+
+/** "VFR reporting point, compulsory, EDXX" */
+export function pointText({ kind, name, ident, compulsory, airports }: PointPlace): string {
+  const kinds = { vfr: 'VFR reporting point', ifr: 'Waypoint', other: 'Other point' };
+  const report = REPORTS.find((entry) => entry.compulsory === compulsory)!.name;
+  return [
+    kinds[kind],
+    kind === 'vfr' && report,
+    kind === 'ifr' && compulsory && 'compulsory reporting point',
+    ident !== name && ident,
+    airports.join(', '),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
 
 export const sameProcedure = (a: ProcedureRef | null, b: ProcedureRef | null): boolean =>
   a !== null && b !== null && a.set === b.set && a.uid === b.uid;
@@ -89,6 +112,26 @@ export function legWay({ turn, course, length }: ProcedureLeg): string {
   ]
     .filter(Boolean)
     .join(', ');
+}
+
+/** No rule stands with this height: the publisher has only calculated it. */
+export const isCalculated = ({ height, heightRule }: ProcedureLeg): boolean =>
+  height !== null && heightRule === null;
+
+/** What to know before comparing the heights of a procedure with those of flights, in sentences. Empty if nothing. */
+export function heightNotes({ kind, parts }: Pick<Procedure, 'kind' | 'parts'>): string[] {
+  const calculated = parts.filter(({ legs }) => legs.some(isCalculated));
+  const isClimb = calculated.some(({ role }) => kind === 'sid' || role === 'missed');
+  const heights = parts.flatMap(({ legs }) => legs.map(({ height }) => height ?? ''));
+  return [
+    calculated.length > 0 && 'A calculated height is no restriction.',
+    isClimb &&
+      `${kind === 'sid' ? 'It' : 'In the missed approach it'} comes from the slowest climb that the procedure is built on. ` +
+        'Aircraft are usually much higher there, also than the line in 3D.',
+    // Flight levels are pressure altitudes themselves.
+    heights.some((height) => /\d (ft|m)\b/.test(height)) &&
+      'Heights above sea level cannot be compared exactly with the pressure altitude that aircraft send.',
+  ].filter((note) => note !== false);
 }
 
 /** Of which kinds points are on the map, of those that there are. */

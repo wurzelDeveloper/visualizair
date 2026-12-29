@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import type { AeroInspection, AeroSetFields, AeroSetInfo } from '@visualizair/sdk';
-import { drafts, FieldRow } from '../analyses/ParamForm';
+import { FieldRow } from '../analyses/ParamForm';
 import { draftOf, fieldsOf, readDraft, type Draft, type Field } from '../analyses/schema';
 import { count } from '../format';
 import { NumberField } from '../ui/NumberField';
@@ -18,22 +18,27 @@ interface AddFormProps {
   /** What the server said to the last attempt. */
   mistake: string | null;
   onBack: () => void;
+  /** Whether the files shall replace a stored set. What was chosen for that one is proposed again. */
+  onReplace: (id: string | null) => void;
   onAdd: (options: Record<string, unknown>, set: AeroSetFields, replace: string | null) => void;
 }
 
 /** What is in the files, what the user has to check, and from whom the data is. */
-export function AddForm({ found, busy, old, mistake, onBack, onAdd }: AddFormProps) {
+export function AddForm({ found, busy, old, mistake, onBack, onReplace, onAdd }: AddFormProps) {
   const id = useId();
   const fields = useMemo(() => withWords(fieldsOf(found.options)), [found.options]);
-  const [values, setValues] = useState<Record<string, Draft>>(() => drafts(fields, {}));
+  /** What somebody has changed. The proposals for the rest can become others. */
+  const [values, setValues] = useState<Record<string, Draft>>({});
   const [set, setSet] = useState<AeroSetFields>(() =>
     old ? { ...withFieldsOf(found.proposed, old), title: old.title } : found.proposed,
   );
-  const [replaces, setReplaces] = useState(false);
+  /** The set for which the box was ticked. Another title can bring up another set, and nobody has agreed to that one. */
+  const [replaced, setReplaced] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const { answer } = useAero();
   const countries = answer?.countries ?? [];
   const older = old ?? olderVersion(answer?.sets ?? [], [set.title, found.proposed.title]);
+  const replaces = older !== null && (old !== null || replaced === older.id);
   const draft = (field: Field) => values[field.name] ?? draftOf(field, field.initial);
   const mistakeOf = (field: Field) => {
     const reading = readDraft(field, draft(field));
@@ -80,7 +85,7 @@ export function AddForm({ found, busy, old, mistake, onBack, onAdd }: AddFormPro
             return field.kind === 'unsupported' || 'mistake' in reading ? [] : [[field.name, reading.value]];
           }),
         );
-        onAdd(options, { ...set, title: set.title.trim() }, old || replaces ? (older?.id ?? null) : null);
+        onAdd(options, { ...set, title: set.title.trim() }, replaces ? older.id : null);
       }}
     >
       <div className="scroll">
@@ -127,8 +132,9 @@ export function AddForm({ found, busy, old, mistake, onBack, onAdd }: AddFormPro
                 type="checkbox"
                 checked={replaces}
                 onChange={({ target }) => {
-                  setReplaces(target.checked);
+                  setReplaced(target.checked ? older.id : null);
                   if (target.checked) setSet(withFieldsOf(set, older));
+                  onReplace(target.checked ? older.id : null);
                 }}
               />
               Replace the stored “{older.title}”{dateOf(older) && ` of ${dateText(dateOf(older)!)}`}
@@ -186,7 +192,7 @@ export function AddForm({ found, busy, old, mistake, onBack, onAdd }: AddFormPro
         </button>
         <span className="spacer" />
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? 'One moment…' : old || (older && replaces) ? 'Replace' : 'Add'}
+          {busy ? 'One moment…' : replaces ? 'Replace' : 'Add'}
         </button>
       </footer>
     </form>

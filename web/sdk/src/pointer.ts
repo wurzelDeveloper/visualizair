@@ -8,7 +8,8 @@ import type { Stage } from './stage.ts';
 
 /** What is under the pointer. */
 export type Hit =
-  | { kind: 'flight'; index: number }
+  /** With the published procedures that lie there, too. */
+  | { kind: 'flight'; index: number; procedures: Procedure[] }
   /** A row of a result; `info` if a layer of deck.gl found it. */
   | { kind: 'row'; view: ResultLayerView; row: number; info: PickingInfo | null }
   /** Published procedures, the nearest first. */
@@ -52,7 +53,8 @@ export class Pointer {
       const procedures = this.parts.proceduresAt(x, y);
       return procedures.length > 0 ? { kind: 'procedures', procedures } : this.areaAt(stage, x, y);
     }
-    if (FLIGHT_LAYERS.includes(info.layer.id)) return { kind: 'flight', index: info.index };
+    if (FLIGHT_LAYERS.includes(info.layer.id))
+      return { kind: 'flight', index: info.index, procedures: this.parts.proceduresAt(x, y) };
     const view = this.ownerOf(info.layer.id);
     const row = view && pickedRow(info, view.table);
     return view && row !== null ? { kind: 'row', view, row: row!, info } : { kind: 'other', info };

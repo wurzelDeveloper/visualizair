@@ -147,10 +147,11 @@ class Content:
     latest_begin: dt.datetime | None = None
 
     def key_of(self, reference: str) -> str:
-        """The key of the feature that a reference means: "urn:uuid:…", "#uuid.…" or "#" and an id in this file."""
-        target = reference.strip()
-        if target.startswith("#") and target[1:] in self.ids:
-            return self.ids[target[1:]]
+        """The key of the feature that a reference means: "urn:uuid:…", "#uuid.…" or "#" and an id in this file. The name of
+        another file may stand in front of the "#"."""
+        file, sign, target = reference.strip().rpartition("#")
+        if sign and not file and target in self.ids:
+            return self.ids[target]
         return re.sub(r"^(#|urn:uuid:|uuid\.|urn\.uuid\.)+", "", target).lower()
 
 
@@ -217,9 +218,10 @@ def _unread(node: Node, chosen: Node) -> Counter[str]:
     node.unread(node.name, found, others)
     short: Counter[str] = Counter()
     for path, count in found.items():
-        feature, _, *names = path.split("/")
-        if names[-1] not in codes.NOT_NEEDED:
-            short["/".join([feature, *(name for name in names if name[0].islower())])] += count
+        feature, *names = path.split("/")
+        # Beside the time slices there is only what GML allows everywhere: a box, a name, a description.
+        if names[0] == "timeSlice" and names[-1] not in codes.NOT_NEEDED:
+            short["/".join([feature, *(name for name in names[1:] if name[0].islower())])] += count
     return short
 
 

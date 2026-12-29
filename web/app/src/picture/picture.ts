@@ -1,6 +1,10 @@
 import type { LegendEntry, LegendModel } from '@visualizair/sdk';
 
-export type CaptionLegend = Omit<LegendModel, 'by'> & {
+/** `dashed` like the line on the map, so that it can be told from others without its colour. */
+type CaptionEntry = LegendEntry & { dashed?: boolean };
+
+export type CaptionLegend = Omit<LegendModel, 'by' | 'entries'> & {
+  entries: CaptionEntry[];
   /** From what it was calculated. */
   note?: string;
 };
@@ -32,6 +36,10 @@ const FONT = 13;
 /** The widest column of the legend. Longer names are cut. */
 const COLUMN = 320;
 const SWATCH = 22;
+const DASHES = [
+  [0, 6],
+  [10, 6],
+];
 const RAMP_WIDTH = 330;
 const RAMP_HEIGHT = 10;
 const MOST_ENTRIES = 24;
@@ -68,7 +76,7 @@ export async function withCaption(
   });
 }
 
-class CaptionDrawing {
+export class CaptionDrawing {
   constructor(
     private readonly context: CanvasRenderingContext2D,
     private readonly width: number,
@@ -131,15 +139,14 @@ class CaptionDrawing {
     return y + RAMP_HEIGHT + 14 + LINE;
   }
 
-  private entries(entries: LegendEntry[], y: number): number {
+  private entries(entries: CaptionEntry[], y: number): number {
     const { context, colors } = this;
     if (entries.length === 0) return y;
     context.font = `400 ${FONT}px ${this.fontFamily}`;
     context.textAlign = 'left';
     const measure = (text: string) => context.measureText(text).width;
-    const shown = entries.slice(0, MOST_ENTRIES).map(({ color, label, count, hidden }) => ({
-      color,
-      label,
+    const shown = entries.slice(0, MOST_ENTRIES).map(({ color, label, count, hidden, dashed }) => ({
+      ...{ color, label, dashed },
       amount: hidden ? ' (hidden)' : count === null ? '' : ` (${count.toLocaleString('en-US')})`,
     }));
     const around = SWATCH + 16;
@@ -149,12 +156,13 @@ class CaptionDrawing {
       Math.max(...shown.map(({ label, amount }) => measure(label + amount))),
     );
     const columns = Math.max(1, Math.floor((this.width - 2 * PADDING) / (room + around)));
-    shown.forEach(({ color, label, amount }, i) => {
+    shown.forEach(({ color, label, amount, dashed }, i) => {
       const x = PADDING + (i % columns) * (room + around);
       const line = y + Math.floor(i / columns) * LINE;
       if (color) {
         context.fillStyle = color;
-        context.fillRect(x, line - 7, 16, 4);
+        for (const [from, width] of dashed ? DASHES : [[0, 16]])
+          context.fillRect(x + from!, line - 7, width!, 4);
       }
       context.fillStyle = colors.text;
       context.fillText(shorten(label, amount, room, measure), x + SWATCH, line);

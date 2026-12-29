@@ -182,6 +182,13 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
+.hover-label > .stacked {
+  display: block;
+}
+.hover-label .stacked > p {
+  display: flex;
+  gap: 8px;
+}
 .hover-label.right > :is(div, ul) {
   left: 14px;
 }

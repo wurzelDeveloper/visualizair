@@ -39,6 +39,9 @@ const ROUTE: [number, number] = [8.9, 51.7];
 /** On the same route, and in the zone. */
 const ROUTE_IN_ZONE: [number, number] = [8.9, 51.58];
 
+/** The reporting point at the northern end of it. */
+const NOVEMBER: [number, number] = [8.9, 51.8];
+
 async function choose(page: Page, file: string): Promise<void> {
   await dialog(page)
     .getByRole('checkbox', { name: new RegExp(`^${file}`) })
@@ -66,10 +69,11 @@ test('shows the departures, arrivals and approaches of an AIXM file', async ({ p
   // Approaches are many around each airport, so they are not shown by themselves.
   await expect(status(page)).toHaveText('2 procedures on the map');
   await expect(legend(page, 'Procedures')).toHaveText('Departures (SID)Arrivals (STAR)');
-  await expect(page.getByText(/^1 more has no coordinates in the data/)).toBeVisible();
+  await expect(page.getByText(/^1 more has no usable coordinates in the data/)).toBeVisible();
   await page.getByRole('checkbox', { name: /^Approaches/ }).check();
   await expect(status(page)).toHaveText('3 procedures on the map');
 
+  await map.moved();
   await map.click(...DEPARTURE);
   await expect(names(page)).toHaveText(['NORTH 1A']);
   await expect(card(page)).toContainText('SID, XXAA, runway 09');
@@ -95,6 +99,7 @@ test('finds a procedure by its airport, runway, name and fix', async ({ page, ma
   await list(page).getByRole('button', { name: '27', exact: true }).click();
   await expect(status(page)).toHaveText('0 procedures on the map');
   await expect(list(page).getByRole('button', { name: /NORTH 1A/ })).toHaveCount(0);
+  await map.moved();
   await map.click(...DEPARTURE);
   await expect(card(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'All airports' }).click();
@@ -121,6 +126,7 @@ test('finds a procedure by its airport, runway, name and fix', async ({ page, ma
 test('names the procedure under the pointer', async ({ page, map }) => {
   await add(page, 'procedures.xml', 'procedures');
   await expect(status(page)).toHaveText('2 procedures on the map');
+  await map.moved();
   const { x, y } = await map.at(...DEPARTURE);
   await expect(async () => {
     await page.mouse.move(x + 40, y);
@@ -143,6 +149,11 @@ test('shows routes, reporting points and areas that somebody has drawn', async (
   await expect(legend(page, 'Airspaces')).toHaveText('Radio or transponder');
   await expect(page.getByRole('checkbox', { name: 'Points' })).toBeChecked();
 
+  // What somebody has drawn is small on the map of a whole country, so the map goes nearer.
+  const [from, to] = [await map.at(...ROUTE), await map.at(...NOVEMBER)];
+  await map.moved();
+  const [near, end] = [await map.at(...ROUTE), await map.at(...NOVEMBER)];
+  expect(near.y - end.y).toBeGreaterThan(1.2 * (from.y - to.y));
   await map.click(...ROUTE);
   await expect(names(page)).toHaveText(['Feldheim north']);
   // The reporting points give the corners of the line their names.
@@ -159,6 +170,16 @@ test('shows routes, reporting points and areas that somebody has drawn', async (
   await expect(airspaces(page)).toContainText('Feldheim RMZ');
   await airspaces(page).getByRole('button', { name: 'Show the procedure here' }).click();
   await expect(names(page)).toHaveText(['Feldheim north']);
+
+  // The symbols of reporting points come with a nearer look.
+  await page.getByRole('searchbox', { name: 'Find an airspace, airport, procedure or point' }).fill('novem');
+  await page
+    .getByRole('list', { name: 'Found' })
+    .getByRole('button', { name: /NOVEMBER/ })
+    .click();
+  await map.moved();
+  await map.click(...NOVEMBER);
+  await expect(card(page)).toContainText('VFR reporting point, compulsory, XXFE');
 });
 
 test('puts a new version of a drawn file in the place of the old one', async ({ page, map }) => {

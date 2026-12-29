@@ -26,11 +26,12 @@ import type {
   Airspace,
   AirspaceRef,
   PointKind,
+  PointPlace,
   Procedure,
   ProcedureRef,
 } from './types.ts';
 
-/** Around an airport, so that its runways and the way to them can be seen. */
+/** Around an airport, so that its runways and the way to them can be seen, and around a point. */
 const AIRPORT_BOX = 0.05;
 
 /** In 3D every movement of the camera changes which names cover each other. So long they wait until they are chosen anew. */
@@ -142,7 +143,7 @@ export class Aero implements AeroApi {
     const newest = added.filter(({ id }, i) => added.findIndex((set) => origin(set.id) === origin(id)) === i);
     const view = newest.reduce(withSet, aero);
     store.set({ aero: { ...view, sets: [...others, ...newest.map(({ id }) => id)] } });
-    // Own areas can be anywhere. A country that was downloaded is known to be where it is.
+    // An own file can be anywhere, and small. A country that was downloaded is known to be where it is.
     const own = newest.find((set) => set.added && set.box);
     if (own) this.parts.reveal(own.box!);
   }
@@ -455,10 +456,10 @@ export class Aero implements AeroApi {
     void this.locateProcedure(ref).then(
       (found) => {
         if (!found) return;
-        const { table } = found.set;
-        const box = table.box(found.procedure);
-        const airport = table.airports[found.procedure];
-        if (box) this.parts.flyTo(box);
+        const { set, procedure } = found;
+        const box = set.table.box(procedure);
+        const airport = set.table.airports[procedure];
+        if (box) this.parts.flyTo(box, set.placesOf(procedure));
         // One that is published in words only is flown near its airport all the same.
         else if (airport) this.flyToAirport(airport);
       },
@@ -495,17 +496,59 @@ export class Aero implements AeroApi {
       (airports) => {
         const place = airports.byCode(code);
         if (!place) return;
-        const { longitude, latitude } = place;
-        const across = AIRPORT_BOX / Math.cos((latitude * Math.PI) / 180);
-        this.parts.flyTo([
-          longitude - across,
-          latitude - AIRPORT_BOX,
-          longitude + across,
-          latitude + AIRPORT_BOX,
-        ]);
+        this.flyAround(place);
       },
       () => undefined,
     );
+  }
+
+  private flyAround({ longitude, latitude }: { longitude: number; latitude: number }): void {
+    const across = AIRPORT_BOX / Math.cos((latitude * Math.PI) / 180);
+    this.parts.flyTo([
+      longitude - across,
+      latitude - AIRPORT_BOX,
+      longitude + across,
+      latitude + AIRPORT_BOX,
+    ]);
+  }
+
+  // ---------------------------------------------------------------- points
+
+  private get pointKinds(): readonly PointKind[] {
+    return this.parts.store.get().aero.pointKinds ?? POINT_KINDS;
+  }
+
+  pointsAt(x: number, y: number): PointPlace[] {
+    const { marks, scene } = this;
+    if (!marks || !scene) return [];
+    const screen = tiltedMap(this.parts.store.get().camera, scene.size, scene.altitudeScale);
+    return this.points
+      .flatMap((points) =>
+        points
+          .at(x, y, screen, marks.region.zoom, points.ofKinds(this.pointKinds))
+          .map(({ row, distance }) => ({ distance, point: points.point(row) })),
+      )
+      .sort((a, b) => a.distance - b.distance)
+      .map(({ point }) => point);
+  }
+
+  findPoints(text: string, limit: number): ReturnType<AeroApi['findPoints']> {
+    const found = this.points
+      .flatMap((points) => points.find(text).map(({ row, quality }) => ({ points, row, quality })))
+      .sort((a, b) => a.quality - b.quality);
+    return {
+      points: found.slice(0, limit).map(({ points, row }) => points.point(row)),
+      more: Math.max(0, found.length - limit),
+    };
+  }
+
+  flyToPoint(point: PointPlace): void {
+    this.flyAround(point);
+  }
+
+  get vfrReports(): AeroApi['vfrReports'] {
+    if (!this.pointKinds.includes('vfr')) return [];
+    return [true, false, null].filter((answer) => this.points.some(({ reports }) => reports.has(answer)));
   }
 
   counts(): ReturnType<AeroApi['counts']> {
@@ -531,6 +574,11 @@ export class Aero implements AeroApi {
     const { aero } = store.get();
     if (this.missing.includes(set))
       store.set({ aero: { ...aero, sets: aero.sets.filter((id) => id !== set) } });
+  }
+
+  flyToSet(set: string): void {
+    const box = this.infoOf(set)?.box;
+    if (box) this.parts.flyTo(box);
   }
 
   issues(set: string): Promise<AeroIssue[]> {
@@ -601,7 +649,7 @@ export class Aero implements AeroApi {
     const runways = this.runways?.choose(region, board, style);
     labels.pieces.push(...(runways?.pieces ?? []));
     const addPoints = (isWanted: (kind: PointKind) => boolean): void => {
-      const kinds = (aero.pointKinds ?? POINT_KINDS).filter(isWanted);
+      const kinds = this.pointKinds.filter(isWanted);
       for (const places of this.points) add(places.choose(region, board, style, places.ofKinds(kinds)));
     };
     // The routes between them have their names where there is still room: without the points nobody can fly them.
@@ -662,7 +710,7 @@ export class Aero implements AeroApi {
 }
 
 /** With what a new set has, and with its kinds and classes if nothing of them would be on the map otherwise. */
-function withSet(view: AeroView, set: AeroSetInfo): AeroView {
+export function withSet(view: AeroView, set: AeroSetInfo): AeroView {
   const { counts, kinds, classes } = set;
   const chosen = view.kinds ?? DEFAULT_KINDS;
   const isKind = kinds.length === 0 || kinds.some(({ kind }) => chosen.includes(kind));

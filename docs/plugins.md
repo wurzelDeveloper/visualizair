@@ -205,16 +205,36 @@ editions can be there, so say which one you mean:
   `source_type` and `document`.
 - `aero_points` has `set`, `uid`, `name`, `kind`, `compulsory`, `longitude`, `latitude`, `country`, `source_type`,
   `document`, the short name `ident`, the list `airports` and `remarks`.
-- `procedures` has one row for each departure, arrival, approach or VFR route: `set`, `uid`, `name`, `designator`, `kind`,
-  `airport`, the list `runways`, `rnav`, `country`, `source_type`, `description`, `remarks`, `incomplete`, `has_path`
-  (false if it is published in words only), `length_m` of all its parts together, the box `west`, `south`, `east`,
-  `north`, `valid_from`, `valid_to` and `document`.
+- `procedures` has one row for each departure, arrival, approach or VFR route: `set`, `uid`, `name`, `designator`,
+  `kind`, `airport`, the list `runways`, `rnav`, `country`, `source_type`, `description`, `remarks`, `incomplete` (what
+  is missing, in words), `has_path` (false if the file does not give its way), `length_m` of all its parts together, the
+  box `west`, `south`, `east`, `north`, `valid_from`, `valid_to` and `document`.
 - `procedure_legs` has the steps of each `uid`, in the order of `part` and `leg`: `set`, `uid`, `part`, `part_name`,
-  `part_role`, `part_runways`, `leg`, `type`, `start_fix` and `end_fix`, `longitude` and `latitude` of the fix at the end,
-  `lower_value`, `lower_unit`, `lower_ref`, `lower_note`, `lower_m`, `lower_basis`, `lower_text`, `upper_value`,
+  `part_role`, `part_runways`, `leg`, `type`, `start_fix` and `end_fix`, `longitude` and `latitude` of the fix at the
+  end, `lower_value`, `lower_unit`, `lower_ref`, `lower_note`, `lower_m`, `lower_basis`, `lower_text`, `upper_value`,
   `upper_unit`, `upper_ref`, `upper_note`, `upper_m`, `upper_basis` and `upper_text` as for volumes, `height_rule`,
-  `speed_kt`, `speed_rule`, `course`, `length_m`, `turn`, `fly_over`, `remarks`, `start_height_m` and `end_height_m`, which
-  are assumed for drawing where nothing is published, and `geometry`, the path as WKB.
+  `speed_kt`, `speed_rule`, `course`, `length_m`, `turn`, `fly_over`, `remarks`, `start_height_m` and `end_height_m`,
+  which are assumed for drawing where nothing is published, `calculated_m`, the metres of the path that are not from the
+  file because it leaves them out, such as a turn, and `geometry`, the path as WKB.
+
+This query lists the departures of an airport step by step. Both views have `length_m` and `remarks`, so give them short
+names and write these in front of the columns:
+
+```python
+steps = ds.sql(
+    """
+    SELECT p.name, p.runways, l.part_name, l.end_fix, l.height_rule, l.lower_text, l.upper_text, l.speed_kt
+    FROM procedures p JOIN procedure_legs l USING (set, uid)
+    WHERE p.kind = 'sid' AND p.airport = $airport AND p.has_path
+    ORDER BY p.set, p.name, l.part, l.leg
+    """,
+    airport="EDDH",
+).df()
+```
+
+The kinds are `sid`, `star`, `approach`, `vfr_route` and `other`. If `height_rule` is `at`, `at_or_above`, `at_or_below`
+or `between`, the height is a restriction, and if it is null, the file does not say so. `start_height_m` and
+`end_height_m` are made for a picture and are no published values.
 
 `ds.flights_through(set, uid)` gives the ids of the flights that were inside an airspace, in area and height at the same
 time. In a plugin the dataset is `ctx.dataset`, and you have to pass on the limits of the filters yourself. Whoever uses
@@ -903,9 +923,9 @@ Then the import uses your reader by itself:
 visualizair import sample.pipes --out from-pipes --plugins my-lab
 ```
 
-Aeronautical data can come from plugins, too. `@plugin.aero_reader` adds a reader for files with airspaces, and
-`@plugin.aero_source` adds somebody who offers files for download, country by country. `visualizair aero` and the page
-use them by themselves. This reader takes files with one area per line, such as
+Aeronautical data can come from plugins, too. `@plugin.aero_reader` adds a reader for files with airspaces or
+procedures, and `@plugin.aero_source` adds somebody who offers files for download, country by country.
+`visualizair aero` and the page use them by themselves. This reader takes files with one area per line, such as
 `Study area;1000;5000;9.5 53.2, 10.4 53.2, 10.4 53.9`:
 
 ```python
@@ -931,7 +951,7 @@ class AreaReader:
         return aero.Match(0.9, self.title, documents=mine, fields=aero.SetFields(title="Study areas"))
 
     def read(self, documents, options):
-        """One Airspace, Navaid or Point after the other, and an Issue for what cannot be used."""
+        """One Airspace, Navaid, Point or Procedure after the other, and an Issue for what cannot be used."""
         for document in documents:
             for number, line in enumerate(document.path.read_text("utf-8").splitlines(), 1):
                 try:
@@ -953,10 +973,34 @@ visualizair aero add sample.areas --title Study --effective-from 2026-05-01 --pl
 visualizair aero issues files/Study/2026-05-01
 ```
 
+For a route or a procedure, the reader yields an `aero.Procedure`. It consists of parts, such as the way from one
+runway, and each `aero.ProcedurePart` of an `aero.Leg` for every step from one point to the next:
+
+```python
+from shapely import LineString
+from visualizair import aero
+
+leg = aero.Leg(
+    LineString([(11.94, 53.38), (12.16, 53.45)]),  # in the direction of flight
+    start="WHISKEY",
+    end="NOVEMBER",
+    upper=aero.Limit(2000, "FT", "MSL"),
+    height_rule="at_or_below",
+)
+part = aero.ProcedurePart([leg])
+route = aero.Procedure("north-1", "Route north", "vfr_route", "route", [part], airport="XXMF")
+```
+
+The heights and speeds of a leg hold at its end. A leg without a line has `None` in its place, and what the file leaves
+out belongs into the field `incomplete` of the procedure, which the card shows. If your reader calculates a piece of the
+line itself, such as a turn, write its metres into `calculated_m` of the leg. The heights for drawing are added by the
+program.
+
 The program checks every record, repairs shapes, turns limits into metres and writes the texts for people. The kinds of
-airspaces are in `aero.KINDS`, and all fields are described in `visualizair/aero/model.py`. There you also find
-`AeroSource` with `countries()` and `fetch(ctx, country)`, in which `ctx.get(address)` downloads a file. The page offers
-only what `countries()` returns, while the command line takes any country, in case your list is old.
+airspaces are in `aero.KINDS`, those of procedures in `aero.PROCEDURE_KINDS`, and all fields are described in
+`visualizair/aero/model.py`. There you also find `AeroSource` with `countries()` and `fetch(ctx, country)`, in which
+`ctx.get(address)` downloads a file. The page offers only what `countries()` returns, while the command line takes any
+country, in case your list is old.
 
 ## Mistakes and what they look like
 

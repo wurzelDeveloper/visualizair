@@ -16,7 +16,7 @@ const DEFAULT_CAMERA: Camera = { longitude: 10, latitude: 50, zoom: 4, pitch: 0,
 export const PITCH_3D = 50;
 const NO_FILTER: FlightFilter = { text: '', columns: {}, attributes: {}, area: null, flights: null };
 /** A single airport should not fill the screen with one runway. */
-const CLOSEST_FIT = 12;
+export const CLOSEST_FIT = 12;
 
 /**
  * The state that belongs to a dataset. Theme, style, playback speed, 2D or 3D and the aeronautical data stay when another

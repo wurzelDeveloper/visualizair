@@ -382,7 +382,11 @@ def _points(contents: Sequence[Content]) -> Iterator[Record]:
 def _procedures(contents: Sequence[Content]) -> Iterator[Record]:
     tracks = Tracks(contents)
     for data in tracks.procedures.values():
-        yield tracks.procedure(data)
+        try:
+            yield tracks.procedure(data)
+        except (ValueError, ArithmeticError, LookupError, TypeError) as error:
+            detail = f"{data.feature}: {type(error).__name__}: {error}"
+            yield Issue("rejected", "unreadable", detail, data.name, data.key, data.document)
 
 
 def _not_read(content: Content) -> Iterable[Issue]:

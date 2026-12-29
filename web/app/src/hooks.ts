@@ -181,10 +181,42 @@ export function useInset(
 ): void {
   const viewer = useViewer();
   useEffect(() => {
-    const set = (pixels: number) =>
-      (viewer.insets = { top: 0, right: 0, bottom: 0, left: 0, ...viewer.insets, [side]: pixels });
     const { offsetWidth = 0, offsetHeight = 0 } = panel.current ?? {};
-    set(side === 'right' ? offsetWidth : offsetHeight);
-    return () => void set(0);
+    return cover(viewer, side, side === 'right' ? offsetWidth : offsetHeight);
   }, [viewer, side, panel, size]);
+}
+
+/** Tells the viewer which corner of the map the legends in `foot` cover. `isOpen`: a card is, which can hide them. */
+export function useCorner(foot: RefObject<HTMLElement | null>, isOpen: boolean): void {
+  const viewer = useViewer();
+  useEffect(() => {
+    const element = foot.current;
+    if (!element) return;
+    const set = (corner?: { width: number; height: number }) => {
+      viewer.insets = { top: 0, right: 0, bottom: 0, left: 0, ...viewer.insets, corner };
+    };
+    const measure = () => {
+      const width = element.querySelector<HTMLElement>('.legends')?.offsetWidth ?? 0;
+      set(width > 0 ? { width: width + FOOT_MARGIN, height: element.offsetHeight + FOOT_MARGIN } : undefined);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      set();
+    };
+  }, [viewer, foot, isOpen]);
+}
+
+/** Pixels between the legends and the edge of the map. */
+const FOOT_MARGIN = 10;
+
+/** The function that it returns gives the edge free again. */
+export function cover(viewer: ViewerApi, side: 'left' | 'right' | 'bottom', pixels: number): () => void {
+  const set = (value: number) => {
+    viewer.insets = { top: 0, right: 0, bottom: 0, left: 0, ...viewer.insets, [side]: value };
+  };
+  set(pixels);
+  return () => set(0);
 }

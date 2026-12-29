@@ -374,7 +374,7 @@ export interface ViewerEvents {
   hover: { index: number; x: number; y: number } | null;
   /** Row of a result under the pointer. Never at the same time as a flight. */
   resultHover: ResultHover | null;
-  /** Published procedures under the pointer, the nearest first. Never at the same time as a flight or a row. */
+  /** Published procedures under the pointer, the nearest first, also below a flight. Never at the same time as a row. */
   procedureHover: { procedures: Procedure[]; x: number; y: number } | null;
   /** Colours or mode changed, or the bundled map took the place of another one. */
   style: StyleAnswer;
@@ -449,6 +449,13 @@ export interface ViewerApi {
   /** Points on the graphics card at most. */
   budget: number;
   /** Pixels at the edges of the map that panels of the page cover. What the camera goes to is centred in the rest. */
-  insets?: { top: number; right: number; bottom: number; left: number };
+  insets?: {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+    /** At the lower right of that rest, such as legends. A procedure is shown beside or above it. */
+    corner?: { width: number; height: number };
+  };
   destroy(): void;
 }

@@ -34,11 +34,16 @@ export class Columns {
     return values;
   }
 
-  /** 1 where the value is true. */
-  truths(column: string): Uint8Array {
+  /** null: the source says nothing. */
+  answers(column: string): (boolean | null)[] {
     const vector = this.table.getChild(column);
     if (!vector) throw new Error(`${this.name}: column "${column}" is missing`);
-    return Uint8Array.from({ length: this.rows }, (_, row) => (vector.get(row) === true ? 1 : 0));
+    return Array.from({ length: this.rows }, (_, row) => vector.get(row) as boolean | null);
+  }
+
+  /** 1 where the value is true. */
+  truths(column: string): Uint8Array {
+    return Uint8Array.from(this.answers(column), (value) => (value === true ? 1 : 0));
   }
 
   /** A single value, for what is seldom asked. null: the source says nothing. */

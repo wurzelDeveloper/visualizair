@@ -130,7 +130,8 @@ test('the selected one stands out with uprights in 3D, and the others are paler'
     });
     const rows = [
       { uid: 'a', legs: [way(50)] },
-      { uid: 'b', legs: [way(49.9)] },
+      // Near a runway, many lie on each other.
+      ...Array.from({ length: 12 }, (_, i) => ({ uid: `b${i}`, legs: [way(49.9)] })),
     ];
     const camera = { longitude: 10, latitude: 50, zoom: 9, pitch: 60 };
     await stage.procedures(rows, { camera, altitudeScale: 5 });

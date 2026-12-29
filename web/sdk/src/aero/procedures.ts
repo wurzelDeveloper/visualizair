@@ -16,6 +16,8 @@ import type { Camera } from '../types.ts';
 
 /** Pixels from a line at which it is still meant. */
 const REACH = 7;
+/** So many have room for their names from farther away than those of a whole country. */
+const FEW = 40;
 
 export interface EmphasizedProcedure {
   emphasis: ProcedureEmphasis;
@@ -131,6 +133,12 @@ export class Procedures {
     return this.emphases.find(({ emphasis }) => emphasis === 'selected');
   }
 
+  /** One without a line cannot stand out, so the others stay as they are. */
+  private get othersStepBack(): boolean {
+    const { selected } = this;
+    return selected !== undefined && selected.set.drawnLegsOf(selected.procedure).length > 0;
+  }
+
   selectedLabels(room: { style: ResolvedStyle; region: Region; board: LabelBoard }): {
     symbols: PlacedSymbol[];
     pieces: Piece[];
@@ -141,11 +149,13 @@ export class Procedures {
 
   /** While one is selected, the others step back, and so do their names. */
   names(room: { style: ResolvedStyle; region: Region; board: LabelBoard }): Piece[] {
-    return this.selected ? [] : this.shown.flatMap((set) => procedureNames(set, room));
+    if (this.othersStepBack) return [];
+    const isFew = this.choice?.airports !== null || this.count <= FEW;
+    return this.shown.flatMap((set) => procedureNames(set, room, isFew));
   }
 
   layers(scene: AeroScene): Layer[] {
-    const isDimmed = this.selected !== undefined;
+    const isDimmed = this.othersStepBack;
     return [
       ...this.shown.flatMap((set) => set.layers(scene, isDimmed)),
       ...this.emphases.flatMap(({ set, procedure, emphasis }) => set.emphasized(procedure, emphasis, scene)),

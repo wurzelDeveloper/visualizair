@@ -67,14 +67,16 @@ Finished files wait for their download in `~/.cache/visualizair/exports`, on Win
 
 ## Aeronautical data
 
-Airspaces, navaids and reporting points come from a download or from your own files. The page asks for both, and in a
-shell `visualizair aero` does the same, which open pages notice. Users find an explanation in
+Airspaces, navaids, reporting points and procedures come from a download or from your own files. The page asks for both,
+and in a shell `visualizair aero` does the same, which open pages notice. Users find an explanation in
 [What the data can tell](../../docs/airspaces.md).
 
 - **Downloads** run only when somebody asks for one. The page names a source and countries, while the addresses are
   written in the program, or in a plugin with an `aero_source`. If one country fails, the others are still loaded, and
   the message names the one that failed.
-- **Files** can be chosen in the same folders as recordings, even if the server shows only single datasets.
+- **Files** can be chosen in the same folders as recordings, even if the server shows only single datasets. With
+  `replace` in `POST /api/aero/import`, they take the place of a set of own files, which is removed only after the new
+  one is stored.
 - **Sets** are kept in `visualizair/aero` in your data folder, one per source, country and date, and all servers and
   notebooks share them. An update adds a new set, and the old one stays until you remove it. A damaged set is listed
   with the reason under `damaged` in `GET /api/aero`, and can only be removed.

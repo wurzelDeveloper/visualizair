@@ -110,7 +110,7 @@ ds.sql("SELECT callsign, rules FROM flights JOIN 'my-classification.csv' USING (
 | `points_30s` | about 30 seconds, plus the points where the track turns by more than 10 degrees |
 | `coverage` | hour and input folder, with 0 for hours without data |
 | `airports`, `runways` | airport of the world, or direction of one of its runways, from OurAirports |
-| `airspaces`, `airspace_volumes`, `navaids`, `aero_points` | what you have added with `visualizair aero`, see below |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points`, `procedures`, `procedure_legs` | what you have added with `visualizair aero`, see below |
 
 Queries can also use `distance_m(lat1, lon1, lat2, lon2)`, and `hex_cell(longitude, latitude, level)` to count in
 hexagons. [The guide for plugins](../../docs/plugins.md#the-data-views-and-columns) lists all views, columns and
@@ -216,19 +216,25 @@ Exporting real days with 6 million positions takes 3 seconds as Parquet and 6 as
 
 ## Airspaces and navaids
 
-`fetch` downloads from openAIP, by country, and is the only one of these commands that uses the internet. `add` takes files with
-AIXM 5.1 or GeoJSON, and `inspect` shows what is in one:
+`fetch` downloads from openAIP, by country, and is the only one of these commands that uses the internet. `add` takes
+files with AIXM 5.1 or GeoJSON, and `inspect` shows what is in one. AIXM can also have departures, arrivals and
+approaches, and GeoJSON the routes and points that you have drawn yourself:
 
 ```sh
 visualizair aero fetch DE AT
 visualizair aero inspect airspaces.xml
 visualizair aero add airspaces.xml --title "My country"
+visualizair aero add routes.geojson --title "VFR routes"
+visualizair aero add routes.geojson --replace files/VFR-routes/2026-12-29
 visualizair aero list
 ```
 
+The last `add` puts a corrected file in the place of the old set, whose name `list` shows.
+
 The data is kept in `visualizair/aero` in your data folder, and is then in the views of every dataset that you open.
 `ds.flights_through(set, uid)` finds the flights inside an airspace, in area and height at the same time. The sources,
-licences and heights are explained in [What the data can and cannot tell](../../docs/airspaces.md).
+licences and heights are explained in [What the data can and cannot tell](../../docs/airspaces.md), and so is
+[how to draw your own objects](../../docs/airspaces.md#your-own-objects).
 
 ## See it
 

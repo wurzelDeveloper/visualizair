@@ -291,7 +291,8 @@ class Leg:
     #: The heights at the end of the leg.
     lower: Limit = field(default_factory=Limit)
     upper: Limit = field(default_factory=Limit)
-    #: One of ``RULES``: the heights are binding. None: they only say how high an aircraft is expected to be.
+    #: One of ``RULES``: the heights are binding. None: the publisher has only calculated them, usually from the gradient
+    #: that the procedure is designed for.
     height_rule: str | None = None
     speed_kt: float | None = None
     #: One of ``RULES``, without "between".
@@ -304,6 +305,8 @@ class Leg:
     #: True: the fix has to be flown over before the turn. None: the source does not say.
     fly_over: bool | None = None
     remarks: str | None = None
+    #: Metres of the path that the reader has calculated because the source leaves them out, such as a turn.
+    calculated_m: float = 0.0
 
 
 @dataclass(slots=True)

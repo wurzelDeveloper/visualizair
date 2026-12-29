@@ -349,8 +349,9 @@ and more, take these steps:
 2. Right-click the map to see which airspaces are there, one above the other.
 3. Click one, and then **Only flights through it**.
 
-In a terminal, `visualizair aero fetch DE` downloads the data for Germany. [The page about airspaces](airspaces.md) says how
-to add official files or your own areas, and what their heights mean.
+In a terminal, `visualizair aero fetch DE` downloads the data for Germany. [The page about airspaces](airspaces.md) says
+how to add official files, also with departures and arrivals, how to draw your own routes, points and areas, and what
+the heights mean.
 
 ## 8. In a notebook
 

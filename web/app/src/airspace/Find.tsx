@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
-import { type AeroApi, type AirportPlace, type Airspace, chartNumber } from '@visualizair/sdk';
+import {
+  type AeroApi,
+  type AirportPlace,
+  type Airspace,
+  chartNumber,
+  type PointPlace,
+} from '@visualizair/sdk';
 import { plural } from '../format';
 import { useViewer } from '../hooks';
-import { procedureText } from './procedures';
+import { PointSwatch } from './Points';
+import { pointText, procedureText } from './procedures';
 import { choose } from './ProcedureSection';
 import { ProcedureSwatch } from './ProcedureSwatch';
 import { Swatch } from './Swatch';
-import { NOTHING_MARKED, setAero, useAero } from './useAero';
+import { NOTHING_MARKED, setAero, showCard, useAero } from './useAero';
 import { kindText } from './words';
 
 const MOST = 6;
@@ -15,10 +22,12 @@ interface FindProps {
   /** There are airspaces, or procedures, to look for. */
   hasSets: boolean;
   hasProcedures: boolean;
+  /** Points are on the map. */
+  hasPoints: boolean;
 }
 
-/** Finds an airspace, an airport or a procedure by its name, and goes there. */
-export function Find({ hasSets, hasProcedures }: FindProps) {
+/** Finds an airspace, an airport, a procedure or a point by its name, and goes there. */
+export function Find({ hasSets, hasProcedures, hasPoints }: FindProps) {
   const viewer = useViewer();
   const aero = useAero();
   const [text, setText] = useState('');
@@ -27,14 +36,22 @@ export function Find({ hasSets, hasProcedures }: FindProps) {
   const { airspaces, more } = wanted.length < 2 ? { airspaces: [], more: 0 } : aero.find(wanted, MOST);
   const { procedures, more: moreProcedures } =
     wanted.length < 2 || !hasProcedures ? { procedures: [], more: 0 } : aero.findProcedures(wanted, MOST);
-  const label = findLabel(hasSets, hasProcedures);
+  const { points, more: morePoints } =
+    wanted.length < 2 || !hasPoints ? { points: [], more: 0 } : aero.findPoints(wanted, MOST);
+  const label = findLabel({ hasSets, hasProcedures, hasPoints });
   const goToAirspace = ({ ref }: Airspace) => {
-    setAero(viewer, { ...NOTHING_MARKED, selected: ref, airspaces: true });
+    showCard(viewer, { ...NOTHING_MARKED, selected: ref, airspaces: true });
     aero.flyTo(ref);
   };
   const goToAirport = (code: string) => {
     setAero(viewer, { airports: true });
     aero.flyToAirport(code);
+  };
+  const goToPoint = (point: PointPlace) => {
+    const { pointKinds } = viewer.store.get().aero;
+    if (pointKinds && !pointKinds.includes(point.kind))
+      setAero(viewer, { pointKinds: [...pointKinds, point.kind] });
+    aero.flyToPoint(point);
   };
   return (
     <div className="find">
@@ -51,6 +68,7 @@ export function Find({ hasSets, hasProcedures }: FindProps) {
           if (airports[0]) goToAirport(airports[0].code);
           else if (airspaces[0]) goToAirspace(airspaces[0]);
           else if (procedures[0]) choose(viewer, procedures[0]);
+          else if (points[0]) goToPoint(points[0]);
         }}
       />
       {wanted.length >= 2 && (
@@ -96,9 +114,23 @@ export function Find({ hasSets, hasProcedures }: FindProps) {
               and {plural(moreProcedures, 'more procedure')}. The list below has them all.
             </li>
           )}
-          {airports.length + airspaces.length + procedures.length === 0 && (
+          {points.map((point) => (
+            <li key={`${point.set} ${point.uid}`}>
+              <button type="button" onClick={() => goToPoint(point)}>
+                <PointSwatch {...point} />
+                <span className="name">{point.name}</span>
+                <span className="hint">{pointText(point)}</span>
+              </button>
+            </li>
+          ))}
+          {morePoints > 0 && (
             <li className="hint nothing">
-              {hasSets || hasProcedures
+              and {plural(morePoints, 'more point')}. A longer name finds fewer.
+            </li>
+          )}
+          {airports.length + airspaces.length + procedures.length + points.length === 0 && (
+            <li className="hint nothing">
+              {hasSets || hasProcedures || hasPoints
                 ? 'Nothing with this name in the data that is shown.'
                 : 'No airport with this name.'}
             </li>
@@ -110,8 +142,13 @@ export function Find({ hasSets, hasProcedures }: FindProps) {
 }
 
 /** "Find an airspace, airport or procedure": what can be found with the data that is shown. */
-function findLabel(hasSets: boolean, hasProcedures: boolean): string {
-  const things = [hasSets && 'an airspace', 'airport', hasProcedures && 'procedure'].filter(Boolean);
+function findLabel({ hasSets, hasProcedures, hasPoints }: FindProps): string {
+  const things = [
+    hasSets && 'an airspace',
+    'airport',
+    hasProcedures && 'procedure',
+    hasPoints && 'point',
+  ].filter(Boolean);
   const text = [things.slice(0, -1).join(', '), things.at(-1)].filter(Boolean).join(' or ');
   return `Find ${hasSets ? '' : 'an '}${text}`;
 }

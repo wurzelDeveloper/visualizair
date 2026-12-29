@@ -162,6 +162,7 @@ SCHEMAS = {
             ("fly_over", pa.bool_()),
             ("remarks", pa.string()),
             *((name, pa.float64()) for name in ("start_height_m", "end_height_m")),  # see ``profile``
+            ("calculated_m", pa.float64()),  # of its path, what is not from the file; null: not known
             ("geometry", pa.binary()),
         ]
     ),
@@ -262,7 +263,7 @@ def downloads_folder() -> Path:
 # ---------------------------------------------------------------- finding
 
 
-class _Counts(BaseModel):
+class _Counts(BaseModel, strict=True):
     airspaces: int
     navaids: int
     points: int
@@ -320,7 +321,7 @@ class _Document(BaseModel):
     sha256: str
 
 
-class _SetFormat(BaseModel):
+class _SetFormat(BaseModel, strict=True):
     format: int
 
 
@@ -480,6 +481,10 @@ def remove(id: str) -> None:
     aside = _aside("old")
     _put_aside(folder, aside, id)  # at once, so that nobody finds half of it
     patient.remove_folder(aside)
+    _remove_empty_parents(folder)
+
+
+def _remove_empty_parents(folder: Path) -> None:
     for parent in folder.parents[:2]:
         try:
             parent.rmdir()
@@ -539,8 +544,10 @@ def write(
     checked: Checked,
     info: dict[str, Any],
     facts: dict[str, Any],
+    replaced: str | None = None,
 ) -> AeroSet:
-    """Fills the new folder and moves it to its place. A set of the same source, name and date is replaced."""
+    """Fills the new folder and moves it to its place. A set of the same source, name and date is replaced, and so is the
+    one with the id ``replaced``. Whatever happens, either the old ones are there in the end or the new one."""
     source = as_stored(aero_folder(), part(source))
     id = f"{source}/{as_stored(aero_folder() / source, part(name))}/{date.isoformat()}"
     folder.mkdir()
@@ -561,16 +568,24 @@ def write(
 
     target = _folder_of(id)
     target.parent.mkdir(parents=True, exist_ok=True)
-    old = _aside("old")
+    old = {target: _aside("old")}
+    if replaced:
+        old.setdefault(_folder_of(replaced), _aside("old"))
     try:
-        if target.exists():
-            _put_aside(target, old, id)
+        for place, aside in old.items():
+            if place.exists():
+                _put_aside(place, aside, "/".join(place.parts[-3:]))
         patient.rename(folder, target)
-    except BaseException:  # a cancel can come between the two, and must not cost the old set
-        if old.exists() and not target.exists():
-            patient.rename(old, target)
+    except BaseException:  # a cancel can come at any moment, and must not cost the old sets
+        if folder.exists():
+            for place, aside in old.items():
+                if aside.exists() and not place.exists():
+                    patient.rename(aside, place)
         raise
-    patient.remove_folder(old)
+    # From here on the new one counts: also after a cancel, the old ones are not found any more.
+    for place, aside in old.items():
+        patient.remove_folder(aside)
+        _remove_empty_parents(place)
     return open_set(id)
 
 

@@ -171,11 +171,16 @@ def fetch(source: str, country: str, progress: Progress = _nothing, cancel: Canc
     return fetch(source, country, progress, cancel)
 
 
-def inspect(paths: Sequence[str | Path], options: Mapping[str, Any] | None = None) -> Inspection:
-    """What files are and what is unclear, without storing anything. ``answer()`` is ``AeroInspection``."""
+def inspect(
+    paths: Sequence[str | Path], options: Mapping[str, Any] | None = None, replace: str | None = None
+) -> Inspection:
+    """What files are and what is unclear, without storing anything. ``answer()`` is ``AeroInspection``.
+
+    ``replace`` is the id of a set of own files that they are to replace: its options are proposed again where they fit.
+    """
     from .imports import inspect
 
-    return inspect(paths, options or {})
+    return inspect(paths, options or {}, replace)
 
 
 def add(

@@ -244,7 +244,7 @@ def _export_choice(task: dict[str, Any]) -> tuple[vz.Dataset, dict[str, Any]]:
 
 def aero_inspect(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
     with _cancellable(connection):
-        return aero.inspect(task["paths"], task["options"]).answer()
+        return aero.inspect(task["paths"], task["options"], task["replace"]).answer()
 
 
 def aero_fetch(task: dict[str, Any], connection: Connection) -> str:

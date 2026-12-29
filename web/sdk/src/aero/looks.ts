@@ -43,6 +43,7 @@ layout(std140) uniform airspaceUniforms {
   highp float bandOpacity;
   highp float casing;
   highp float arrow;
+  highp float pale;
 } airspace;
 `;
 
@@ -89,11 +90,65 @@ vec4 airspace_clip(ivec2 corner, float metres) {
 }
 `;
 
-/** Places on the raster, for any layer with corners. */
+const lines = /* glsl */ `\
+vec2 onScreen(vec4 clip, vec2 halfScreen) { return clip.xy / clip.w * halfScreen; }
+
+vec2 direction(vec2 from, vec2 to, vec2 otherwise) {
+  vec2 way = to - from;
+  float reach = length(way);
+  return reach > 1.0e-3 ? way / reach : otherwise;
+}
+
+/** From a corner to the side of the line where two edges meet, for a line that reaches one pixel far. */
+vec2 joint(vec2 one, vec2 other, vec2 own) {
+  vec2 sum = one + other;
+  vec2 normal = vec2(-own.y, own.x);
+  if (dot(sum, sum) < 0.1) return normal;
+  sum = normalize(sum);
+  vec2 bisector = vec2(-sum.y, sum.x);
+  return bisector / max(dot(bisector, normal), 0.4);
+}
+
+float nearestToCamera() { return 0.01 * airspace.focus; }
+
+/**
+ * Behind the camera, positions on the screen are upside down, so an edge is cut there. False if nothing of it is before the
+ * camera. What is found under the pointer has to be the same, see finger.ts.
+ */
+bool atCamera(inout vec4 clipA, inout vec4 clipB) {
+  float nearest = nearestToCamera();
+  if (clipA.w < nearest && clipB.w < nearest) return false;
+  if (clipA.w < nearest) clipA = mix(clipA, clipB, (nearest - clipA.w) / (clipB.w - clipA.w));
+  if (clipB.w < nearest) clipB = mix(clipB, clipA, (nearest - clipB.w) / (clipA.w - clipB.w));
+  return true;
+}
+
+/** To the side of the line at one end of an edge from \`a\` to \`b\`, so that it meets the next edge without a gap. */
+vec2 sideways(vec2 a, vec2 b, bool atEnd, vec4 clipOther, vec2 halfScreen) {
+  vec2 along = direction(a, b, vec2(1.0, 0.0));
+  if (clipOther.w < nearestToCamera()) return vec2(-along.y, along.x);
+  vec2 other = onScreen(clipOther, halfScreen);
+  return joint(along, atEnd ? direction(b, other, along) : direction(other, a, along), along);
+}
+`;
+
+const dashes = /* glsl */ `\
+/** 1 in the first \`length\` pixels of every \`period\`, with smooth ends. */
+float dashes(float place, float period, float length) {
+  float at = abs(mod(place, period) - 0.5 * length);
+  at = min(at, period - at);
+  return clamp(0.5 * length - at + 0.5, 0.0, 1.0);
+}
+`;
+
+/** Lines far away, as a part of the width in the middle of the map. */
+export const THINNEST = 0.45;
+
+/** Places on the raster and lines between them, for any layer with corners. */
 export const rasterModule = {
   name: 'airspace',
-  vs: uniforms + clip,
-  fs: uniforms,
+  vs: uniforms + clip + lines,
+  fs: uniforms + dashes,
   uniformTypes: {
     matrix: 'mat4x4<f32>',
     casingColor: 'vec4<f32>',
@@ -111,10 +166,11 @@ export const rasterModule = {
     bandOpacity: 'f32',
     casing: 'f32',
     arrow: 'f32',
+    pale: 'f32',
   },
 } as const;
 
-export const airspaceModule = { ...rasterModule, vs: uniforms + functions + clip } as const;
+export const airspaceModule = { ...rasterModule, vs: uniforms + functions + clip + lines } as const;
 
 /** What the camera decides, the same for all layers on the raster. */
 export function cameraUniforms(viewport: Viewport, pixelRatio: number, altitudeScale: number) {

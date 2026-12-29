@@ -10,7 +10,7 @@ import { Buffer } from '@luma.gl/core';
 import { Model } from '@luma.gl/engine';
 import type { Rgb } from '../types.ts';
 import { BANDS, DASHES } from './kinds.ts';
-import { type AirspaceLooks, airspaceModule, cameraUniforms, LookTextures } from './looks.ts';
+import { type AirspaceLooks, airspaceModule, cameraUniforms, LookTextures, THINNEST } from './looks.ts';
 import { EDGE, type Outlines, ROW_SHIFT, UPRIGHT } from './shapes.ts';
 
 /** What of an outline is drawn. */
@@ -35,9 +35,6 @@ interface OwnProps {
 }
 export type OutlineLayerProps = OwnProps & LayerProps;
 
-/** Lines far away, as a part of the width in the middle of the map. */
-const THINNEST = 0.45;
-
 const vertexShader = /* glsl */ `#version 300 es
 #define SHADER_NAME airspace-outline-vertex
 precision highp float;
@@ -54,24 +51,6 @@ out vec4 vColor;
 out vec3 vPlace;
 out float vHalfWidth;
 flat out int vPattern;
-
-vec2 onScreen(vec4 clip, vec2 halfScreen) { return clip.xy / clip.w * halfScreen; }
-
-vec2 direction(vec2 from, vec2 to, vec2 otherwise) {
-  vec2 way = to - from;
-  float reach = length(way);
-  return reach > 1.0e-3 ? way / reach : otherwise;
-}
-
-/** From a corner to the side of the line where two edges meet, for a line that reaches one pixel far. */
-vec2 joint(vec2 one, vec2 other, vec2 own) {
-  vec2 sum = one + other;
-  vec2 normal = vec2(-own.y, own.x);
-  if (dot(sum, sum) < 0.1) return normal;
-  sum = normalize(sum);
-  vec2 bisector = vec2(-sum.y, sum.x);
-  return bisector / max(dot(bisector, normal), 0.4);
-}
 
 void main(void) {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // outside the view: nothing is drawn
@@ -102,25 +81,12 @@ void main(void) {
   vec4 clipA = airspace_clip(before.zw, height);
   vec4 clipB = isUpright ? airspace_clip(before.zw, look.heights.y) : airspace_clip(after.xy, height);
 
-  // Behind the camera, positions on the screen are upside down.
-  float nearest = 0.01 * airspace.focus;
-  if (clipA.w < nearest && clipB.w < nearest) return;
-  if (clipA.w < nearest) clipA = mix(clipA, clipB, (nearest - clipA.w) / (clipB.w - clipA.w));
-  if (clipB.w < nearest) clipB = mix(clipB, clipA, (nearest - clipB.w) / (clipA.w - clipB.w));
-
+  if (!atCamera(clipA, clipB)) return;
   vec2 halfScreen = airspace.screen * 0.5;
   vec2 a = onScreen(clipA, halfScreen);
   vec2 b = onScreen(clipB, halfScreen);
-  vec2 along = direction(a, b, vec2(1.0, 0.0));
-  vec2 offset = vec2(-along.y, along.x);
-  if (!isUpright) {
-    vec4 clipOther = airspace_clip(atEnd ? after.zw : before.xy, height);
-    if (clipOther.w >= nearest) {
-      vec2 other = onScreen(clipOther, halfScreen);
-      vec2 next = atEnd ? direction(b, other, along) : direction(other, a, along);
-      offset = joint(along, next, along);
-    }
-  }
+  vec4 clipOther = isUpright ? (atEnd ? clipB : clipA) : airspace_clip(atEnd ? after.zw : before.xy, height);
+  vec2 offset = sideways(a, b, atEnd, clipOther, halfScreen);
 
   float across;
   if (airspace.part == ${PARTS.bands}) {
@@ -156,13 +122,6 @@ in vec3 vPlace;
 in float vHalfWidth;
 flat in int vPattern;
 out vec4 fragColor;
-
-/** 1 in the first \`length\` pixels of every \`period\`, with smooth ends. */
-float dashes(float place, float period, float length) {
-  float at = abs(mod(place, period) - 0.5 * length);
-  at = min(at, period - at);
-  return clamp(0.5 * length - at + 0.5, 0.0, 1.0);
-}
 
 void main(void) {
   float ratio = airspace.pixelRatio;

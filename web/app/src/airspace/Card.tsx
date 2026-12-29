@@ -1,5 +1,21 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { cover, useViewer } from '../hooks';
 import { IconButton } from '../ui/controls';
+
+/** Pixels, and those beside it on both sides together. */
+const WIDTH = 304;
+const BESIDE = 20;
+/** On a map that is less wide, too little would be free beside the card. */
+const WIDE_ENOUGH = 700;
+
+/** While a card is open, what the camera goes to is shown beside it. It counts before the card has anything to say. */
+export function useCardInset(map: HTMLElement, isOpen: boolean): void {
+  const viewer = useViewer();
+  useEffect(() => {
+    const isWide = map.clientWidth - (viewer.insets?.right ?? 0) >= WIDE_ENOUGH;
+    if (isOpen && isWide) return cover(viewer, 'left', WIDTH + BESIDE);
+  }, [viewer, map, isOpen]);
+}
 
 export interface Place {
   longitude: number;
@@ -31,6 +47,7 @@ export function Card({ label, title, closeLabel, place, onClose, children }: Car
   return (
     <aside
       className="airspace-card"
+      style={{ width: WIDTH }}
       aria-label={label}
       onFocus={({ currentTarget, relatedTarget }) => {
         if (!currentTarget.contains(relatedTarget)) cameFrom.current = relatedTarget;

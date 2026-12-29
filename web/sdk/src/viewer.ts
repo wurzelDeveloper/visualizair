@@ -25,7 +25,8 @@ import { Plugins } from './plugin/plugins.ts';
 import { tintFlights } from './plugin/tint.ts';
 import { type Hit, Pointer } from './pointer.ts';
 import { effective, recurringPeriods } from './recurring.ts';
-import { type Insets, Stage } from './stage.ts';
+import type { Insets } from './fit.ts';
+import { Stage } from './stage.ts';
 import {
   type Box,
   cameraFor,
@@ -68,6 +69,8 @@ const KEPT_DETAILS = 50;
 const TILT_MS = 700;
 /** An area is searched only when time window and altitude band have rested for so long. */
 const SEARCH_DELAY_MS = 150;
+/** What somebody has drawn and just added should be seen well, and then about half as large as the map. */
+const OWN_FILE = { smallest: 150, farther: 1 };
 /** The flights on the map are counted this often while something moves. */
 const COUNT_INTERVAL_MS = 100;
 /** The automatic opacity comes this much closer to its goal: about two thirds of the way in this time. */
@@ -225,8 +228,13 @@ export class Viewer implements ViewerApi {
     this.aero = new Aero({
       ...{ api, store: this.store },
       style: () => this.look,
-      flyTo: (box) => this.stage?.flyTo(box, this.insets),
-      reveal: (box) => this.stage?.reveal(box, this.insets),
+      flyTo: (box, places) => {
+        const { mode, exaggeration } = this.store.get().view;
+        const scale = mode === '3d' ? exaggeration : 0;
+        const drawn = places?.map(([x, y, metres]) => [x, y, metres * scale] as const);
+        this.stage?.flyTo(box, this.insets, drawn);
+      },
+      reveal: (box) => this.stage?.reveal(box, this.insets, OWN_FILE),
       redraw: () => this.redraw(),
       onChange: () => this.emitter.emit('aero', this.aero),
       onError: (error, summary) => this.tell(error, summary),
@@ -805,7 +813,8 @@ export class Viewer implements ViewerApi {
     const { hit = null, x = 0, y = 0 } = hover ?? {};
     const index = hit?.kind === 'flight' ? hit.index : null;
     const row = hit?.kind === 'row' ? hit : null;
-    const procedures = hit?.kind === 'procedures' ? hit.procedures : null;
+    const found = hit && 'procedures' in hit ? hit.procedures : [];
+    const procedures = found.length > 0 ? found : null;
     const isNew =
       index !== this.hovered || row?.view !== this.hoveredRow?.view || row?.row !== this.hoveredRow?.row;
     const wasProcedure = this.hoversProcedure;
@@ -915,8 +924,9 @@ export class Viewer implements ViewerApi {
 
   middle(): [longitude: number, latitude: number] | null {
     const [width, height] = this.size();
-    const { top, right, bottom, left } = this.insets;
-    return this.stage?.placeAt((left + width - right) / 2, (top + height - bottom) / 2) ?? null;
+    // Without the left side: what covers it is the card that tells what is in the middle.
+    const { top, right, bottom } = this.insets;
+    return this.stage?.placeAt((width - right) / 2, (top + height - bottom) / 2) ?? null;
   }
 
   // ---------------------------------------------------------------- camera
