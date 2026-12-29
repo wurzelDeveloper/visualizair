@@ -95,8 +95,9 @@ jobs:
           - { system: ubuntu-24.04, browser: chromium }
           - { system: ubuntu-24.04, browser: firefox }
           - { system: windows-2025, browser: chromium }
-          # The engine of Safari. The Intel computers of GitHub lose their graphics again and again.
-          - { system: macos-15, browser: webkit }
+          # Skipped for now: the engine of Safari. GitHub often has no free ARM Mac, and then the job is cancelled after 15
+          # minutes. Its Intel Macs lose their graphics again and again.
+          # - { system: macos-15, browser: webkit }
     env:
       E2E_BROWSER: ${{ matrix.browser }}
     steps:

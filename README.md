@@ -55,9 +55,10 @@ visualizAIR only reads recordings, so live traffic is not supported.
 
 This is version 0.1.0, and it has limits that you should know:
 
-- **It is made on Linux, and used by hand only there.** On Windows and macOS, automatic tests cover the program and the
-  page after every change, on macOS in WebKit, the engine of Safari. Nobody has tried Safari itself or Docker Desktop
-  yet, so please [tell us](https://github.com/wurzelDeveloper/visualizair/issues) if something does not work there.
+- **It is made on Linux, and used by hand only there.** Automatic tests cover the program on Windows and macOS after
+  every change, and the page on Windows. On macOS the page was last tested on 29 December 2026, in WebKit, the engine
+  of Safari. Nobody has tried Safari itself or Docker Desktop yet, so please
+  [tell us](https://github.com/wurzelDeveloper/visualizair/issues) if something does not work there.
 - **A whole year at once moves slowly**, at about 20 pictures per second, so look at a month or some weekdays, or
   [at the density map first](docs/getting-started.md#what-to-know-with-a-lot-of-data).
 - **Movements are observed, not official.** An arrival that ends in a hole of the reception is only inferred, and is

@@ -933,7 +933,7 @@ imports `app`, so plugins do not depend on the page.
 
 | Open point | If it goes badly |
 |---|---|
-| Safari itself, and touch screens. After every change GitHub runs the Python tests on Linux, Windows and macOS, and the page in Chromium on Linux and Windows, in Firefox on Linux, and on macOS in WebKit, the engine of Safari. These computers have no real graphics card, and nobody has used the program by hand on Windows or macOS. All speed figures are from Chromium on one Linux laptop, in short runs. Firefox reached about the same speed in a few runs | Recommend a browser; use L2 while moving |
+| Safari itself, and touch screens. After every change GitHub runs the Python tests on Linux, Windows and macOS, and the page in Chromium on Linux and Windows and in Firefox on Linux. The page also passed in WebKit, the engine of Safari, on macOS on 2026-12-29, but that test is switched off for now because GitHub often has no free Mac for it. These computers have no real graphics card, and nobody has used the program by hand on Windows or macOS. All speed figures are from Chromium on one Linux laptop, in short runs. Firefox reached about the same speed in a few runs | Recommend a browser; use L2 while moving |
 | Speed on high-resolution screens, which have up to four times the pixels | The map already draws with fewer pixels while it moves; do the same in playback |
 | The real online maps of other providers. Tests use a small style of their own | The bundled map |
 | Inferred arrivals and departures in other regions, and at airfields with poor reception. Between small airfields a few kilometres apart, 5 to 8 % of them seem to be at the wrong one | They stay a list of their own; the thresholds stand together at the top of the plugin |
