@@ -126,12 +126,16 @@ class Imports:
         """The same for everything that is to be imported, also for what lies in chosen folders."""
         paths = list(dict.fromkeys(self.file(text) for text in texts))
         places, seen = list(paths), set()
+        # A link that leads back to them is the only kind that the engine never follows.
+        above = set.intersection(*({path, *path.parents} for path in paths)) if paths else set()
         while places:
             place = places.pop()
             if place in seen:
                 continue
             seen.add(place)
             for here, folders, names in os.walk(place):  # nothing if it is a file
+                if place not in paths:  # behind a link. The engine passes over hidden folders, too.
+                    folders[:] = [name for name in folders if not is_hidden(Path(here, name))]
                 links = [name for name in (*folders, *names) if os.path.islink(os.path.join(here, name))]
                 for name in [name for name in folders if is_junction(os.path.join(here, name))]:
                     folders.remove(name)  # Python would go in there. The engine does not.
@@ -145,7 +149,7 @@ class Imports:
                         raise Refused(
                             403, f"{inside} is a link to a place from which files cannot be imported."
                         )
-                    if os.path.islink(inside):  # the engine may follow it, and there may be more links in it
+                    if os.path.islink(inside) and target not in above:  # there may be more links in it
                         places.append(target)
         return paths
 

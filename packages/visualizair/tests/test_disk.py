@@ -96,6 +96,15 @@ def test_links_to_recordings_elsewhere(tmp_path):
     assert len(vz.import_tracks(top, tmp_path / "out").flights.fetchall()) == 2
 
 
+def test_a_dataset_in_the_folder_does_not_uncover_hidden_files(tmp_path):
+    top = tmp_path / "data"
+    for name in ("a.synthetic", ".b.synthetic", ".old/c.synthetic", "day/.d.synthetic"):
+        write_points(top / name, track())
+    vz.import_tracks(top / "a.synthetic", top / "earlier")
+    assert inputs.expand_paths(top) == [top / "a.synthetic", top / "day"]
+    assert inputs.expand_paths(top / ".old") == [top / ".old"]  # what the user names counts
+
+
 @pytest.fixture
 def hide(monkeypatch):
     """Hides something as the system does. Linux has no such mark, so there only the rest can be tested."""

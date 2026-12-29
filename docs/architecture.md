@@ -914,7 +914,7 @@ web/
 docs/                     this text, and the documents for users
 docker/                   the image, and a script that uses it like a person
 scripts/                  build all packages, check versions and content
-.github/workflows/        tests on every push; the draft of a release for a tag
+.github/workflows/        tests of every pull request and of main; the draft of a release for a tag
 ```
 
 **The example day** takes the place of the samples of OpenSky that were planned, because they are no longer public. It

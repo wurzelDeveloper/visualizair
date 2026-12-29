@@ -73,7 +73,9 @@ def _without_datasets(path: Path) -> list[Path]:
         return [path]
     if path in datasets:
         return []
-    children = [child for child in sorted(path.iterdir()) if not is_companion(child.name)]
+    # From here on each of them counts as named by the user, so what is hidden has to go now.
+    children = [child for child in sorted(path.iterdir()) if not child.name.startswith(".")]
+    children = [child for child in children if not is_companion(child.name)]
     children = [child for child in children if not (child.is_dir() and _is_left_out(child))]
     return [kept for child in children for kept in _without_datasets(child)]
 

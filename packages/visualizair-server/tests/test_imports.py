@@ -350,7 +350,15 @@ def test_links_behind_a_link_lead_nowhere_either(tree):
     (linked / "back").symlink_to(chosen)  # a circle must not be followed forever
     allowed = Imports.allowed(tree, [], True, [tree])
     assert allowed.files([str(chosen)]) == [chosen]
-    (linked / "out").symlink_to(tree.parent / "home2")
+    (linked / ".venv").mkdir()  # nothing in there is imported
+    (linked / ".venv" / "python").symlink_to(tree.parent / "home2" / "key")
+    (chosen / "above").symlink_to(tree)  # with the link "outside" somewhere in it, but nobody goes there
+    assert allowed.files([str(chosen)]) == [chosen]
+    (tree / "disk" / "day").mkdir(parents=True)
+    (tree / "disk" / "day" / "up").symlink_to(tree / "disk")  # this one leads to something new
+    (chosen / "disk").symlink_to(tree / "disk" / "day")
+    assert allowed.files([str(chosen)]) == [chosen]
+    (tree / "disk" / "out").symlink_to(tree.parent / "home2")
     with pytest.raises(Refused, match="out is a link to a place"):
         allowed.files([str(chosen)])
 
