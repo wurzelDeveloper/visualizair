@@ -1,13 +1,12 @@
 # Spike data: test data sets for the viewer measurements
 
-All paths below are under
-`spike/data` (called `DATA` here).
-Machine-readable index of everything: `DATA/out/manifest.json`.
+This report describes the data sets that were made for measuring the viewer. All paths below are under `spike/data`,
+called `DATA` here, and `DATA/out/manifest.json` is a machine-readable index of everything.
 
 ## 1. What exists
 
-Three base data sets, all for the box lon 5.5..15.5, lat 47..55.5 and one UTC day
-(day origin `2026-09-18T00:00:00Z`, epoch 1789689600):
+There are three base data sets, all for the box lon 5.5..15.5, lat 47..55.5 and for one UTC day, whose origin is
+`2026-09-18T00:00:00Z` (epoch 1789689600):
 
 | Name | What it is | Flights | L0 points | L1 (5 s) | L2 (30 s + turns) |
 |---|---|---:|---:|---:|---:|
@@ -15,33 +14,34 @@ Three base data sets, all for the box lon 5.5..15.5, lat 47..55.5 and one UTC da
 | `synth` | synthetic country-day, 1 Hz | 17,000 | 40,137,535 | 8,054,781 | 1,543,174 |
 | `real1hz` | the `real` flights linearly interpolated to 1 Hz. **Not measured positions.** | 20,306 | 45,886,279 | 9,209,711 | 1,829,231 |
 
-`real1hz` was not asked for. I added it because one real day has only 6.0M points, so it cannot
-supply a 10M render set, and because real route geometry at country-day density is a better
-overdraw test than the synthetic set alone. Treat it as synthetic density on real geometry.
+`real1hz` was not asked for. I added it for two reasons: one real day has only 6.0M points, so it cannot supply a 10M
+render set, and real route geometry at country-day density is a better overdraw test than the synthetic set alone. Treat
+it as synthetic density on real geometry.
 
-A real ADS-B day **was** obtained. No frame rates are in this report; this step renders nothing
-in a browser. Two sanity plots were drawn with matplotlib from the render files and I looked at both:
-`DATA/out/real/check_real_L2_full.png` and `DATA/out/synth/check_synth_L2_full.png`
-(runway finals, parallel runways at Munich, departure and arrival flows are visible in both).
+A real ADS-B day **was** obtained. This report has no frame rates, because this step renders nothing in a browser. I did
+draw two sanity plots with matplotlib from the render files, `DATA/out/real/check_real_L2_full.png` and
+`DATA/out/synth/check_synth_L2_full.png`, and looked at both. The runway finals, the parallel runways at Munich and the
+departure and arrival flows are visible in each of them.
 
 ## 2. Real data (adsb.lol)
 
-**Source.** GitHub releases of `adsblol/globe_history_2026`, tag `v2026.09.18-planes-readsb-prod-0`
-(a Friday in September, chosen as an ordinary busy day). Three split tar parts, 4,182,962,176 bytes in total.
+The data comes from the GitHub releases of `adsblol/globe_history_2026`, tag `v2026.09.18-planes-readsb-prod-0`. The day
+is a Friday in September, chosen as an ordinary busy day, and it is stored in three split tar parts with 4,182,962,176
+bytes in total.
 
-**Licence.** The repository README says the database is under the Open Database License 1.0.
-The tar itself starts with a file `LICENSE-cc0.txt` (CC0 1.0 text). I did not resolve which
-applies; attribute adsb.lol and treat it as ODbL until someone checks.
+There are two statements about the licence. The repository README says that the database is under the Open Database
+License 1.0, but the tar itself starts with a file `LICENSE-cc0.txt` (CC0 1.0 text). I did not resolve which applies, so
+attribute adsb.lol and treat the data as ODbL until someone checks.
 
-**Download.** The link ran at roughly 1.5 to 2.8 MB/s in total, regardless of how many connections
-were open (tested with four extra range requests). The first 972,340,224 bytes of the tar are
-48 `heatmap/*.bin.ttf` files and two `acas` files, which this task does not need. I walked the tar headers with
-HTTP range requests to find where `./traces/` starts and downloaded only bytes 972,340,224 to the end:
-3,210,621,952 bytes kept, plus about 89 MB of heatmap fetched before I stopped that part and about 10 MB of probes.
-Wall time from first request to last byte: 1,268 s (21 min). The tar parts were deleted after parsing.
+During the download, the link ran at roughly 1.5 to 2.8 MB/s in total, regardless of how many connections were open
+(tested with four extra range requests). The first 972,340,224 bytes of the tar are 48 `heatmap/*.bin.ttf` files and two
+`acas` files, which this task does not need. I therefore walked the tar headers with HTTP range requests to find where
+`./traces/` starts, and downloaded only bytes 972,340,224 to the end. That makes 3,210,621,952 bytes kept, plus about
+89 MB of heatmap fetched before I stopped that part and about 10 MB of probes. The wall time from the first request to
+the last byte was 1,268 s (21 min), and the tar parts were deleted after parsing.
 
-**Parse.** `scripts/parse_traces.py` reads the tar as a byte stream (no extraction), gunzips each
-`trace_full_<icao>.json`, and keeps points in the box. 18 worker processes, 18.7 s.
+The script `scripts/parse_traces.py` reads the tar as a byte stream without extracting it, gunzips each
+`trace_full_<icao>.json` and keeps the points in the box. With 18 worker processes this took 18.7 s.
 
 | | |
 |---|---:|
@@ -54,7 +54,8 @@ Wall time from first request to last byte: 1,268 s (21 min). The tar parts were 
 | Flights with a single point (kept in L0, dropped from render files) | 233 |
 | Points carrying the readsb "new leg" flag (`flags & 2`), for comparison | 5,031 |
 
-**Sampling interval. It is not 1 Hz.** Time between consecutive points inside a flight (5,981,782 intervals):
+**The sampling interval is not 1 Hz.** This is the time between consecutive points inside a flight, over 5,981,782
+intervals:
 
 | mean | p01 | p10 | p25 | median | p75 | p90 | p95 | p99 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -75,22 +76,21 @@ Wall time from first request to last byte: 1,268 s (21 min). The tar parts were 
 | 20.5 to 30.5 s | 0.4 % |
 | 30.5 to 600 s | 0.7 % |
 
-The distribution has a hard edge just under 20 s and is denser where the aircraft is manoeuvring:
-median 2.96 s below 10,000 ft, median 13.3 s above FL200 (p75 19.7 s). That fits a trace writer that
-stores a point at least every 20 s and extra points on change. The 20 s is read off the data, not
-from adsb.lol's configuration; the earlier research note said 30 s (the readsb default).
-Only 21 % of intervals are 1.5 s or shorter.
+The distribution has a hard edge just under 20 s, and it is denser where the aircraft is manoeuvring: the median is
+2.96 s below 10,000 ft but 13.3 s above FL200 (p75 19.7 s). That fits a trace writer that stores a point at least every
+20 s and extra points on change. I read the 20 s off the data and not from adsb.lol's configuration, and the earlier
+research note said 30 s, which is the readsb default. Only 21 % of intervals are 1.5 s or shorter.
 
-**Consequence for scale.** A real Germany-box day from this source is 6.0M points, not 4e7.
-The sum of flight durations is 45.9M seconds, so the same flights at a true 1 Hz would be about 4.6e7
-points (that is exactly what `real1hz` is). The 4e7 estimate for a 1 Hz country-day is therefore the right order
-of magnitude for this box, with the caveat that this box is larger than Germany and includes
-7,621 low-level local flights (general aviation, helicopters) that IFR statistics do not count.
+This has a consequence for the scale: a real Germany-box day from this source is 6.0M points, not 4e7. The sum of flight
+durations is 45.9M seconds, so the same flights at a true 1 Hz would be about 4.6e7 points, which is exactly what
+`real1hz` is. The 4e7 estimate for a 1 Hz country-day is therefore the right order of magnitude for this box. The caveat
+is that this box is larger than Germany and includes 7,621 low-level local flights (general aviation, helicopters) that
+IFR statistics do not count.
 
-**Categories (heuristic, from barometric altitude only).** 4 `local_low_level`: never above 10,000 ft.
-Otherwise the first and last point of the flight are tested for "below 6,000 ft or on ground":
-both low is 3 `domestic`, first only is 1 `departure`, last only is 2 `arrival`, neither is 0 `overflight`.
-Coverage gaps and the box edge make this approximate.
+The categories are a heuristic that uses only barometric altitude. A flight that never goes above 10,000 ft is 4
+`local_low_level`. For all others, the first and last point are tested for "below 6,000 ft or on ground": if both are
+low the flight is 3 `domestic`, if only the first is low it is 1 `departure`, if only the last is low it is 2 `arrival`,
+and if neither is low it is 0 `overflight`. Coverage gaps and the box edge make this approximate.
 
 | Category | Flights | L0 points |
 |---|---:|---:|
@@ -100,56 +100,65 @@ Coverage gaps and the box edge make this approximate.
 | 3 domestic | 956 | 604,063 |
 | 4 local_low_level | 7,621 | 1,704,968 |
 
-**Quirks kept in L0.** 728,764 rows have no barometric altitude (723,698 are on the ground);
-398 points from 37 flights are above 60,000 ft (maximum 124,200 ft: balloons or bad decodes);
-ground speed is null on 250,207 rows and track on 788,161; 10,609 rows have no callsign.
-Position source: `adsb_icao` 5,199,927, `mlat` 627,014, `adsb_icao_nt` 175,387.
-One aircraft reports all day (15,333 points in one flight).
+L0 keeps the quirks of the source:
+
+- 728,764 rows have no barometric altitude, and 723,698 of them are on the ground.
+- 398 points from 37 flights are above 60,000 ft, with a maximum of 124,200 ft. These are balloons or bad decodes.
+- Ground speed is null on 250,207 rows and track on 788,161, and 10,609 rows have no callsign.
+- The position source is `adsb_icao` for 5,199,927 points, `mlat` for 627,014 and `adsb_icao_nt` for 175,387.
+- One aircraft reports all day, which gives 15,333 points in one flight.
 
 ## 3. Synthetic data
 
-`scripts/gen_synth.py`, seed 20260918, 20 processes, 3.1 s to generate 40,137,535 points.
-I generated **17,000 flights, not 15,000**: with realistic time in the box (mean 39 min) 15,000 flights
+The synthetic day comes from `scripts/gen_synth.py` with seed 20260918, which generated 40,137,535 points in 3.1 s with
+20 processes. I generated **17,000 flights, not 15,000**: with realistic time in the box (mean 39 min), 15,000 flights
 give 3.5e7 points, and I judged the 4e7 point total to matter more for this spike than the flight count.
 
-- **Airports.** 31 airports inside the box at their real coordinates and elevations (22 German, plus Zurich,
-  Prague, Luxembourg, Basel, Salzburg, Strasbourg, Maastricht, Innsbruck, Szczecin), weighted by approximate
-  daily movements (Frankfurt 1250, Munich 900, Zurich 720, Berlin 520, Duesseldorf 450, Prague 400,
-  Cologne 340, Hamburg 330, Stuttgart 260, ...). 90 exterior airports at real coordinates as origins and destinations.
-  Coordinates, runway headings and weights were typed from memory, not loaded from a database.
-- **Mix.** 43 % overflights (7,310), 24 % international departures (4,080), 24 % international arrivals (4,080),
-  9 % domestic (1,530). Overflights follow the great circle between two exterior airports that crosses the box;
-  pairs are drawn by weight with a distance penalty. Long haul only from the hubs.
-- **Routes.** En-route points are pulled onto 64 fixed airway nodes (approximate navaid positions) when within 28 km,
-  so flows converge and bend at nodes. Per-flight lateral offsets of about 1 km keep bundles from collapsing to one line.
-- **Departures.** Roll along the runway heading, straight out 3 to 8 km, turn to one of six departure gates at 45 km.
-  Frankfurt, Hamburg, Cologne and Zurich have a second departure runway.
-- **Arrivals.** One of four corner-post fixes at 55 km (40 km at small airports), then base or downwind plus base,
-  then a 9 to 26 km final on the extended centreline with a 3 degree glide path, then rollout. Parallel runways at
-  Frankfurt, Munich, Berlin, Duesseldorf, Hanover and Leipzig. 7 % of daytime arrivals at the four largest airports fly 1 to 3
-  racetrack holds. Each airport has one landing direction for the day; 30 % of airports reverse it once.
-- **Kinematics.** Fillet turns (radius 12 km en route, about 3 km in the terminal area). Altitude is the minimum of
-  a climb profile over distance from the origin, the cruise level (by distance, east/west parity) and the descent
-  profile over distance to the destination. Ground speed follows altitude, approach speed limits and a westerly wind.
-  Samples are at integer seconds. Altitude is rounded to 25 ft, positions to 1e-6 degrees with 3 m noise.
-- **Time of day.** A diurnal profile with a night trough (local time is UTC+2); flights are clipped to the day.
+- **Airports.** There are 31 airports inside the box, at their real coordinates and elevations: 22 German ones, plus
+  Zurich, Prague, Luxembourg, Basel, Salzburg, Strasbourg, Maastricht, Innsbruck and Szczecin. They are weighted by
+  approximate daily movements (Frankfurt 1250, Munich 900, Zurich 720, Berlin 520, Duesseldorf 450, Prague 400, Cologne
+  340, Hamburg 330, Stuttgart 260, ...). Another 90 exterior airports, also at real coordinates, serve as origins and
+  destinations. Coordinates, runway headings and weights were typed from memory, not loaded from a database.
+- **Mix.** The flights are 43 % overflights (7,310), 24 % international departures (4,080), 24 % international arrivals
+  (4,080) and 9 % domestic (1,530). Overflights follow the great circle between two exterior airports that crosses the
+  box. The pairs are drawn by weight with a distance penalty, and long haul is flown only from the hubs.
+- **Routes.** En-route points within 28 km of one of 64 fixed airway nodes (approximate navaid positions) are pulled
+  onto it, so flows converge and bend at nodes. Per-flight lateral offsets of about 1 km keep bundles from collapsing to
+  one line.
+- **Departures.** An aircraft rolls along the runway heading, flies straight out for 3 to 8 km and turns to one of six
+  departure gates at 45 km. Frankfurt, Hamburg, Cologne and Zurich have a second departure runway.
+- **Arrivals.** An aircraft comes in over one of four corner-post fixes at 55 km (40 km at small airports) and flies
+  base, or downwind plus base. After that come a 9 to 26 km final on the extended centreline with a 3 degree glide path,
+  and the rollout. Frankfurt, Munich, Berlin, Duesseldorf, Hanover and Leipzig have parallel runways. At the four
+  largest airports, 7 % of daytime arrivals fly 1 to 3 racetrack holds. Each airport has one landing direction for the
+  day, which 30 % of airports reverse once.
+- **Kinematics.** Turns are fillets with a radius of 12 km en route and about 3 km in the terminal area. Altitude is the
+  minimum of three things: a climb profile over distance from the origin, the cruise level (by distance, east/west
+  parity) and the descent profile over distance to the destination. Ground speed follows altitude, approach speed limits
+  and a westerly wind. Samples are at integer seconds, with altitude rounded to 25 ft and positions to 1e-6 degrees with
+  3 m noise.
+- **Time of day.** Traffic follows a diurnal profile with a night trough (local time is UTC+2), and flights are clipped
+  to the day.
 
-**Where it differs from the real day** (compare the two check plots): en-route traffic is more concentrated on
-corridors than real free-route traffic, so en-route overdraw is heavier than real; terminal patterns are cleaner;
-there is no general aviation, no taxiing beyond the runway, no coverage gaps and no outliers; every flight has its
-own icao24. Segment counts around Frankfurt at L2 are similar (128,116 synthetic, 135,496 real, same window).
+**The synthetic day differs from the real one** in several ways, which you can see by comparing the two check plots.
+En-route traffic is more concentrated on corridors than real free-route traffic, so en-route overdraw is heavier than
+real, and terminal patterns are cleaner. There is no general aviation, no taxiing beyond the runway, no coverage gaps
+and no outliers, and every flight has its own icao24. Segment counts around Frankfurt at L2 are similar, with 128,116
+synthetic and 135,496 real ones in the same window.
 
 ## 4. Levels (Parquet, zstd)
 
-Written by `scripts/build.py` with DuckDB 2.0.1, 20 threads, on tmpfs.
+The levels were written by `scripts/build.py` with DuckDB 2.0.1, using 20 threads, on tmpfs. All three have the same
+sort.
 
-- **L0** raw points, sorted by `bucket` (10-minute bucket, `floor(t/600)`), `flight_id`, `t`. Row groups of 122,880 rows.
-- **L1** from L0: the first sample of each 5 s bin (bins aligned to the day origin, so all flights share sample times)
-  plus the first and last point of each flight. Same sort.
-- **L2** from L1: the first sample of each 30 s bin, plus first and last point, plus turn keep-points. A keep-point is
-  added each time the accumulated track change passes another 10 degrees; track change between consecutive L1 samples
-  only counts while the turn rate is at least 0.3 deg/s, the aircraft is airborne and ground speed is at least 50 kt.
-  Column `turn_keep` marks the points kept for that reason only. Same sort.
+- **L0** has the raw points, sorted by `bucket` (10-minute bucket, `floor(t/600)`), `flight_id` and `t`, in row groups
+  of 122,880 rows.
+- **L1** is made from L0. It has the first sample of each 5 s bin, plus the first and last point of each flight. The
+  bins are aligned to the day origin, so all flights share sample times.
+- **L2** is made from L1. It has the first sample of each 30 s bin, plus first and last point, plus turn keep-points. A
+  keep-point is added each time the accumulated track change passes another 10 degrees. Track change between consecutive
+  L1 samples only counts while the turn rate is at least 0.3 deg/s, the aircraft is airborne and ground speed is at
+  least 50 kt. The column `turn_keep` marks the points kept for that reason only.
 
 | Set | Level | Rows | Bytes | Bytes/row | Row groups | Build time |
 |---|---|---:|---:|---:|---:|---:|
@@ -163,35 +172,42 @@ Written by `scripts/build.py` with DuckDB 2.0.1, 20 threads, on tmpfs.
 | real1hz | L1 | 9,209,711 | 145,262,024 | 15.8 | 75 | 1.64 s |
 | real1hz | L2 | 1,829,231 (260,414 turn keep-points) | 34,128,884 | 18.7 | 15 | 0.95 s |
 
-Build time is one `COPY (SELECT ... ORDER BY ...) TO parquet` each: L0 includes the join to the flight table and the
-sort; L1 and L2 read the previous level's Parquet. L1 barely thins the real set (6.0M to 4.2M) because the real
-sampling is already sparse.
+Each build time is that of one `COPY (SELECT ... ORDER BY ...) TO parquet`. For L0 it includes the join to the flight
+table and the sort, while L1 and L2 read the previous level's Parquet. L1 barely thins the real set (6.0M to 4.2M)
+because the real sampling is already sparse.
 
-Files: `DATA/out/<set>/<set>_L0.parquet`, `<set>_L1_5s.parquet`, `<set>_L2_30s_turn.parquet`.
+The files are `DATA/out/<set>/<set>_L0.parquet`, `<set>_L1_5s.parquet` and `<set>_L2_30s_turn.parquet`.
 
-Columns (all three levels): `bucket` SMALLINT, `flight_id` INTEGER, `ts` TIMESTAMP WITH TIME ZONE (UTC instant),
-`t` DOUBLE (seconds since day origin), `icao24` VARCHAR, `callsign` VARCHAR, `lat` DOUBLE, `lon` DOUBLE,
+All three levels have these columns: `bucket` SMALLINT, `flight_id` INTEGER, `ts` TIMESTAMP WITH TIME ZONE (UTC
+instant), `t` DOUBLE (seconds since day origin), `icao24` VARCHAR, `callsign` VARCHAR, `lat` DOUBLE, `lon` DOUBLE,
 `alt_ft` FLOAT (barometric; null in `real` on the ground or when missing), `on_ground` BOOLEAN, `gs_kt` FLOAT,
-`track_deg` FLOAT, `vrate_fpm` FLOAT. `real` adds `alt_geom_ft` FLOAT, `flags` UTINYINT (readsb trace flags), `src` VARCHAR.
-L2 adds `turn_keep` BOOLEAN.
+`track_deg` FLOAT and `vrate_fpm` FLOAT. `real` adds `alt_geom_ft` FLOAT, `flags` UTINYINT (readsb trace flags) and
+`src` VARCHAR, and L2 adds `turn_keep` BOOLEAN.
 
-Checked for every level file: rows are in (`bucket`, `flight_id`, `t`) order with zero violations, `bucket` matches `t`,
-144 buckets, time strictly increasing inside each flight, compression ZSTD.
+Every level file was checked. The rows are in (`bucket`, `flight_id`, `t`) order with zero violations, `bucket` matches
+`t`, there are 144 buckets, time is strictly increasing inside each flight, and the compression is ZSTD.
 
-**Per-flight summary** `DATA/out/<set>/<set>_flights.parquet`, one row per flight, `flight_id` assigned in order of first
-appearance: `flight_id`, `icao24`, `callsign`, `category`, `category_name`, `ts_start`, `ts_end`, `t_start`, `t_end`,
-`duration_s`, `n_l0`, `n_l1`, `n_l2`, `n_l2_turn_keep`, `mean_dt_s`, `path_km` (haversine over L1), `lon_min`, `lon_max`,
-`lat_min`, `lat_max`, `alt_min_ft`, `alt_max_ft`, `first_lon`, `first_lat`, `last_lon`, `last_lat`; plus `origin`,
-`destination`, `cruise_fl`, `hold_laps` for `synth` and `registration`, `typecode`, `n_leg_flags` for `real` and `real1hz`.
-Sizes: real 2,127,394 bytes, synth 1,477,091, real1hz 1,917,219.
+The **per-flight summary** `DATA/out/<set>/<set>_flights.parquet` has one row per flight, with `flight_id` assigned in
+order of first appearance. Its columns are `flight_id`, `icao24`, `callsign`, `category`, `category_name`, `ts_start`,
+`ts_end`, `t_start`, `t_end`, `duration_s`, `n_l0`, `n_l1`, `n_l2`, `n_l2_turn_keep`, `mean_dt_s`, `path_km` (haversine
+over L1), `lon_min`, `lon_max`, `lat_min`, `lat_max`, `alt_min_ft`, `alt_max_ft`, `first_lon`, `first_lat`, `last_lon`
+and `last_lat`. For `synth` there are also `origin`, `destination`, `cruise_fl` and `hold_laps`, and for `real` and
+`real1hz` also `registration`, `typecode` and `n_leg_flags`. The file has 2,127,394 bytes for real, 1,477,091 for synth
+and 1,917,219 for real1hz.
 
-Points per flight at L0 (p10 / median / p90): real 20 / 236 / 573; synth 949 / 2,373 / 3,629; real1hz 258 / 2,100 / 3,946.
-Busiest 10-minute bucket: real 72,640 points from 1,160 flights; synth 441,070 from 905; real1hz 539,046 from 1,123.
+The sets differ in how many points a flight has at L0 and in how full the busiest 10-minute bucket is:
+
+| Set | Points per flight, p10 / median / p90 | Busiest 10-minute bucket |
+|---|---|---|
+| real | 20 / 236 / 573 | 72,640 points from 1,160 flights |
+| synth | 949 / 2,373 / 3,629 | 441,070 points from 905 flights |
+| real1hz | 258 / 2,100 / 3,946 | 539,046 points from 1,123 flights |
 
 ## 5. Render-ready Arrow files
 
-Directory `DATA/out/<set>/render/`. Arrow IPC **file** format, no body compression, **one record batch per file**,
-one row per flight, rows ordered by `flight_id`. Flights with fewer than two vertices are left out.
+The files for rendering are in the directory `DATA/out/<set>/render/`. They use the Arrow IPC **file** format without
+body compression, with **one record batch per file** and one row per flight, ordered by `flight_id`. Flights with fewer
+than two vertices are left out.
 
 ### Exact layout
 
@@ -207,7 +223,7 @@ one row per flight, rows ordered by `flight_id`. Flights with fewer than two ver
 | `timestamps` | `List<float32>`, not null | seconds since day origin, child field `t`; same offsets as `positions` |
 | `alt_ft` | `List<float32>`, not null | barometric altitude in feet, child field `alt_ft`; same offsets |
 
-As pyarrow prints it:
+This is the same schema as pyarrow prints it:
 
 ```
 flight_id: int32 not null
@@ -222,24 +238,25 @@ timestamps: list<t: float not null> not null
 alt_ft: list<alt_ft: float not null> not null
 ```
 
-- The flat coordinate buffer is `positions.values.values`: `3 * n_vertices_total` float32, interleaved x, y, z.
-  The three list columns have identical offset buffers.
-- 20 bytes per vertex (12 + 4 + 4) plus about 50 bytes per flight.
+- The flat coordinate buffer is `positions.values.values`, with `3 * n_vertices_total` float32 values, interleaved x, y,
+  z. The three list columns have identical offset buffers.
+- A vertex takes 20 bytes (12 + 4 + 4), and a flight about 50 bytes on top of that.
 - Altitude in `positions` is `alt_ft * 0.3048`. Where `real` has no altitude, the value is filled from the previous
-  valid point of the flight, else the next, else 0, so ground points sit near field elevation. No NaN anywhere (asserted).
-  The real outliers above 60,000 ft are **not** removed; clamp z in the viewer if they disturb a 3D view.
-- float32 resolution: about 0.4 m in latitude and 0.1 m in longitude here, and 1/128 s for time late in the day.
-  Time stays strictly increasing inside every flight after the cast (checked).
-- No GeoArrow extension metadata is set, because GeoArrow specifies float64 coordinates. The nesting and child
-  names match a GeoArrow linestring otherwise.
-- Schema metadata keys: `dataset`, `level`, `description`, `day_origin_epoch_s`, `day_origin_iso`, `n_flights`,
-  `n_vertices`, `bbox_lon_lat`, `category_names` (JSON), `positions`, `timestamps`.
+  valid point of the flight, else from the next, else with 0, so ground points sit near field elevation. There is no NaN
+  anywhere (asserted). The real outliers above 60,000 ft are **not** removed, so clamp z in the viewer if they disturb a
+  3D view.
+- The resolution of float32 is about 0.4 m in latitude and 0.1 m in longitude here, and 1/128 s for time late in the
+  day. Time stays strictly increasing inside every flight after the cast (checked).
+- No GeoArrow extension metadata is set, because GeoArrow specifies float64 coordinates. Otherwise the nesting and child
+  names match a GeoArrow linestring.
+- The schema metadata has the keys `dataset`, `level`, `description`, `day_origin_epoch_s`, `day_origin_iso`,
+  `n_flights`, `n_vertices`, `bbox_lon_lat`, `category_names` (JSON), `positions` and `timestamps`.
 
 ### Files
 
-"Subset" means: one fixed random permutation of the flight ids (numpy `default_rng(42)`); the subset is the shortest
-prefix of that permutation whose vertex total at the chosen level reaches the target. The level is the coarsest one
-whose full size reaches the target. Subsets of one set are nested.
+The subsets in this table all come from one fixed random permutation of the flight ids (numpy `default_rng(42)`). A
+"subset" is the shortest prefix of that permutation whose vertex total at the chosen level reaches the target, and the
+level is the coarsest one whose full size reaches the target. Subsets of one set are therefore nested.
 
 | File | Level | How built | Flights | Vertices | Bytes | Build |
 |---|---|---|---:|---:|---:|---:|
@@ -267,19 +284,19 @@ whose full size reaches the target. Subsets of one set are nested.
 | `real1hz_L1_full.arrow` | L1 | all flights | 20,288 | 9,209,693 | 185,190,546 | 0.48 s |
 | `real1hz_r10M_L0_subset.arrow` | L0 (1 Hz, interpolated) | first 4,395 flights | 4,390 | 9,999,162 | 200,202,178 | 0.58 s |
 
-For the synthetic set each of 2M, 5M and 10M comes in two shapes on purpose: few flights with dense vertices
-(`*_subset`) and all flights with sparser vertices (`*_all_*`). The viewer's country overview is the second shape.
-Longest single path: 262 vertices in `synth_L2_full`, 2,881 in `real_L2_full`, 86,397 in `real1hz_r10M_L0_subset`
-(the aircraft that reports all day).
+For the synthetic set, each of the sizes 2M, 5M and 10M comes in two shapes on purpose: few flights with dense vertices
+(`*_subset`) and all flights with sparser vertices (`*_all_*`). The viewer's country overview is the second shape. The
+longest single path has 262 vertices in `synth_L2_full`, 2,881 in `real_L2_full` and 86,397 in `real1hz_r10M_L0_subset`,
+where it is the aircraft that reports all day.
 
-Every render file was re-opened with pyarrow and checked: one record batch, the three list columns share offsets,
-`n_vertices` matches the offsets, at least two vertices per flight, all coordinates finite and inside the box
-(synthetic points can be up to about 10 m outside it because noise is added after clipping).
-Nothing was read with Arrow JS or in a browser; that is for the next step.
+Every render file was re-opened with pyarrow and checked. Each has one record batch, the three list columns share
+offsets, `n_vertices` matches the offsets, every flight has at least two vertices, and all coordinates are finite and
+inside the box. The only exception is that synthetic points can be up to about 10 m outside it, because noise is added
+after clipping. Nothing was read with Arrow JS or in a browser, which is left for the next step.
 
 ## 6. Build times, end to end
 
-Wall time on this laptop (22 threads, tmpfs), each measured once.
+The table gives the wall time on this laptop (22 threads, tmpfs), with each step measured once.
 
 | Step | Time |
 |---|---:|
@@ -292,9 +309,12 @@ Wall time on this laptop (22 threads, tmpfs), each measured once.
 | real1hz: interpolate to 45.9M points | 9.2 s |
 | real1hz: L0 + L1 + L2 + summary + 6 render files | 6.9 s |
 
-Versions: Python 3.14.11, DuckDB 2.0.1, PyArrow 27.0.0, NumPy 2.5.5, orjson 3.13.0 (Polars 2.2.0 installed, not used).
+The versions were Python 3.14.11, DuckDB 2.0.1, PyArrow 27.0.0, NumPy 2.5.5 and orjson 3.13.0. Polars 2.2.0 was
+installed but not used.
 
 ## 7. Reproduce
+
+These commands build all three sets and check them:
 
 ```
 PY=DATA/env/bin/python
@@ -308,14 +328,15 @@ $PY -I scripts/build.py real1hz STAGE/real1hz OUT/real1hz 1789689600
 $PY -I scripts/verify.py OUT/<set> <set>
 ```
 
-The real pipeline's intermediate files are kept: `DATA/out/real/source/parsed_box/` (in-box points as parsed, 166 MB)
-and `DATA/out/real/source/stage_points/`. Interval statistics: `DATA/out/real/real_stats.json`.
-Synthetic generator settings and the per-airport runway direction: `DATA/out/synth/gen_stats.json`.
+The intermediate files of the real pipeline are kept in `DATA/out/real/source/parsed_box/` (in-box points as parsed,
+166 MB) and `DATA/out/real/source/stage_points/`. The interval statistics are in `DATA/out/real/real_stats.json`, and
+`DATA/out/synth/gen_stats.json` has the settings of the synthetic generator and the runway direction of each airport.
 
 ## 8. Housekeeping
 
-- Disk: `DATA` is 5.2 GB (4.6 GB data, 0.57 GB Python environment). The downloaded tar parts are deleted.
-- Nothing was installed or pulled outside `DATA`: no container images, no browsers, no system packages.
-  The uv cache was kept inside `DATA` and removed afterwards.
-- No servers, browsers or containers were started. No processes are left running.
-- Outside requests went only to GitHub (release assets, API, raw README), PyPI and the documentation lookup, with a generic user agent.
+- `DATA` takes 5.2 GB of disk (4.6 GB data, 0.57 GB Python environment). The downloaded tar parts are deleted.
+- Nothing was installed or pulled outside `DATA`: no container images, no browsers, no system packages. The uv cache was
+  kept inside `DATA` and removed afterwards.
+- No servers, browsers or containers were started, and no processes are left running.
+- Outside requests went only to GitHub (release assets, API, raw README), PyPI and the documentation lookup, with a
+  generic user agent.

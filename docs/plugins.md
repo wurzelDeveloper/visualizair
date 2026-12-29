@@ -1,12 +1,12 @@
 # Write a plugin
 
 A plugin adds your own analysis to visualizAIR: some Python and SQL that turns flights into tables, charts and layers on
-the map. You need to know Python. You do not need to know anything about web pages.
+the map. You need to know Python, but nothing about web pages.
 
-You can work in a notebook, in the shell or in the page, with the same code. All examples below run as they are; replace
-`my-data` with the folder of your dataset. [Getting started](getting-started.md) shows how to get one: an invented day in
-one command, or your own files. With Docker, your plugins belong in the folder that you mount at
-[`/plugins`](docker.md#plugins-and-style).
+The same code works in a notebook, in the shell and in the page. All examples below run as they are, once you have
+replaced `my-data` with the folder of your dataset. If you have none yet, [Getting started](getting-started.md) shows
+how to get one, either an invented day in one command or your own files. With Docker, your plugins belong in the folder
+that you mount at [`/plugins`](docker.md#plugins-and-style).
 
 1. [Your first plugin](#your-first-plugin)
 2. [Try it in a notebook](#try-it-in-a-notebook)
@@ -25,7 +25,7 @@ one command, or your own files. With Docker, your plugins belong in the folder t
 
 ## Your first plugin
 
-A plugin is a folder with a file `plugin.py`. Make a folder `aircraft-types` and put this into it:
+A plugin is a folder with a file `plugin.py`. For your first one, make a folder `aircraft-types` and put this into it:
 
 ```python
 # aircraft-types/plugin.py
@@ -49,41 +49,41 @@ def count(ctx: vz.Context) -> vz.Result:
     return vz.Result(tables=[types])
 ```
 
-Check it. This runs the analysis on a small made-up recording and tells you what is wrong:
+Then check it. This command runs the analysis on a small made-up recording and tells you what is wrong:
 
 ```sh
 visualizair plugin check aircraft-types
 ```
 
-Run it on your data. The name of the analysis is the id of the plugin, a point, and the id of the analysis:
+Now run it on your data. The name of the analysis consists of the id of the plugin, a point, and the id of the analysis:
 
 ```sh
 visualizair run aircraft-types.count my-data --plugins aircraft-types
 ```
 
-See it in the page:
+You can also see it in the page:
 
 ```sh
 visualizair serve my-data --plugins aircraft-types
 ```
 
-Leave the page open and change `plugin.py`. When you save it, the page uses the new version.
+Leave the page open while you change `plugin.py`, because it uses the new version as soon as you save the file.
 
-To have the plugin always there without `--plugins`, move the folder to `~/.config/visualizair/plugins/`, on Windows to
-`%APPDATA%\visualizair\plugins\`. `visualizair plugin list` shows all plugins and what is wrong with them,
-also those whose folder cannot be read.
+To have the plugin always there without `--plugins`, move the folder to `~/.config/visualizair/plugins/`, or on Windows
+to `%APPDATA%\visualizair\plugins\`. The command `visualizair plugin list` shows all plugins and what is wrong with
+them, including those whose folder cannot be read.
 
-For a larger example to start from, with a layer, a chart and parameters, let the program write one:
+If you want a larger example to start from, with a layer, a chart and parameters, let the program write one:
 
 ```sh
 visualizair plugin new slow-traffic --in my-plugins
 ```
 
-A plugin is a program with all your rights on this computer. Only use plugins of people you trust.
+A plugin is a program with all your rights on this computer, so only use plugins of people you trust.
 
 ## Try it in a notebook
 
-In a notebook you need no folder. Define the plugin in a cell and give the function to `vz.run`:
+In a notebook you need no folder, because you can define the plugin in a cell and give the function to `vz.run`:
 
 ```python
 import visualizair as vz
@@ -112,21 +112,21 @@ terminal, open the page, and send the result there:
 result.show()
 ```
 
-The numbers are Arrow tables, so other libraries can go on with them:
+The numbers of a result are Arrow tables, so other libraries can go on with them:
 
 ```python
 frame = result.table("flights").arrow.to_pandas()
 ```
 
-The analyses that come with visualizAIR run in the same way:
+The analyses that come with visualizAIR run in the same way, except that you give their name instead of a function:
 
 ```python
 result = vz.run("density.map", ds, width_km=10)
 movements = vz.run("airports.movements", ds).table("movements").arrow
 ```
 
-In the shell, `--set` gives a parameter and `--out` writes CSV, Parquet and the charts into a folder. `about.json` in it names
-the source of the data, its licence and the filters:
+In the shell, `--set` gives a parameter, and `--out` writes CSV, Parquet and the charts into a folder. The file
+`about.json` in this folder names the source of the data, its licence and the filters:
 
 ```sh
 visualizair run density.map my-data --set width_km=10 --out density
@@ -134,18 +134,18 @@ visualizair run density.map my-data --set width_km=10 --out density
 
 ## The data: views and columns
 
-You ask for data in SQL. `ctx.sql(...)` in an analysis and `ds.sql(...)` in a notebook know these views:
+You ask for data in SQL, with `ctx.sql(...)` in an analysis and with `ds.sql(...)` in a notebook. Both know these views:
 
 | View | One row per |
 |---|---|
 | `flights` | flight |
 | `points` | position, every one that was received |
-| `points_5s` | about 5 seconds. Good for most questions, and much faster than `points` |
+| `points_5s` | about 5 seconds, good for most questions and much faster than `points` |
 | `points_30s` | about 30 seconds, and where the track turns |
 | `coverage` | hour and input folder: `hour`, `input_group`, `rows`. No rows means no data, not no traffic |
 | `airports` | airport of the world |
 | `runways` | direction of a runway: 07L and 25R are two rows |
-| `airspaces`, `airspace_volumes`, `navaids`, `aero_points` | what you have added with `visualizair aero`. Empty before |
+| `airspaces`, `airspace_volumes`, `navaids`, `aero_points` | what you have added with `visualizair aero`, empty until then |
 | `scoped_flights`, `scoped_points`, `scoped_points_5s`, `scoped_points_30s` | the same with the filters of the page. Only in an analysis |
 | `scoped_times` | stretch of time that the filters let through: `start` belongs to it, `"end"` does not. Only in an analysis |
 
@@ -156,13 +156,13 @@ You ask for data in SQL. `ctx.sql(...)` in an analysis and `ds.sql(...)` in a no
 | `flight_id` | number of the flight, in this dataset only |
 | `track_key`, `icao24`, `registration`, `typecode` | the aircraft |
 | `callsign`, `callsigns` | the callsign, and how many different ones there were |
-| `start`, `end`, `duration_s` | first and last position, not take-off and landing. Write `"end"` in quotes, it is a word of SQL |
+| `start`, `end`, `duration_s` | first and last position, not take-off and landing. Write `"end"` in quotes, because it is a word of SQL |
 | `n_points_raw`, `n_points_5s`, `n_points_30s` | rows in the three views with points |
 | `west`, `south`, `east`, `north` | the box around the track |
 | `altitude_min_m`, `altitude_max_m`, `distance_km` | lowest and highest altitude, length of the track |
 | `kind` | `flight`, or `ground` and `vehicle` for what never flew |
 | `start_reason`, `end_reason` | `ground`, or why the track begins or ends in the air: `area_edge`, `altitude_limit` and `time_edge` mean that your data ends there; `air` means that reception did |
-| `origin`, `destination` | airports, if your source knows them. Otherwise null |
+| `origin`, `destination` | airports if your source knows them, otherwise null |
 | `source_flight`, `split_by` | the flight number of the source, and why the track was split here |
 
 `points`, `points_5s` and `points_30s` have these columns:
@@ -171,17 +171,17 @@ You ask for data in SQL. `ctx.sql(...)` in an analysis and `ds.sql(...)` in a no
 |---|---|
 | `flight_id`, `timestamp` | which flight and when, in UTC |
 | `latitude`, `longitude` | degrees |
-| `altitude_m`, `altitude_ft` | pressure altitude, for a standard atmosphere. It is not the height above ground or sea |
+| `altitude_m`, `altitude_ft` | pressure altitude, for a standard atmosphere, which is not the height above ground or sea |
 | `geoaltitude_m`, `geoaltitude_ft` | altitude from GPS, if the aircraft sends it |
 | `groundspeed_ms`, `groundspeed_kt`, `vertical_rate_ms`, `vertical_rate_fpm` | speeds |
 | `track` | direction of flight in degrees, 0 is north |
-| `on_ground` | as the source says. It can be null |
+| `on_ground` | as the source says, can be null |
 | `dt_s` | seconds until the next row: the time that this row stands for |
 | `gap_before` | reception was interrupted before this row, so there is no known line to it |
 
-Only `points` also has `plausible`, `altitude_plausible`, `position_age_s`, `callsign` and `squawk`. Leave out rows with
-`plausible = false`; the other two views have done so already. Further columns of your files are there too: one value per
-flight in `flights`, others in `points`.
+Only `points` also has `plausible`, `altitude_plausible`, `position_age_s`, `callsign` and `squawk`. If you use this
+view, leave out rows with `plausible = false`, as the other two views have done already. Further columns of your files
+are there too: those with one value per flight are in `flights`, the others in `points`.
 
 `airports` has `airport` (the four letters), `iata`, `name`, `kind` (`large`, `medium`, `small`, `heliport`, `seaplane`,
 `balloonport`), `municipality`, `country`, `latitude`, `longitude` and `elevation_m`.
@@ -190,22 +190,25 @@ flight in `flights`, others in `points`.
 `end_latitude` and `end_longitude` of the far end, `heading` (true, not magnetic), `length_m`, `width_m`, `surface` and
 `elevation_m`. Many small airfields have no runways in the list.
 
-The views with aeronautical data have `set` in common, the name of a set such as `openaip/DE/2026-12-28`. Several editions can
-be there, so say which one you mean:
+The views with aeronautical data have `set` in common, the name of a set such as `openaip/DE/2026-12-28`. Several
+editions can be there, so say which one you mean:
 
-- `airspaces` has `set`, `uid`, `name`, `designator`, `country`, `kind`, `kind_group`, `activity`, `military`, `source_type`,
-  `activation`, `times`, `remarks`, `incomplete`, `parts_of`, `covered_by`, `valid_from`, `valid_to`, `match_key` and `document`.
-- `airspace_volumes` has the shapes, one or several for each `uid`: `set`, `uid`, `volume`, `icao_class`, `lower_m` and `upper_m`
-  (null: `lower_basis` and `upper_basis` say why), `lower_text` and `upper_text` as people write them, `lower_value`,
-  `lower_unit`, `lower_ref`, `lower_note`, `upper_value`, `upper_unit`, `upper_ref`, `upper_note` as published, the box `west`,
-  `south`, `east`, `north`, `label_longitude`, `label_latitude` and `geometry`, the outline as WKB.
-- `navaids` has `set`, `uid`, `name`, `ident`, `kind`, `frequency_khz`, `channel`, `longitude`, `latitude`, `country`, `source_type` and
+- `airspaces` has `set`, `uid`, `name`, `designator`, `country`, `kind`, `kind_group`, `activity`, `military`,
+  `source_type`, `activation`, `times`, `remarks`, `incomplete`, `parts_of`, `covered_by`, `valid_from`, `valid_to`,
+  `match_key` and `document`.
+- `airspace_volumes` has the shapes, one or several for each `uid`: `set`, `uid`, `volume`, `icao_class`, `lower_m` and
+  `upper_m` (null: `lower_basis` and `upper_basis` say why), `lower_text` and `upper_text` as people write them,
+  `lower_value`, `lower_unit`, `lower_ref`, `lower_note`, `upper_value`, `upper_unit`, `upper_ref`, `upper_note` as
+  published, the box `west`, `south`, `east`, `north`, `label_longitude`, `label_latitude` and `geometry`, the outline
+  as WKB.
+- `navaids` has `set`, `uid`, `name`, `ident`, `kind`, `frequency_khz`, `channel`, `longitude`, `latitude`, `country`,
+  `source_type` and `document`.
+- `aero_points` has `set`, `uid`, `name`, `kind`, `compulsory`, `longitude`, `latitude`, `country`, `source_type` and
   `document`.
-- `aero_points` has `set`, `uid`, `name`, `kind`, `compulsory`, `longitude`, `latitude`, `country`, `source_type` and `document`.
 
-`ds.flights_through(set, uid)` gives the ids of the flights that were inside an airspace, in area and height at the same time. In a
-plugin the dataset is `ctx.dataset`, and the limits of the filters have to be passed on. Whoever uses your plugin may have no
-airspaces yet, so say what is missing:
+`ds.flights_through(set, uid)` gives the ids of the flights that were inside an airspace, in area and height at the same
+time. In a plugin the dataset is `ctx.dataset`, and you have to pass on the limits of the filters yourself. Whoever uses
+your plugin may have no airspaces yet, so say what is missing, as in this example:
 
 ```python
 @plugin.analysis(id="zones", title="Flights per control zone")
@@ -232,8 +235,9 @@ result = vz.run(zones, ds)
 
 Two rules prevent most wrong numbers:
 
-- **Add up seconds, do not count rows.** Rows are not evenly spaced. `sum(dt_s)` is the time, in every view.
-- **Give SQL its values as parameters**, not with an f-string: `$speed` in the text and `speed=...` behind it.
+- **Add up seconds, do not count rows.** Rows are not evenly spaced, but `sum(dt_s)` is the time in every view.
+- **Give SQL its values as parameters**, not with an f-string, by writing `$speed` in the text and `speed=...` behind
+  it.
 
 ```python
 slow = ds.sql(
@@ -242,23 +246,23 @@ slow = ds.sql(
 ).fetchall()
 ```
 
-Beside the [functions of DuckDB](https://duckdb.org/docs/stable/sql/functions/overview) there are:
+Beside the [functions of DuckDB](https://duckdb.org/docs/stable/sql/functions/overview) you can use these in SQL:
 
 | Function | Result |
 |---|---|
 | `distance_m(lat1, lon1, lat2, lon2)` | distance in metres |
 | `course_deg(lat1, lon1, lat2, lon2)` | direction from the first place to the second, 0 to 360 degrees |
-| `hex_cell(longitude, latitude, level)` | the cell of a grid of hexagons. A higher level has smaller cells |
+| `hex_cell(longitude, latitude, level)` | the cell of a grid of hexagons, smaller at a higher level |
 | `hex_longitude(cell)`, `hex_latitude(cell)` | the middle of the cell |
 | `hex_area_km2(cell)`, `hex_level(cell)` | its true area, and its level |
 
-`vz.hexagons.level_for(5, latitude=50)` gives the level with cells about 5 km wide at 50 degrees of latitude, and
-`vz.hexagons.width_km(level, latitude=50)` how wide they really are: 6.3 km.
+To choose a level, `vz.hexagons.level_for(5, latitude=50)` gives you the one with cells about 5 km wide at 50 degrees of
+latitude, and `vz.hexagons.width_km(level, latitude=50)` tells you how wide they really are: 6.3 km.
 
 ## Filters
 
-The page has a time window, an altitude band and other filters. The views `scoped_*` contain only what passes them. Use
-these views unless you have a reason not to, and your analysis answers for what the user sees.
+The page has a time window, an altitude band and other filters, and the views `scoped_*` contain only what passes them.
+Use these views unless you have a reason not to, so that your analysis answers for what the user sees.
 
 In a notebook you set the same filters with `vz.Scope`:
 
@@ -272,26 +276,29 @@ landings = vz.run(longest, ds, scope=vz.Scope(attributes={"airports.runways": "m
 ```
 
 - `where` is a condition in SQL on the columns of `flights`.
-- `recurring` counts only these hours on these days. The hours are those of the clock in `zone`, also in summer. `start` belongs to
-  them, `end` does not. A span over midnight belongs to the day on which it begins: `days="Fri", start="22:00", end="06:00"`
-  goes into Saturday morning.
-- `attributes` are conditions on what plugins know about flights, see [below](#attributes-of-flights-something-new-to-filter-by).
-  One row of the flight has to meet the whole condition. If the rows are events with a time, such as landings, only those within
-  the time limits count: with `start="06:00"` above, the landing itself was after six. `None` instead of a condition: flights
-  without any row that counts.
+- `recurring` counts only these hours on these days. The hours are those of the clock in `zone`, also in summer, and
+  `start` belongs to them while `end` does not. A span over midnight belongs to the day on which it begins, so
+  `days="Fri", start="22:00", end="06:00"` goes into Saturday morning.
+- `attributes` are conditions on what plugins know about flights, see
+  [below](#attributes-of-flights-something-new-to-filter-by). One row of the flight has to meet the whole condition. If
+  the rows are events with a time, such as landings, only those within the time limits count: with `start="06:00"`
+  above, the landing itself was after six. With `None` instead of a condition, you get the flights without any row that
+  counts.
 
-All other times are in UTC. The shell can do the same:
+All other times are in UTC. You can set the same filters in the shell:
 
 ```sh
 visualizair run airports.movements my-data --days Mon-Fri --time 06:00-09:00 --zone Europe/Berlin
 visualizair run density.map my-data --attributes airports.runways "movement = 'landing' AND runway = '25L'"
 ```
 
-`scoped_flights` has the flights with at least one row in the time window, the recurring hours and the altitude band. Its columns still describe
-the whole flight: `distance_km` is not the distance within the window. For that, add up points.
+`scoped_flights` has the flights with at least one row in the time window, the recurring hours and the altitude band.
+Its columns still describe the whole flight, so `distance_km` is not the distance within the window. For that you have
+to add up points.
 
-**Rows beside each other may not follow each other.** If the filter cuts out a piece of a flight, the rows before and after
-it become neighbours. Whoever draws a line between neighbours, for example with `lead()`, has to check the time:
+Note also that **rows beside each other may not follow each other**. If the filter cuts out a piece of a flight, the
+rows before and after it become neighbours. Whoever draws a line between neighbours, for example with `lead()`,
+therefore has to check the time:
 
 ```python
 @plugin.analysis(id="distance", title="Distance flown")
@@ -312,12 +319,13 @@ def distance(ctx: vz.Context) -> vz.Result:
 low = vz.run(distance, ds, scope=vz.Scope(altitude_max_m=3000))
 ```
 
-The map does it more exactly: it cuts the line between two rows where it crosses the limit. For a narrow band or a short time
-window this matters, because a climbing aircraft may have no row inside. The bundled `density.map` cuts like the map.
+The map does it more exactly, because it cuts the line between two rows where it crosses the limit. This matters for a
+narrow band or a short time window, since a climbing aircraft may have no row inside. The bundled `density.map` cuts
+like the map.
 
-**Events and rates.** To count something that has a time of its own, such as a landing, take the events of whole flights and keep
-those in `scoped_times`. A flight that was cut off by the filter would seem to end in the air. For a rate, divide by the hours
-that were let through, not by those between the first and the last flight:
+To count **events**, which have a time of their own, such as landings, take the events of whole flights and keep those
+in `scoped_times`. Otherwise a flight that was cut off by the filter would seem to end in the air. For a **rate**,
+divide by the hours that were let through, not by those between the first and the last flight:
 
 ```python
 @plugin.analysis(id="starts", title="Flights that begin")
@@ -336,14 +344,15 @@ def starts(ctx: vz.Context) -> vz.Result:
 rate = vz.run(starts, ds, scope=vz.Scope(recurring=vz.Recurring(start="22:00", end="00:00")))
 ```
 
-`ctx.scope` has the limits as values (`ctx.scope.start`, `ctx.scope.altitude_max_m`, ...; `None` means no limit), and
-`ctx.flights` the number of flights that pass. Filters can leave nothing: `plugin check` tries this case too.
+If you need the limits themselves, `ctx.scope` has them as values (`ctx.scope.start`, `ctx.scope.altitude_max_m`, ...;
+`None` means no limit), and `ctx.flights` is the number of flights that pass. Filters can leave nothing, which is a case
+that `plugin check` tries too.
 
 ## Tables
 
-`ctx.table(name, data)` makes a table of the result. `data` is SQL, or a pandas or Polars frame, an Arrow table, or a list of
-dictionaries. `describe` adds titles, units and the number of decimals. SQL can read what you have calculated before,
-simply by the name of the variable:
+`ctx.table(name, data)` makes a table of the result, where `data` is SQL, a pandas or Polars frame, an Arrow table, or a
+list of dictionaries. With `describe` you add titles, units and the number of decimals. SQL can also read what you have
+calculated before, by the name of the variable:
 
 ```python
 @plugin.analysis(id="speeds", title="Speed by aircraft type")
@@ -381,13 +390,14 @@ def speeds(ctx: vz.Context) -> vz.Result:
 result = vz.run(speeds, ds)
 ```
 
-`facts` are the numbers on top. `notes` say what a reader must know in order not to misunderstand the result. Write them:
-in a year you will be that reader. A column with `hidden=True` is in the exports but not on the screen.
+The `facts` are the numbers on top, while the `notes` say what a reader must know in order not to misunderstand the
+result. Write them, because in a year you will be that reader. A column with `hidden=True` is in the exports but not on
+the screen.
 
-Put the columns that matter first: beside the map there is room for about four. A click on a row shows its flights, if you
-have called `flights_from`, or else its place, if a layer draws the table.
+Put the columns that matter first, because beside the map there is room for about four. A click on a row shows its
+flights if you have called `flights_from`, or else its place, if a layer draws the table.
 
-With pandas:
+With pandas, you calculate with a frame and make the table from it at the end:
 
 ```python
 @plugin.analysis(id="delays", title="Flights per hour")
@@ -401,24 +411,25 @@ def per_hour(ctx: vz.Context) -> vz.Result:
 result = vz.run(per_hour, ds)
 ```
 
-pandas, Altair and matplotlib do not come with visualizAIR. Install what a plugin imports into the environment in which
-visualizAIR runs. If something is missing, the message names the package and the command for exactly this environment.
+pandas, Altair and matplotlib do not come with visualizAIR, so install what a plugin imports into the environment in
+which visualizAIR runs. If something is missing, the message names the package and the command for exactly this
+environment.
 
-Do not use `ctx` from several threads at once: DuckDB then answers "connection is busy" or mixes the results. It calculates in
-parallel by itself.
+Let SQL do the large part and give pandas only the small result. A day over Germany has 4 million rows in `points_5s`,
+which SQL adds up in a fraction of a second, while as a frame they fill the memory.
 
-Let SQL do the large part and give pandas only the small result. A day over Germany has 4 million rows in `points_5s`:
-SQL adds them up in a fraction of a second, and as a frame they fill the memory.
+Do not use `ctx` from several threads at once, because DuckDB then answers "connection is busy" or mixes the results.
+There is also no need for threads, since DuckDB calculates in parallel by itself.
 
 ## Attributes of flights: something new to filter by
 
-An analysis answers a question. With `@plugin.flight_attributes` you teach the program something about each flight, once, and
-then everybody can use it: the page offers it as a filter, other analyses can ask for it, and it can be saved as a table. The bundled
-`airports.runways` works like this: one row for each landing and each take-off, with airport, runway and time. Where the runway is
-not clear, `runway` is null.
+An analysis answers a question. With `@plugin.flight_attributes` you teach the program something about each flight,
+once, and then everybody can use it: the page offers it as a filter, other analyses can ask for it, and it can be saved
+as a table. The bundled `airports.runways` works like this, with one row for each landing and each take-off, in which
+you find the airport, the runway and the time. Where the runway is not clear, `runway` is null.
 
-The function returns a table with the column `flight_id` and at least one more. A flight can have no row, one or several. This one
-finds holdings: tracks that keep turning to the same side.
+The function returns a table with the column `flight_id` and at least one more, and a flight can have no row, one or
+several. This one finds holdings, which are tracks that keep turning to the same side:
 
 ```python
 # holdings/plugin.py
@@ -459,7 +470,7 @@ def holding(ctx: vz.Context) -> vz.Table:
     )
 ```
 
-`plugin check` tries it, and the shell prints it or, with `--out`, saves it:
+`plugin check` tries the function, and the shell prints the table or, with `--out`, saves it:
 
 ```sh
 visualizair plugin check holdings
@@ -467,9 +478,10 @@ visualizair attributes holdings.holding my-data --plugins holdings
 visualizair attributes airports.runways my-data --out runways
 ```
 
-In a notebook, `vz.attributes` returns the table, also for a function that you have just written: `vz.attributes(holding, ds)`. A
-name such as `"holdings.holding"` needs a plugin in a folder: in the [usual place](#your-first-plugin), or loaded by hand. In
-`vz.Scope(attributes=...)` there are only names, because the filter is kept with the result.
+In a notebook, `vz.attributes` returns the table, also for a function that you have just written:
+`vz.attributes(holding, ds)`. A name such as `"holdings.holding"` needs a plugin in a folder, either in the
+[usual place](#your-first-plugin) or loaded by hand. In `vz.Scope(attributes=...)` you can only use names, because the
+filter is kept with the result.
 
 ```python
 runways = vz.attributes("airports.runways", ds).arrow
@@ -477,7 +489,8 @@ vz.plugins.load("holdings")
 result = vz.run(longest, ds, scope=vz.Scope(attributes={"holdings.holding": "side = 'right' AND turns > 2"}))
 ```
 
-And in an analysis, `ctx.attributes` makes a view of it. Here it is counted per runway, within the filters:
+In an analysis, `ctx.attributes` makes a view of the table. This analysis counts landings per runway, within the
+filters:
 
 ```python
 @plugin.analysis(id="landings", title="Landings per runway")
@@ -498,24 +511,28 @@ def landings_per_runway(ctx: vz.Context) -> vz.Result:
 result = vz.run(landings_per_runway, ds)
 ```
 
-What to know:
+When you write attributes of your own, you should know the following:
 
-- Attributes are always calculated for the whole recording. So use `flights` and `points_5s`; there are no filters and no parameters.
-  What a user may want to change belongs into the [settings](#colours-and-settings), which `ctx.settings` has here too.
-- The result is stored and used again until the recording, the plugin or its settings change. At most 60 columns beside `flight_id`
-  and 5 million rows: give one row per event, not per position.
-- The page makes a filter for each column: a list for texts with few values, a range for numbers and times. The titles come from
-  `describe`. An empty text counts as no value.
-- **If a row is an event, mark its time** with `vz.Column(..., event=True)`, once per table. Then the time filters of the page and
-  of `vz.Scope` look at this moment: who asks for landings between 6 and 9 gets the flights that landed then, not all that were in
-  the air then and landed at some time. Rows without a time only count if no time is limited.
-- **A missing row does not mean "no".** A flight without a landing in `airports.runways` may have landed where nobody received it.
-  Leave out what is unsure and say how much that is. For this, return `vz.Result(tables=[table], notes=[...])` with exactly one table.
+- Attributes are always calculated for the whole recording. There are no filters and no parameters, so use `flights` and
+  `points_5s`. What a user may want to change belongs in the [settings](#colours-and-settings), which `ctx.settings` has
+  here too.
+- The result is stored and used again until the recording, the plugin or its settings change. It can have at most 60
+  columns beside `flight_id` and 5 million rows, so give one row per event, not per position.
+- The page makes a filter for each column: a list for texts with few values, a range for numbers and times. The titles
+  come from `describe`, and an empty text counts as no value.
+- **If a row is an event, mark its time** with `vz.Column(..., event=True)`, once per table. Then the time filters of
+  the page and of `vz.Scope` look at this moment. Whoever asks for landings between 6 and 9 gets the flights that
+  landed then, not all that were in the air then and landed at some time. Rows without a time only count if no time
+  is limited.
+- **A missing row does not mean "no".** A flight without a landing in `airports.runways` may have landed where nobody
+  received it. Leave out what is unsure and say how much that is, by returning `vz.Result(tables=[table], notes=[...])`
+  with exactly one table.
 - Attributes can use others with `ctx.attributes`, but not in a circle.
 
 ## Layers on the map
 
-A layer draws a table. The first argument is always the table; `fill` or `color` is a column or a colour.
+A layer draws a table, which is always the first argument. What you give as `fill` or `color` is a column or a colour.
+This example has one layer of each kind:
 
 ```python
 @plugin.analysis(id="map", title="Everything on the map")
@@ -576,27 +593,29 @@ def everything(ctx: vz.Context) -> vz.Result:
 result = vz.run(everything, ds)
 ```
 
-- A colour is a name of the palette (`blue`, `orange`, `green`, `yellow`, `purple`, `grey`), which fits the dark and the light
-  page, or a colour of CSS or `"#a04300"`.
-- `vz.layers.Color(column, scale=..., type=..., domain=...)` sets the scale of colours: `"density"`, `"altitude"`, `"speed"`,
-  or a colour map such as `"viridis"`; `"linear"` or `"log"`; and the values of the first and the last colour. Without `type`
-  it is that of the scale (`"density"` is `"log"`), but linear if there are values below zero. If you ask for `"log"` all the same,
-  such values get the grey of "no value".
-- Without `domain`, a few extreme values do not stretch the scale. The legend then says `≤` or `≥` at its ends.
-- A column with texts gets one colour for each of the five most frequent texts. All others are grey.
+- A colour is a name of the palette (`blue`, `orange`, `green`, `yellow`, `purple`, `grey`), which fits the dark and the
+  light page, or a colour of CSS or `"#a04300"`.
+- `vz.layers.Color(column, scale=..., type=..., domain=...)` sets the scale of colours. The scale is `"density"`,
+  `"altitude"`, `"speed"`, or a colour map such as `"viridis"`, the type is `"linear"` or `"log"`, and the domain has
+  the values of the first and the last colour. Without `type` it is that of the scale (`"density"` is `"log"`), but
+  linear if there are values below zero. If you ask for `"log"` all the same, such values get the grey of "no value".
+- Without `domain`, a few extreme values do not stretch the scale, and the legend then says `≤` or `≥` at its ends.
+- A column with texts gets one colour for each of the five most frequent texts, while all others are grey.
 - All layers take `title`, `opacity`, `visible` and `tooltip` (a list of columns).
-- Compare cells by value per km². Cells of one level get smaller towards the poles, so plain sums mislead.
-- `hide_tracks=True` hides the tracks while the result is new. Use it if your layer would lie below them.
+- Compare cells by value per km², because cells of one level get smaller towards the poles, so that plain sums mislead.
+- Use `hide_tracks=True` if your layer would lie below the tracks. It hides them while the result is new.
 
-A sum per `hex_cell` gives each row to the one cell in which it lies. In 5 seconds an aircraft flies up to 1.3 km, so cells of
-less than about 5 km get gaps and stripes this way. The bundled analysis `density.map` divides each line exactly; start from
-[its code](../packages/visualizair/src/visualizair/bundled/density/plugin.py) if you need small cells.
+A sum per `hex_cell` gives each row to the one cell in which it lies. Because an aircraft flies up to 1.3 km in 5
+seconds, cells of less than about 5 km get gaps and stripes this way. The bundled analysis `density.map` divides each
+line exactly, so start from [its code](../packages/visualizair/src/visualizair/bundled/density/plugin.py) if you need
+small cells.
 
 ## Charts
 
 A chart is a [Vega-Lite](https://vega.github.io/vega-lite/) chart or a picture of matplotlib. A Vega-Lite chart is a
-dictionary and takes its data from a table of the result, by name. The page gives it its colours. Wrong names of columns and
-marks are reported at once, except in charts that calculate columns themselves in a way that cannot be foreseen (`pivot`, `fold`).
+dictionary that takes its data from a table of the result, by name, while the page gives it its colours. Wrong names of
+columns and marks are reported at once, except in charts that calculate columns themselves in a way that cannot be
+foreseen (`pivot`, `fold`).
 
 ```python
 @plugin.analysis(id="charts", title="Altitudes")
@@ -640,7 +659,7 @@ def distances(ctx: vz.Context) -> vz.Result:
 result = vz.run(distances, ds)
 ```
 
-For everything else there is matplotlib. `ctx.style` has the colours of the map:
+For everything else there is matplotlib, for which `ctx.style` has the colours of the map:
 
 ```python
 import matplotlib.pyplot as plt
@@ -666,8 +685,8 @@ result = vz.run(profile, ds)
 
 ## Parameters
 
-Parameters are a class with a default for each. The page makes a form of it, and `--set` in the shell and `vz.run` take the
-same names:
+Parameters are a class with a default for each of them. The page makes a form of this class, and `--set` in the shell
+and `vz.run` take the same names:
 
 ```python
 from typing import Literal
@@ -700,6 +719,8 @@ def slow_traffic(ctx: vz.Context, p: Params) -> vz.Result:
 result = vz.run(slow_traffic, ds, below_kt=200, aircraft="A320")
 ```
 
+The type of a parameter decides what the form shows:
+
 | Type | Field in the page |
 |---|---|
 | `float`, `int` | a number, with the limits `ge`, `gt`, `le`, `lt` |
@@ -707,13 +728,13 @@ result = vz.run(slow_traffic, ds, below_kt=200, aircraft="A320")
 | `Literal["a", "b"]` | a choice |
 | `str` | a text |
 
-Names of tables and columns cannot be SQL parameters. Take them from a fixed list, as `view` above, and never from a text that
-somebody typed.
+Names of tables and columns cannot be SQL parameters, so take them from a fixed list, as `view` above, and never from a
+text that somebody typed.
 
 ## Long calculations
 
-Say how far you are. The page shows it, and here the user can cancel. Queries can be cancelled too, a loop of your own only at
-`ctx.progress`:
+If a calculation takes long, say how far you are. The page shows it, and the user can cancel at this point. Queries can
+be cancelled too, but a loop of your own only at `ctx.progress`:
 
 ```python
 @plugin.analysis(id="loop", title="A loop")
@@ -733,12 +754,12 @@ result = vz.run(loop, ds, progress=lambda share, text: print(f"{share:.0%} {text
 A query for each flight is slow. One query for all flights, with `GROUP BY flight_id` or a window as in
 [Filters](#filters), is often a hundred times as fast.
 
-The page keeps results. The same analysis with the same parameters and filters is there at once, until you change the plugin
-or the data.
+The page keeps results, so the same analysis with the same parameters and filters is there at once, until you change the
+plugin or the data.
 
 ## Colours and settings
 
-What a user may want to look different belongs into `style.toml` beside `plugin.py`:
+What a user may want to look different belongs in a file `style.toml` beside `plugin.py`:
 
 ```toml
 # aircraft-types/style.toml
@@ -746,7 +767,7 @@ highlight = "orange"
 largest_circle = 40
 ```
 
-The analysis reads it with `ctx.settings`:
+The analysis reads these settings with `ctx.settings`:
 
 ```python
 # aircraft-types/plugin.py
@@ -771,8 +792,8 @@ def airports_nearby(ctx: vz.Context) -> vz.Result:
     return vz.Result(layers=[layer])
 ```
 
-Users change it in their own [style file](../packages/visualizair/src/visualizair/style/README.md), without touching your
-plugin:
+Users change them in their own [style file](../packages/visualizair/src/visualizair/style/README.md), without touching
+your plugin:
 
 ```toml
 # ~/.config/visualizair/style.toml
@@ -780,14 +801,14 @@ plugin:
 highlight = "green"
 ```
 
-A colour of the palette comes as its name, `"orange"`, so that the layer fits the dark and the light page. For figures of
-your own, `ctx.style.color("orange")` gives `"#rrggbb"`, and `ctx.style.cmap("altitude")` with
-`ctx.style.norm("altitude")` a scale of the map for matplotlib.
+A colour of the palette comes as its name, `"orange"`, so that the layer fits the dark and the light page. For figures
+of your own, `ctx.style.color("orange")` gives `"#rrggbb"`, while `ctx.style.cmap("altitude")` and
+`ctx.style.norm("altitude")` together give a scale of the map for matplotlib.
 
 ## Read other files
 
-First try without a plugin. `visualizair inspect FILE` shows what the program understands of a table (CSV, Parquet, Feather).
-Often one flag is enough, such as `--column altitude=FL_FT --unit altitude=ft`.
+Before you write a plugin for your files, try without one. `visualizair inspect FILE` shows what the program understands
+of a table (CSV, Parquet, Feather), and often one flag is enough, such as `--column altitude=FL_FT --unit altitude=ft`.
 
 If you get such tables regularly, describe the columns once, in a file in the folder `profiles` of your plugin:
 
@@ -808,8 +829,8 @@ altitude  = { column = "FL_FT", unit = "ft" }
 callsign  = "CS"
 ```
 
-Only files that are no tables need code: a class that looks at the files (`inspect`) and reads them (`read`). This one reads
-lines such as `2026-05-01T10:00:00Z|3c6444|48.35|11.78|1200`:
+Only files that are no tables need code, namely a class that looks at the files (`inspect`) and reads them (`read`).
+This one reads lines such as `2026-05-01T10:00:00Z|3c6444|48.35|11.78|1200`:
 
 ```python
 # my-lab/plugin.py
@@ -852,13 +873,13 @@ class PipeReader:
         )
 ```
 
-Needed are `track_key` (what tells the aircraft apart), `timestamp`, `latitude` and `longitude`. Possible are `icao24`,
-`callsign`, `altitude_m`, `geoaltitude_m`, `groundspeed_ms`, `vertical_rate_ms`, `track`, `on_ground`, `squawk`,
-`position_age_s` and `source_flight`. Do not clean and do not split into flights; the import does this for all sources
-in the same way. If you must leave rows out, say how many: `ctx.count("no_position", 12)`.
+Your table needs `track_key` (what tells the aircraft apart), `timestamp`, `latitude` and `longitude`. It can also have
+`icao24`, `callsign`, `altitude_m`, `geoaltitude_m`, `groundspeed_ms`, `vertical_rate_ms`, `track`, `on_ground`,
+`squawk`, `position_age_s` and `source_flight`. Do not clean and do not split into flights, because the import does this
+for all sources in the same way. If you must leave rows out, say how many: `ctx.count("no_position", 12)`.
 
-`check_reader` tells you what is wrong with units, types and lost rows. An empty list is good. It warns if the sample cannot
-show whether the altitudes are in metres; for that it needs vertical speeds too:
+To test the reader, `check_reader` tells you what is wrong with units, types and lost rows, so an empty list is good. It
+warns if the sample cannot show whether the altitudes are in metres, for which it needs vertical speeds too:
 
 ```python
 from visualizair.testing import check_reader
@@ -873,8 +894,9 @@ visualizair import sample.pipes --out from-pipes --plugins my-lab
 ```
 
 Aeronautical data can come from plugins, too. `@plugin.aero_reader` adds a reader for files with airspaces, and
-`@plugin.aero_source` somebody who offers files for download, country by country. `visualizair aero` and the page use them by
-themselves. This reader takes files with one area per line, such as `Study area;1000;5000;9.5 53.2, 10.4 53.2, 10.4 53.9`:
+`@plugin.aero_source` adds somebody who offers files for download, country by country. `visualizair aero` and the page
+use them by themselves. This reader takes files with one area per line, such as
+`Study area;1000;5000;9.5 53.2, 10.4 53.2, 10.4 53.9`:
 
 ```python
 # study-areas/plugin.py
@@ -913,7 +935,7 @@ class AreaReader:
                 yield aero.Airspace(f"{document.name}-{number}", name, "other", "area", [volume], document)
 ```
 
-Try it like the others, without installing anything. `issues` shows what was left out:
+Try it like the others, without installing anything. The last command, `issues`, shows what was left out:
 
 ```sh
 visualizair aero inspect sample.areas --plugins study-areas
@@ -921,17 +943,17 @@ visualizair aero add sample.areas --title Study --effective-from 2026-05-01 --pl
 visualizair aero issues files/Study/2026-05-01
 ```
 
-The program checks every record, repairs shapes, turns limits into metres and writes the texts for people. The kinds of airspaces
-are in `aero.KINDS`. All fields are described in `visualizair/aero/model.py`, and there is `AeroSource`, too: with `countries()` and
-`fetch(ctx, country)`, in which `ctx.get(address)` downloads a file. The page offers only what `countries()` returns; the command line
-takes any country, in case your list is old.
+The program checks every record, repairs shapes, turns limits into metres and writes the texts for people. The kinds of
+airspaces are in `aero.KINDS`, and all fields are described in `visualizair/aero/model.py`. There you also find
+`AeroSource` with `countries()` and `fetch(ctx, country)`, in which `ctx.get(address)` downloads a file. The page offers
+only what `countries()` returns, while the command line takes any country, in case your list is old.
 
 ## Mistakes and what they look like
 
 Mistakes in your code stop only your analysis. The page shows the message, the file and the line, and below it the whole
-traceback. Some that everybody makes:
+traceback. Here are some that everybody makes.
 
-**A parameter without a default.** The page could not run the analysis at once.
+**A parameter without a default** is refused, because the page could not run the analysis at once.
 
 ```python
 class Limits(BaseModel):
@@ -950,7 +972,7 @@ vz.run(limits, ds)
 Limits.minimum needs a default, so that the analysis can run at once
 ```
 
-**A name that does not exist.** The message proposes the nearest one.
+For **a name that does not exist**, the message proposes the nearest one.
 
 ```python
 @plugin.analysis(id="typo")
@@ -966,8 +988,8 @@ vz.run(typo, ds)
 The table "kinds" has no column "typcode"
 ```
 
-**A column with the name of a table.** `flights` is a view, and in an expression SQL can take the whole row for the number. The
-messages are strange. Choose another name:
+**A column with the name of a table** leads to strange messages. `flights` is a view, and in an expression SQL can take
+the whole row for the number, so choose another name:
 
 ```python
 @plugin.analysis(id="names")
@@ -986,7 +1008,7 @@ vz.run(names, ds)
 Table "busy": Binder Error
 ```
 
-**Cells of several sizes in one layer.** Calculate the level once, not for each row.
+**Cells of several sizes in one layer** are not possible, so calculate the level once, not for each row.
 
 ```python
 @plugin.analysis(id="levels")
@@ -1005,7 +1027,8 @@ vz.run(levels, ds)
 the cells in "cell" are of several levels (8 to 9)
 ```
 
-**A chart of a table that is not in the result.** Tables of layers are added by themselves, those of charts are not.
+**A chart of a table that is not in the result** cannot be drawn. Tables of layers are added by themselves, but those of
+charts are not.
 
 ```python
 @plugin.analysis(id="forgotten")
@@ -1022,7 +1045,7 @@ vz.run(forgotten, ds)
 A chart uses the table "hours", which the result does not have
 ```
 
-Worse are the mistakes without a message:
+Worse are the mistakes that come without a message:
 
 | You see | Reason | Do this |
 |---|---|---|
@@ -1031,18 +1054,18 @@ Worse are the mistakes without a message:
 | Rates that are too low with a filter for hours | the hours in between were counted, too | add up `scoped_times` |
 | Lines or speeds that cannot be | neighbours with a hole between them | check `gap_before` and the time, see [Filters](#filters) |
 | Aircraft below the ground | pressure altitude depends on the weather, by up to 300 m | compare with `geoaltitude_m`, and say so in the notes |
-| Fewer flights at low altitude | the receivers do not see them | say so in the notes. No data is not no traffic |
+| Fewer flights at low altitude | the receivers do not see them | say so in the notes, because no data is not no traffic |
 | Many flights that end in the air | they were cut at the edge of the data | look at `end_reason` |
 | A formula where a text should be | in Excel, texts of a CSV file that begin with `=`, `+`, `-` or `@` are formulas, and callsigns come from strangers | open the Parquet file, or import the column as text |
 | Other flights than yesterday | `flight_id` is only valid in one import | keep `track_key` and `start` |
 
-If an editor or `ruff` calls `cruise` in the example above an unused variable (F841): it is used, in the SQL. Put `# noqa: F841`
-behind the line.
+An editor or `ruff` may call `cruise` in the example above an unused variable (F841), although it is used in the SQL. If
+so, put `# noqa: F841` behind the line.
 
 ## Your own layers and panels, in JavaScript or TypeScript
 
-You need this part only for a picture that the layers above cannot draw, or for a panel with its own buttons. It is a file
-`web/index.js` in the folder of the plugin, and it needs no build:
+You need this part only for a picture that the layers above cannot draw, or for a panel with its own buttons. Both go
+into a file `web/index.js` in the folder of the plugin, which needs no build:
 
 ```js
 // aircraft-types/web/index.js
@@ -1102,11 +1125,12 @@ def rings(ctx: vz.Context) -> vz.Result:
 result = vz.run(rings, ds)
 ```
 
-- Layers are those of [deck.gl](https://deck.gl). The page offers `@visualizair/sdk`, `@deck.gl/core`, `@deck.gl/layers`,
-  `@luma.gl/core`, `@luma.gl/engine` and `apache-arrow`. Everything else has to be in your folder.
-- `table.binary({...})` hands columns to deck.gl without a loop. `table.numbers('minutes')` gives one column.
-- A panel gets an empty element and `host`. What `mount` returns is called when the panel closes.
-- Put texts into the page with `textContent`, never with `innerHTML`: callsigns come from strangers.
+- Layers are those of [deck.gl](https://deck.gl). The page offers `@visualizair/sdk`, `@deck.gl/core`,
+  `@deck.gl/layers`, `@luma.gl/core`, `@luma.gl/engine` and `apache-arrow`, while everything else has to be in your
+  folder.
+- `table.binary({...})` hands columns to deck.gl without a loop, and `table.numbers('minutes')` gives one column.
+- A panel gets an empty element and `host`, and what `mount` returns is called when the panel closes.
+- Put texts into the page with `textContent`, never with `innerHTML`, because callsigns come from strangers.
 
 `host` is everything that a plugin may use of the page:
 
@@ -1123,15 +1147,15 @@ result = vz.run(rings, ds)
 | `host.notify(text)` | a short message |
 | `host.signal` | tells you when the panel closes |
 
-With TypeScript your editor knows all this and finds mistakes early. The folder then also holds the types with explanations
-(`types/plugin/types.ts`). Building needs Node:
+With TypeScript your editor knows all this and finds mistakes early, because the folder then also holds the types with
+explanations (`types/plugin/types.ts`). Building needs Node:
 
 ```sh
 visualizair plugin new my-layer --typescript --in my-plugins
 ```
 
-Then type `npm --prefix my-plugins/my-layer install` once. `npm --prefix my-plugins/my-layer run watch` keeps running and
-writes `web/index.js` whenever you save. On Windows write `npm.cmd` instead of `npm`.
+Then type `npm --prefix my-plugins/my-layer install` once. After that, `npm --prefix my-plugins/my-layer run watch`
+keeps running and writes `web/index.js` whenever you save. On Windows write `npm.cmd` instead of `npm`.
 
 To pass a plugin on, pass on its folder. A Python package can bring one as well, with an entry point:
 
