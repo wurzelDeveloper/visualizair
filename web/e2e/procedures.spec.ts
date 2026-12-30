@@ -38,7 +38,7 @@ const DEPARTURE: [number, number] = [10.95, 50.5];
 const CORNER: [number, number] = [10.7, 50.202];
 
 /** On the way back of the holding pattern of WARTE 1A, which is nowhere in the file, and between it and the inbound track. */
-const OUTBOUND: [number, number] = [11.148, 50.2389];
+const OUTBOUND: [number, number] = [11.148, 50.2504];
 const WITHIN_HOLD: [number, number] = [11.148, 50.2195];
 
 /** On the route of the drawn file, outside of its zone. */

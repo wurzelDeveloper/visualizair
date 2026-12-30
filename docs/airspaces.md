@@ -221,9 +221,9 @@ a highest speed, but not the whole racetrack. The program draws the racetrack fr
 that of the procedure, because its size is an estimate. It begins at the point with the turn to the published side, goes
 back beside the inbound track, and turns again onto the track.
 
-- Both turns are half circles with 3° per second, like [the turns at fly-by points](#turns-that-are-estimated), and the
-  speed is taken as the speed over the ground here, too, without wind. Fast aircraft need more room than that, as
-  described below.
+- Both turns are half circles with 3° per second, like [the turns at fly-by points](#turns-that-are-estimated), but with a
+  bank of 25° at most. This is the rule of ICAO Doc 8168 for holdings, and from about 170 kt on it makes the turns wider.
+  At 230 kt the radius is 3,062 m. The speed is taken as the speed over the ground here, too, without wind.
 - The speed is the published limit of the holding pattern, or else the limit of its step. If the file has neither, it is
   the highest speed that ICAO Doc 8168 allows for a holding in normal conditions: 230 kt up to 14,000 ft, 240 kt up to
   20,000 ft and 265 kt above that. The card then says so.
@@ -238,7 +238,7 @@ is not enough. If only the side is missing, the inbound track is drawn as before
 by an earlier version, until you add the file again.
 
 The German file has 1,029 steps with a holding pattern in 703 procedures. Since many procedures share one, there are
-only about 140 different racetracks on the map, and most of them are about 12 km long and 4.5 km wide. The inbound
+only about 140 different racetracks on the map, and most of them are about 14 km long and 6 km wide. The inbound
 tracks of the file are as long as an aircraft flies in one minute without wind, for which the publisher has converted
 the highest speed to the thinner and somewhat warmer air at the lowest height that is published for the step. The
 straight sides are therefore a little longer than one minute at the speed of the turns. In 125 steps, all in approaches
@@ -246,16 +246,14 @@ that are only for aircraft of category A or B, the inbound track is only as long
 the holding pattern is 230 kt. The program draws the turns for the published limit there, so these racetracks are wider
 than such an aircraft needs.
 
-Real holding patterns are mostly wider than this if the aircraft is fast. ICAO Doc 8168 has pilots turn in a holding
-with 3° per second or with a bank of 25°, whichever needs the lesser bank. From about 170 kt on that is the bank, and at
-230 kt the radius then is at least 3.1 km instead of the 2.3 km that are drawn, even without wind. This concerns 1,001
-of the 1,029 steps of the German file. In a year of flights around Hamburg, 25 flew at least one full circle at one of
-the three holding points there and followed the published inbound track for 2.5 km or more, 22 of them turning to the
-published side. Those with more than 200 kt over the ground flew back mostly 6 to 8 km beside the inbound track, where
-the drawing has 4.5 km, and turned with about 2° per second and a bank of 24°. The slower ones, at about 130 kt, turned
-with 3° per second and stayed inside at mostly 2 to 4 km. The length differs even more, because pilots correct for the
-wind and controllers often ask for another one. The drawing therefore shows where a holding pattern is and to which side
-it goes, but it is no measure of how much room a flight may take.
+How large real holding patterns are depends on the speed that is really flown. In a year of flights around Hamburg, 25
+flew at least one full circle at one of the three holding points there and followed the published inbound track for
+2.5 km or more, 22 of them turning to the published side. Those with more than 200 kt over the ground flew back mostly 6
+to 8 km beside the inbound track, where the drawing has 6.1 km, and turned with about 2° per second and a bank of 24°.
+They are wider because an aircraft moves faster over the ground high up than its indicated speed says. The slower ones,
+at about 130 kt, turned with 3° per second and stayed inside at mostly 2 to 4 km. The length differs even more, because
+pilots correct for the wind and controllers often ask for another one. The drawing therefore shows where a holding
+pattern is and to which side it goes, but it is no measure of how much room a flight may take.
 
 ### Turns that are calculated
 

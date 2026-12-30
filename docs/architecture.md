@@ -839,10 +839,10 @@ to a speed through the air at the lowest height that is published for the leg, w
 atmosphere. Of the 883 legs with a limit of their own, 96 % agree with this within 1 %. We do not convert speeds like
 that for the turns, because the turns at fly-by points do not do it either.
 
-The turns of a holding pattern keep to 3° per second, so that there is one rule for everything that is estimated,
-although ICAO Doc 8168 limits the bank in a holding to 25°. At 230 kt this makes the drawn racetrack 4.5 km wide instead
-of at least 6.1 km. Flights with more than 200 kt over the ground at Hamburg were 6 to 8 km wide, as the page about
-airspaces says.
+The turns of a holding pattern have a rule of their own, because ICAO Doc 8168 limits the bank in a holding to 25°. Above
+170 kt, 3° per second would need more than that, so at 230 kt the racetrack is 6.1 km wide and not 4.5 km. Flights with
+more than 200 kt over the ground at Hamburg were 6 to 8 km wide, as the page about airspaces says. The turns at fly-by
+points keep to 3° per second at every speed.
 
 The file also has 156 holding patterns that no procedure uses, 36 of them on routes. They are not read yet, which the
 report of an import says, and neither are the 26 in the British file.

@@ -10,7 +10,7 @@ from pyproj import Geod
 from shapely.geometry import LineString, MultiLineString
 
 from visualizair import aero
-from visualizair.aero import page
+from visualizair.aero import holds, page, turns
 from visualizair.aero.model import Hold, Leg, Limit, Procedure, ProcedurePart
 
 EARTH = Geod(ellps="WGS84")
@@ -91,8 +91,8 @@ def test_a_hold_with_everything_that_belongs_to_it(records, side):
     (row,) = holds_of(found)
     assert (row["set"], row["uid"], row["part"], row["leg"], row["fix"]) == (found.id, "p", 0, 0, "FIX")
     assert (row["side"], row["speed_kt"], row["speed_from"]) == (side, 230, "hold")
-    # A standard rate turn: half a circle in one minute.
-    assert row["radius_m"] == pytest.approx(230 * KNOT * 60 / math.pi)
+    # With a bank of 25 degrees, because a standard rate turn would need more at this speed.
+    assert row["radius_m"] == pytest.approx(3062, abs=1)
     # The published line counts, and not the time.
     assert row["straight_m"] == pytest.approx(8000, abs=0.01)
     assert row["inbound_course"] == pytest.approx(40, abs=0.1)
@@ -183,7 +183,7 @@ def test_from_the_course_and_a_length_or_a_time(records, hold, straight):
     (row,) = holds_of(found)
     assert row["straight_m"] == pytest.approx(straight, abs=0.01)
     assert row["inbound_course"] == 130
-    assert_racetrack(row, FIX, 130, "right", 200 * KNOT * 60 / math.pi, straight)
+    assert_racetrack(row, FIX, 130, "right", holds.radius(200), straight)
     (shown,) = found.table("procedures").to_pylist()
     assert shown["has_path"] and shown["length_m"] is None
     assert shown["west"] < FIX[0] < shown["east"]
@@ -327,6 +327,18 @@ def test_everywhere_on_the_earth(records, fix, course, with_line):
     assert sum(EARTH.line_length(*zip(*line["path"], strict=True)) for line in lines) == pytest.approx(
         whole, rel=0.002
     )
+
+
+@pytest.mark.parametrize(
+    ("speed", "bank", "rate"), [(120, 18, 3), (169, 25, 3), (171, 25, 3), (230, 25, 2.2), (265, 25, 1.9)]
+)
+def test_a_hold_is_flown_with_the_smaller_bank(speed, bank, rate):
+    """3 degrees per second, but never more than 25 degrees of bank."""
+    metres = holds.radius(speed)
+    v = speed * KNOT
+    assert math.degrees(math.atan(v * v / metres / 9.80665)) == pytest.approx(bank, abs=0.3)
+    assert math.degrees(v / metres) == pytest.approx(rate, abs=0.05)
+    assert metres >= turns.radius(speed)
 
 
 def test_two_holds_and_the_order_of_the_lines(records):
