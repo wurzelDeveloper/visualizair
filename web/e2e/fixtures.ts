@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page, type Request } from '@playwright/test';
 import type { Camera } from '@visualizair/sdk';
 import { cameraFor } from '../sdk/src/state';
 import { remove, VISUALIZAIR, WORK } from './paths';
@@ -27,6 +27,28 @@ interface Place {
 
 /** As if nobody had used the program before. The server reads what was open last anew for each page. */
 export const forgetLast = ({ settings }: Server): void => remove(join(settings, 'visualizair', 'last'));
+
+/**
+ * For the next test: when a page closes, it keeps its view, and on a slow computer that arrives after `forgetLast`. Ends
+ * that, and waits for what is on its way.
+ */
+export async function keepsNothing(page: Page, work: () => Promise<void>): Promise<void> {
+  const saves = new Set<Request>();
+  const isSave = (request: Request) => request.method() === 'PUT' && request.url().endsWith('/api/last');
+  page.on('request', (request) => isSave(request) && saves.add(request));
+  page.on('requestfinished', (request) => saves.delete(request));
+  page.on('requestfailed', (request) => saves.delete(request));
+  await work();
+  if (page.isClosed()) return;
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = (to, init) =>
+      String(to).endsWith('/api/last') && init?.method === 'PUT'
+        ? new Promise(() => undefined)
+        : send(to, init);
+  });
+  await expect.poll(() => saves.size).toBe(0);
+}
 
 /** The real server on a free port, with its own style file and an empty folder for saved views. */
 export async function startServer(
@@ -201,7 +223,7 @@ export const test = base.extend<Fixtures, { server: Server }>({
     await page.goto(server.address);
     const viewer = new ViewerPage(page);
     await viewer.loaded();
-    await use(viewer);
+    await keepsNothing(page, () => use(viewer));
   },
 });
 

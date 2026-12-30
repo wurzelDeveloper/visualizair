@@ -5,6 +5,7 @@ import {
   addPlugin,
   expect,
   forgetLast,
+  keepsNothing,
   startServer,
   tabKey,
   test as base,
@@ -30,7 +31,7 @@ const test = base.extend<{ days: ViewerPage }, { ownServer: Server }>({
     await page.goto(ownServer.address);
     const viewer = new ViewerPage(page);
     await viewer.loaded();
-    await use(viewer);
+    await keepsNothing(page, () => use(viewer));
   },
 });
 
