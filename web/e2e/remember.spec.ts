@@ -539,17 +539,24 @@ test('fits the airspaces alone into a small window', async ({ home }) => {
   expect(outside).toEqual([]);
 });
 
-test('shows new days of the open recording, and keeps what is changed afterwards', async ({ home }) => {
+test('shows new days of the open recording, and keeps what is changed afterwards', async ({
+  home,
+  problems,
+}) => {
   const folder = join(home.settings, 'recordings');
   cpSync(join(DATASETS, 'evening'), join(folder, 'rec'), { recursive: true });
-  let { page } = await home.start({ folders: [folder] });
-  await expect(menu(page)).toBeVisible();
+  const viewer = await home.start({ folders: [folder] });
+  let { page } = viewer;
+  await viewer.loaded();
   const before = await end(page).inputValue();
   // As an import does it.
   cpSync(join(DATASETS, 'day'), join(folder, '.new'), { recursive: true });
   remove(join(folder, 'rec'));
   renameSync(join(folder, '.new'), join(folder, 'rec'));
   await expect(end(page)).not.toHaveValue(before, { timeout: 20_000 });
+  // What the page asked for while the files were changing is refused, and the browser reports it. Mistakes of the page count.
+  const mistakes = problems.filter((text) => !text.startsWith('Failed to load resource'));
+  problems.splice(0, problems.length, ...mistakes);
   const all = page.getByRole('button', { name: 'All', exact: true });
   await expect(all).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Dark or light' }).click();
