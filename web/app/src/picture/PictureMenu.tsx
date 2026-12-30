@@ -1,4 +1,11 @@
-import { legend, type AeroSetInfo, type OpenDataset, type ViewerApi } from '@visualizair/sdk';
+import {
+  legend,
+  type AeroSetInfo,
+  type AeroView,
+  type DatasetDetail,
+  type OpenDataset,
+  type ViewerApi,
+} from '@visualizair/sdk';
 import { shownGroups, shownProcedureKinds } from '../airspace/AirspaceLegend';
 import { choiceText, HOLD_LEGEND, TURN_LEGEND } from '../airspace/procedures';
 import {
@@ -13,7 +20,7 @@ import { useAero } from '../airspace/useAero';
 import { useAnalyses, useCanRun } from '../analyses/hooks';
 import { trackColours } from '../analyses/legends';
 import { categoryLabel, columnLabel, count } from '../format';
-import { chips } from '../filters/filterState';
+import { bandText, chips } from '../filters/filterState';
 import { useSetting, useStateKey, useViewer } from '../hooks';
 import { sourceText } from '../status/Attribution';
 import { clock, dateTime, dayName, duration, startOfDay } from '../time';
@@ -28,7 +35,8 @@ export function PictureMenu({
   current,
   onNotice,
 }: {
-  current: OpenDataset;
+  /** Null: the airspaces are looked at alone. */
+  current: OpenDataset | null;
   onNotice: (text: string) => void;
 }) {
   const viewer = useViewer();
@@ -58,7 +66,7 @@ export function PictureMenu({
               checked={explained}
               onChange={(event) => setExplained(event.target.checked)}
             />
-            With legend, period and source
+            {current ? 'With legend, period and source' : 'With legend and source'}
           </label>
           <Outdated />
           <Licences />
@@ -118,13 +126,13 @@ function Licences() {
   });
 }
 
-function explain(map: Blob, current: OpenDataset, viewer: ViewerApi): Promise<Blob> {
+function explain(map: Blob, current: OpenDataset | null, viewer: ViewerApi): Promise<Blob> {
   const style = getComputedStyle(document.documentElement);
   const color = (name: string) => style.getPropertyValue(`--vz-${name}`).trim();
   return withCaption(
     map,
     document.querySelector('.map')!.clientWidth,
-    captionOf(current, viewer),
+    current ? captionOf(current, viewer) : captionAlone(viewer),
     { background: color('panel'), text: color('text'), muted: color('text-muted'), line: color('border') },
     getComputedStyle(document.body).fontFamily,
   );
@@ -167,9 +175,22 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
           ]
         : []),
     ],
-    source: `${sourceText(detail, aeroSourceText(viewer.aero.answer, aero, true), viewer.foreignMap)}. Made with visualizAIR.`,
+    source: madeWith(detail, viewer, aero),
   };
 }
+
+/** Without flights there is no period either; the source has the dates of the data. */
+export function captionAlone(viewer: ViewerApi): Caption {
+  const { aero, altitude } = viewer.store.get();
+  return {
+    ...{ title: '', period: '', flights: '', filters: bandText(altitude) },
+    legends: aeroCaptions(viewer),
+    source: madeWith(null, viewer, aero),
+  };
+}
+
+const madeWith = (detail: DatasetDetail | null, { aero, foreignMap }: ViewerApi, view: AeroView) =>
+  `${sourceText(detail, aeroSourceText(aero.answer, view, true), foreignMap)}. Made with visualizAIR.`;
 
 /** The colours of the procedures and airspaces, and of which date these are if that is far from the recording. */
 function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): CaptionLegend[] {
@@ -185,7 +206,7 @@ function aeroCaptions({ aero, store, style, mode, current }: ViewerApi): Caption
     note: [
       choice,
       ...sets.map((set) => {
-        const text = dateWarning(set, current!.detail);
+        const text = current && dateWarning(set, current.detail);
         return text && `${set.title}: ${text}`;
       }),
     ]
@@ -226,9 +247,9 @@ function periodText(from: number, to: number): string {
 }
 
 /** "germany-day 2026-09-18 0600.png": pictures of several times lie side by side. */
-function fileName({ detail }: OpenDataset, viewer: ViewerApi): string {
+function fileName(current: OpenDataset | null, viewer: ViewerApi): string {
   const { cursor, timeWindow } = viewer.store.get();
-  return `${detail.id} ${dateTime(cursor ?? timeWindow[0])
-    .slice(0, 16)
-    .replace(':', '')}.png`;
+  // Of the airspaces alone, the moment of the picture.
+  const moment = current ? (cursor ?? timeWindow[0]) : Date.now() / 1000;
+  return `${current?.detail.id ?? 'airspace'} ${dateTime(moment).slice(0, 16).replace(':', '')}.png`;
 }

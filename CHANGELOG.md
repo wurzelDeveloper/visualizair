@@ -16,6 +16,9 @@ The first version.
 - A fast map in 2D and 3D with playback, timeline and search, which works without the internet.
 - Filters for time, weekday and hour in any time zone, altitude, area, airspace, runway and all columns.
 - Saved views, pictures with legend and source, and a style file.
+- The next start goes on with the recording, filters, times and map position of last time, also in another browser, and
+  `visualizair serve` without a folder shows the folders of last time. **Start fresh** in the page and `--fresh` in the
+  terminal begin anew.
 
 **Analyses**
 
@@ -28,6 +31,7 @@ The first version.
 - Airspaces from openAIP by country, from AIXM 5.1 and from GeoJSON, and the flights through an airspace.
 - Departures, arrivals and approaches from AIXM 5.1, with their heights in 3D, estimated turns at fly-by points and
   holding patterns.
+- **Airspace only** shows airspaces and procedures without any recording.
 - VFR reporting points, and your own VFR routes, points and areas from GeoJSON.
 
 **Export**

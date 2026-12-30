@@ -75,12 +75,20 @@
   gap: 0;
   padding: 5px 8px;
 }
-.dataset-menu [aria-current='true'] {
+.popover.dataset-menu li > button[aria-current='true'] {
   background: var(--selected);
 }
 .dataset-menu > ul {
   max-height: 60vh;
   overflow: auto;
+}
+.dataset-menu .apart {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.dataset-menu .nothing {
+  padding: 5px 8px;
 }
 .dataset-menu .import-more {
   justify-content: flex-start;
@@ -136,6 +144,26 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.views .fresh {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.views .fresh:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.views .fresh > button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  width: 100%;
+  height: auto;
+  padding: 4px 6px;
+  text-align: left;
+  white-space: normal;
 }
 .views form {
   display: flex;

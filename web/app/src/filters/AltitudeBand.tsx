@@ -23,7 +23,6 @@ export function AltitudeBand({ current }: { current: OpenDataset }) {
     [current, flights, filter, altitude, viewer, top],
   );
   const [low, high] = [toFeet(altitude[0]), toFeet(altitude[1])];
-  const set = (next: Range) => viewer.store.set({ altitude: [toMetres(next[0]), toMetres(next[1])] });
   const most = Math.max(1, ...all);
 
   return (
@@ -42,6 +41,24 @@ export function AltitudeBand({ current }: { current: OpenDataset }) {
           <rect className="outside" x={high / STEP_FT} y={0} width={(top - high) / STEP_FT} height={1} />
         )}
       </svg>
+      <BandFields top={top} />
+      {(low !== null || high !== null) && (
+        <p className="hint">
+          Flights that never reach the band are left out. Of the others, the map shows the part inside.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Slider and fields for the two limits. `top`: where the slider ends, in feet. */
+export function BandFields({ top }: { top: number }) {
+  const viewer = useViewer();
+  const altitude = useStateKey('altitude');
+  const [low, high] = [toFeet(altitude[0]), toFeet(altitude[1])];
+  const set = (next: Range) => viewer.store.set({ altitude: [toMetres(next[0]), toMetres(next[1])] });
+  return (
+    <>
       <RangeSlider
         label="Altitude"
         max={top}
@@ -66,12 +83,7 @@ export function AltitudeBand({ current }: { current: OpenDataset }) {
         />
         <span className="unit">ft</span>
       </div>
-      {(low !== null || high !== null) && (
-        <p className="hint">
-          Flights that never reach the band are left out. Of the others, the map shows the part inside.
-        </p>
-      )}
-    </div>
+    </>
   );
 }
 

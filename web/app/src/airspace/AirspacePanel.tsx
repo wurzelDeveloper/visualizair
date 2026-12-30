@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { DEFAULT_KINDS, type AeroSetInfo, type AirspaceGroup, type OpenDataset } from '@visualizair/sdk';
+import { BandFields } from '../filters/AltitudeBand';
+import { bandText } from '../filters/filterState';
 import { count, plural } from '../format';
 import { useKept, useStateKey, useViewer } from '../hooks';
 import { Section } from '../ui/controls';
@@ -17,7 +19,8 @@ import { setAero, useAero } from './useAero';
 import './airspace.css';
 
 interface AirspacePanelProps {
-  current: OpenDataset;
+  /** Null: the airspaces are looked at alone. */
+  current: OpenDataset | null;
   work: AeroWork;
   /** Null if no files can be chosen on this server. */
   onAddFile: ((replace?: AeroSetInfo) => void) | null;
@@ -66,7 +69,7 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
                 <SetRow
                   key={set.id}
                   {...{ set, answer, work }}
-                  recording={current.detail}
+                  recording={current?.detail ?? null}
                   onReplace={onAddFile}
                 />
               ))}
@@ -102,7 +105,8 @@ export function AirspacePanel({ current, work, onAddFile }: AirspacePanelProps) 
       {withWays.length > 0 && <ProcedureSection sets={withWays} />}
       {withAreas.length > 0 && (
         <>
-          <KindSection sets={withAreas} />
+          {!current && <Altitudes />}
+          <KindSection sets={withAreas} isAlone={!current} />
           <KeptFold
             name="aero.classes"
             title="Class"
@@ -170,7 +174,28 @@ function MissingSet({ id }: { id: string }) {
   );
 }
 
-function KindSection({ sets }: { sets: AeroSetInfo[] }) {
+/** Highest altitude of the slider in feet. Hardly any airspace begins above it, and the fields take more. */
+const TOP_FT = 50_000;
+
+/** With a recording, the band stands beside the other filters of the flights. */
+function Altitudes() {
+  const altitude = useStateKey('altitude');
+  const text = bandText(altitude);
+  return (
+    <KeptFold name="aero.altitude" title="Altitude band" summary={text}>
+      <div className="band-alone">
+        <BandFields top={TOP_FT} />
+        {text && (
+          <p className="hint">
+            Only airspaces that reach into the band are shown. Procedures and points stay.
+          </p>
+        )}
+      </div>
+    </KeptFold>
+  );
+}
+
+function KindSection({ sets, isAlone }: { sets: AeroSetInfo[]; isAlone: boolean }) {
   const viewer = useViewer();
   const aero = useAero();
   const { kinds, airspaces } = useStateKey('aero');
@@ -192,7 +217,9 @@ function KindSection({ sets }: { sets: AeroSetInfo[] }) {
         {airspaces ? `${plural(aero.shownCount, 'airspace')} on the map` : 'All airspaces are hidden'}
         {airspaces && isLimited && ', in the altitude band'}
       </p>
-      {aero.shownCount > 0 && <p className="hint">Right-click the map to see which ones are at a place.</p>}
+      {aero.shownCount > 0 && (
+        <p className="hint">{isAlone ? 'Click' : 'Right-click'} the map to see which ones are at a place.</p>
+      )}
       <Kinds
         groups={groups}
         hasUncontrolled={sets.some((set) => set.kinds.some(({ group }) => group === 'uncontrolled'))}

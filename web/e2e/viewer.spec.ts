@@ -644,6 +644,7 @@ test('shows a recording that was replaced, also while a filter changes', async (
     }
     await expect(viewer.count()).toHaveText('3 flights on the map');
     problems.length = 0; // the browser reports the refused requests for the old points
+    await page.goto('about:blank'); // the page would still send what it wants to remember
   } finally {
     await server.stop();
     remove(folder);

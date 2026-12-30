@@ -393,7 +393,7 @@ export interface AnalysisResult {
 
 /** Everything a plugin may use of the page. It ends with the panel or layer that got it. */
 export interface PluginHost {
-  /** Aborted when the panel closes or a new version of the plugin takes over. */
+  /** Aborted when the panel or the recording closes, or a new version of the plugin takes over. */
   readonly signal: AbortSignal;
   /** Time window, filters, selection, camera, ... Read, change, subscribe. Subscriptions end by themselves. */
   readonly state: Store<ViewerState>;

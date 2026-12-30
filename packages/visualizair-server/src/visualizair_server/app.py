@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -35,6 +36,7 @@ from .exports import ExportFiles, Exports
 from .guard import Guard
 from .imports import Imports, Refused
 from .jobs import Jobs
+from .last import Last
 from .library import Entry, Library
 from .models import (
     AreaSearch,
@@ -43,6 +45,8 @@ from .models import (
     DatasetSummary,
     FoundFlights,
     ImportSettings,
+    LastOpened,
+    LastView,
     Level,
     Problem,
     SavedView,
@@ -74,6 +78,7 @@ class Settings:
     #: Hosts from which the page may load map data.
     hosts: tuple[str, ...] = ()
     sessions: Sessions = field(default_factory=Sessions)
+    last: Last = field(default_factory=Last)
     #: Folders with plugins, besides those that are always looked at.
     plugins: tuple[Path, ...] = ()
     imports: Imports = Imports(None, (), "Importing is not set up.")
@@ -110,8 +115,8 @@ class GzipText:
 
 
 def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
-    library, sessions, imports, results = (
-        *(settings.library, settings.sessions),
+    library, sessions, last, imports, results = (
+        *(settings.library, settings.sessions, settings.last),
         *(settings.imports, settings.results),
     )
     events = Events()
@@ -289,6 +294,35 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
         if not await anyio.to_thread.run_sync(lambda: sessions.delete(entry(ds).path, name)):
             raise HTTPException(404, f"There is no saved view {name!r}")
 
+    @api.get("/api/last", response_model=LastOpened)
+    async def last_opened() -> Response:
+        def work() -> dict[str, Any]:
+            start = last.start()
+            place = start.place
+            if place == "airspace" and library.entries() and not _all_known(library.folders, start.folders):
+                place = None  # who names another folder wants to see what is in it
+            found = library.at(start.dataset) if place == "recording" and start.dataset else None
+            return {"run": last.run, "place": place, "dataset": found and found.id, "general": start.general}
+
+        return _as_kept(await anyio.to_thread.run_sync(work))
+
+    @api.get("/api/last/state", response_model=dict[str, Any] | None)
+    async def last_state(dataset: str | None = None) -> Response:
+        """How a recording was left, or without one the airspaces alone. Null if nothing is known."""
+        path = None if dataset is None else entry(dataset).path
+        return _as_kept(await anyio.to_thread.run_sync(lambda: last.state(path)))
+
+    @api.put("/api/last", status_code=204)
+    async def keep_last(view: LastView) -> None:
+        path = None if view.dataset is None else entry(view.dataset).path
+        try:
+            await anyio.to_thread.run_sync(lambda: last.save(path, library.folders, view.general, view.state))
+        except OSError as error:
+            reason = error.strerror or error
+            raise HTTPException(500, f"The view cannot be kept for the next start: {reason}") from None
+        except (ValueError, RecursionError):
+            raise HTTPException(422, "The view cannot be kept: JSON has no words for a value in it") from None
+
     example = example_command(imports.target)
 
     @api.get("/api/config")
@@ -320,6 +354,15 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     api.add_route("/basemap/{path:path}", Basemap().answer, include_in_schema=False)
     api.mount("/", page or Page())
     return api
+
+
+def _all_known(folders: list[Path], known: tuple[str, ...]) -> bool:
+    return {folder.resolve() for folder in folders} <= {Path(folder).resolve() for folder in known}
+
+
+def _as_kept(content: Any) -> Response:
+    """``JSONResponse`` fails at half a character, which a page can send: it cuts texts between the two halves of an emoji."""
+    return Response(json.dumps(content), media_type="application/json", headers={"cache-control": "no-store"})
 
 
 def _moment(seconds: float | None) -> dt.datetime | None:

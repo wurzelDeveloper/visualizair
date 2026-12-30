@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { relevantProblems, type FlightTable, type StyleAnswer } from '@visualizair/sdk';
 import { plural } from '../format';
 import { IconButton } from '../ui/controls';
@@ -11,6 +11,70 @@ export interface Notice {
   text: string;
   detail?: string;
   action?: { label: string; run: () => void };
+  /** For what it can be taken back with `dismiss`. One notice of a topic replaces another. */
+  topic?: string;
+  /** Until somebody closes it. Without this, news without an action goes after a few seconds. */
+  stays?: boolean;
+}
+
+export interface Notices {
+  list: readonly Notice[];
+  notify(notice: Omit<Notice, 'id'>): void;
+  /** Only a text, which goes by itself. */
+  inform(text: string): void;
+  close(id: number): void;
+  dismiss(topic: string): void;
+}
+
+const MOST = 3;
+const SHORT_MS = 4000;
+
+export function useNotices(): Notices {
+  const [list, setList] = useState<Notice[]>([]);
+  const nextId = useRef(0);
+  const close = useCallback((id: number) => setList((old) => old.filter((entry) => entry.id !== id)), []);
+  const notify = useCallback(
+    (notice: Omit<Notice, 'id'>) => {
+      const id = nextId.current++;
+      // The same message again replaces the old one, and three are enough to read.
+      const isSame = ({ text, topic }: Notice) =>
+        text === notice.text || (topic !== undefined && topic === notice.topic);
+      setList((old) => [...old.filter((entry) => !isSame(entry)), { ...notice, id }].slice(-MOST));
+      if (notice.kind === 'info' && !notice.action && !notice.stays) setTimeout(() => close(id), SHORT_MS);
+    },
+    [close],
+  );
+  const inform = useCallback((text: string) => notify({ kind: 'info', text }), [notify]);
+  const dismiss = useCallback(
+    // Mostly there is nothing to take back, and then nothing has to be drawn again.
+    (topic: string) =>
+      setList((old) =>
+        old.some((entry) => entry.topic === topic) ? old.filter((entry) => entry.topic !== topic) : old,
+      ),
+    [],
+  );
+  return useMemo(() => ({ list, notify, inform, close, dismiss }), [list, notify, inform, close, dismiss]);
+}
+
+export function NoticeList({ notices: { list, close } }: { notices: Notices }) {
+  return list.map(({ id, kind, text, detail, action }) => (
+    <NoticeBox key={id} kind={kind} onClose={() => close(id)}>
+      {text}
+      {detail && <span className="hint"> {detail}</span>}
+      {action && (
+        <button
+          type="button"
+          className="quiet"
+          onClick={() => {
+            action.run();
+            close(id);
+          }}
+        >
+          {action.label}
+        </button>
+      )}
+    </NoticeBox>
+  ));
 }
 
 interface NoticeBoxProps {

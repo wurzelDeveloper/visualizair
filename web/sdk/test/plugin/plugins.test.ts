@@ -206,6 +206,47 @@ describe('panels', () => {
     expect(messages()).toEqual([]);
   });
 
+  it('end with the recording and begin anew with the next one, without seeing that there is none', async () => {
+    const end = vi.fn();
+    const onData = vi.fn();
+    const onState = vi.fn();
+    const mount = vi.fn((place: HTMLElement, host: PluginHost) => {
+      place.textContent = 'Hello';
+      host.data.onChange(onData);
+      host.state.subscribe(null, onState);
+      host.tracks.style({ hidden: Uint8Array.of(1) });
+      host.map.setLayers([new ScatterplotLayer({ id: 'own', data: [] })]);
+      return end;
+    });
+    const { plugins, element, data, store, messages } = await setup({ a: withPanel('a', mount) });
+    const close = plugins.mountPanel('a', 'main', element);
+    await settle();
+    expect(plugins.layers(undefined)).toHaveLength(1);
+    plugins.rest();
+    expect(element.childNodes).toHaveLength(0);
+    expect(end).toHaveBeenCalledTimes(1);
+    expect([data.size, plugins.layers(undefined).length, plugins.trackLooks(style, 1)]).toEqual([0, 0, null]);
+    store.set({ theme: 'dark' });
+    expect(onState).not.toHaveBeenCalled();
+    // One that opens meanwhile waits, too.
+    const other = document.createElement('div');
+    plugins.mountPanel('a', 'main', other);
+    await plugins.reload();
+    await settle();
+    expect(mount).toHaveBeenCalledTimes(1);
+    plugins.wake();
+    plugins.wake();
+    await settle();
+    expect(mount).toHaveBeenCalledTimes(3);
+    expect([element.textContent, other.textContent]).toEqual(['Hello', 'Hello']);
+    close();
+    plugins.rest();
+    plugins.wake();
+    await settle();
+    expect(element.childNodes).toHaveLength(0);
+    expect(messages()).toEqual([]);
+  });
+
   it('stay empty after their plugin is gone', async () => {
     const { plugins, element, answer } = await setup({
       a: withPanel('a', (place) => void (place.textContent = 'a')),

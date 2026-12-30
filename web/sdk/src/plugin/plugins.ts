@@ -61,6 +61,8 @@ export class Plugins implements PluginsApi, CustomDrawer {
     panels: [],
   };
   private wantsPanels = false;
+  /** No recording is open any more. */
+  private resting = false;
   private asked: AbortController | null = null;
   private lifeNumber = 0;
   /** What `host.map.setLayers` was given, ready for the map. Null: to be made anew. */
@@ -207,12 +209,28 @@ export class Plugins implements PluginsApi, CustomDrawer {
     };
   }
 
+  /** The recording closes, and panels are about flights: they end, and begin anew with the next recording. */
+  rest(): void {
+    this.resting = true;
+    for (const { plugin, life, element } of this.mounted) {
+      if (life) this.endLife(plugin, life);
+      element.replaceChildren();
+    }
+  }
+
+  /** A recording is open. */
+  wake(): void {
+    if (!this.resting) return;
+    this.resting = false;
+    for (const panel of this.mounted) void this.fill(panel);
+  }
+
   private async fill(place: Panel): Promise<void> {
     const info = this.infos.find(({ id }) => id === place.plugin);
     place.life = null;
     place.element.replaceChildren();
     // Without the plugin the panel stays empty until it is there again.
-    if (!info?.web) return;
+    if (!info?.web || this.resting) return;
     const life = (place.life = this.begin(place.plugin));
     const what = `Panel "${place.panel}"`;
     const definition = await this.load(info);
@@ -285,7 +303,7 @@ export class Plugins implements PluginsApi, CustomDrawer {
 
   /** What plugins put on the map by themselves. */
   layers(beforeId: string | undefined): Layer[] {
-    if (this.ownLayers?.beforeId === beforeId) return this.ownLayers!.layers;
+    if (this.ownLayers && this.ownLayers.beforeId === beforeId) return this.ownLayers.layers;
     const layers: Layer[] = [];
     if (this.lives.size > 0) {
       for (const [plugin, lives] of this.lives) {

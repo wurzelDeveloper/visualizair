@@ -8,7 +8,7 @@ import { basemapStyle } from './basemap.ts';
 import { pinchAsWheel } from './pinch.ts';
 import { PixelRatio } from './pixelRatio.ts';
 import { cameraAround, type Insets, type Place } from './fit.ts';
-import { type Box, cameraFor } from './state.ts';
+import { type Box, cameraFor, isInSight } from './state.ts';
 import type { Camera, ResolvedStyle } from './types.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -240,6 +240,12 @@ export class Stage {
     // Not `padding`: the map would keep that, and the camera in the state would no longer be the middle of the map.
     const offset: [number, number] = [(left - right) / 2, (top - bottom) / 2];
     this.map.flyTo({ center: [longitude, latitude], zoom, pitch, bearing, offset, maxDuration: 2000 });
+  }
+
+  /** Whether something of the box is on the map, and not too small to be found. */
+  shows(box: Box): boolean {
+    const [[west, south], [east, north]] = this.map.getBounds().toArray();
+    return isInSight(box, [west, south, east, north], this.map.getZoom());
   }
 
   /** Moves the map only if the middle of the box cannot be seen, or if the box is too small or too large for the picture. */

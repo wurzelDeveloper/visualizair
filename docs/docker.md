@@ -22,7 +22,7 @@ Docker Desktop yet, which is what you use on Windows and macOS.
 
 | In the container | What it is | How you give it |
 |---|---|---|
-| `/data` | everything that is kept: datasets, saved views, airspaces, results of analyses | `-v vz-data:/data` |
+| `/data` | everything that is kept: datasets, saved views, airspaces, results of analyses, and what was open last with its filters | `-v vz-data:/data` |
 | `/import` | your recordings. The page offers this folder for imports | `-v "${HOME}/recordings:/import:ro"` |
 | `/plugins` | your plugins | `-v "${HOME}/visualizair-plugins:/plugins"` |
 

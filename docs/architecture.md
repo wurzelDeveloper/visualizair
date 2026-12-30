@@ -460,6 +460,7 @@ the TypeScript types are generated, and any other program can use the same endpo
 | `GET /api/files` | folders and files that can be imported |
 | `POST /api/imports/inspect`, `POST /api/imports` | what the files are and what is unclear; import them |
 | `GET /api/sessions`, `GET`, `PUT`, `DELETE /api/sessions/{ds}/{name}` | saved views, by dataset |
+| `GET /api/last`, `GET /api/last/state`, `PUT /api/last` | what was open last, and how each recording was left; keep it for the next start |
 | `GET /api/style` | the current style, or the mistakes in it |
 | `GET /api/config`, `GET /api/basemap.json` | settings of the server; background map |
 | `WS /api/events` | job progress, plugin and style reload, messages from a notebook |
@@ -477,6 +478,37 @@ Saving that object as JSON gives a **saved view**, a file on the server's side t
 also keeps the object in the browser tab, so a reload changes nothing. Both are checked when they are read, and a value
 that does not fit the recording is left out. A view stores which analyses were shown but not their results, which are
 calculated again. If a set of airspaces is gone, the newest one of the same source and country takes its place.
+
+For the **next start**, the server keeps the object as well, in the folder `last` beside the saved views. It is the
+server and not the browser that does this, because the port, and with it the storage that a browser grants, can change
+from one start to the next, and in a container only the volume lasts. The object is split in two. What stays when you
+open another recording, which is 2D or 3D, the look, the aeronautical sets, and speed and trail of the playback, is in
+`start.json`, together with the recording that was open and the folders that were served. The rest is in one file per
+recording, named by a hash of the real path so that a link leads to the same file, and one for the airspaces alone. Only
+the user can read them on Linux and macOS. Both parts have the format of a saved view and are checked in the same way,
+and a file that is damaged or comes from another version counts as none, because a start must never fail over it.
+
+The page compares what is shown with what the server has, or with how the recording was opened, and sends only the part
+that somebody has changed. The other part is null in the request, and the server keeps what it has of it. Whoever only
+looks, with `--fresh` or after a request for the kept state has failed, therefore overwrites nothing. The map also moves
+without anybody doing it, for example when it fits a recording into the window, so its position counts as a change only
+after a click, a key or the wheel. A time window that covers the whole recording is not written down, because the
+recording may have more days the next time.
+
+The page writes at most every two seconds after a change, not during playback, and once more when it closes. Browsers
+take no more than 64 KB at that moment, and because a long list of chosen flights is larger, a view with one is written
+0.3 seconds after a change. Neither the start of the page nor a change to another recording waits for a write, and for
+an answer they wait two seconds at most. Files are replaced as a whole but not locked, which means that with two pages
+the last one to write wins. A list of chosen flights that would make the request larger than 1 MB is left out, and the
+page says so at the next start.
+
+Each start of the server has a random number, `run` in `GET /api/last`, which the browser tab keeps with its view. After
+another start, which may show another folder with a recording of the same name, the view of the tab does not count, and
+the server says how that recording was left. A page that stays open while the server is replaced asks for the number
+when the files of its recording have changed.
+
+Without a recording, `viewer.place` is `airspace` instead of `recording`. The viewer then draws only aeronautical data
+and holds no flights, so this costs a recording nothing.
 
 ## 7. Plugins
 

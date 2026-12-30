@@ -17,12 +17,15 @@ export function limitsOf(volumes: AirspaceVolume[]): { lower: string; upper: str
   return { lower: pick('lower'), upper: pick('upper') };
 }
 
-/** What a missing limit means for "Only flights through it"; null if all are published. */
-export function openLimits(volumes: AirspaceVolume[]): string | null {
+/** What limits are missing, and what that means for "Only flights through it"; null if all are published. */
+export function openLimits(volumes: AirspaceVolume[], hasFlights = true): string | null {
   const isOpen = (side: 'lower' | 'upper') => volumes.some((volume) => volume[side].basis === 'missing');
-  if (isOpen('lower') && isOpen('upper')) return 'It has no limits in height: flights at every height count.';
-  if (isOpen('upper')) return 'Its upper limit is not published: flights at every height above count, too.';
-  if (isOpen('lower')) return 'Its lower limit is not published: flights at every height below count, too.';
+  if (isOpen('lower') && isOpen('upper'))
+    return `It has no limits in height${hasFlights ? ': flights at every height count' : ''}.`;
+  if (isOpen('upper'))
+    return `Its upper limit is not published${hasFlights ? ': flights at every height above count, too' : ''}.`;
+  if (isOpen('lower'))
+    return `Its lower limit is not published${hasFlights ? ': flights at every height below count, too' : ''}.`;
   return null;
 }
 

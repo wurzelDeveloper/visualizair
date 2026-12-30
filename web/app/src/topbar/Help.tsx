@@ -1,26 +1,40 @@
 import { useEffect, useRef } from 'react';
+import type { ViewerApi } from '@visualizair/sdk';
 import { IconButton } from '../ui/controls';
 
-const KEYS: [string, string][] = [
+type Line = [what: string, text: string];
+
+const PLAY: Line[] = [
   ['Space', 'Play or pause'],
   ['[ and ]', 'Time window or playback earlier and later'],
   ['/', 'Search flights'],
-  ['F', 'Show the whole area'],
-  ['G', 'Go to the selected flight'],
-  ['2 and 3', 'Flat map or 3D'],
-  ['T', 'Hide or show the tracks'],
-  ['A', 'What airspaces are in the middle of the map'],
-  ['H', 'Hide or show all panels'],
+];
+const WHOLE: Line = ['F', 'Show the whole area'];
+const FLIGHT: Line = ['G', 'Go to the selected flight'];
+const VIEW: Line = ['2 and 3', 'Flat map or 3D'];
+const TRACKS: Line = ['T', 'Hide or show the tracks'];
+const MIDDLE: Line = ['A', 'What airspaces are in the middle of the map'];
+const PANELS: Line = ['H', 'Hide or show all panels'];
+const HELP: Line = ['?', 'This help'];
+
+const KEYS: Line[] = [
+  ...[...PLAY, WHOLE, FLIGHT, VIEW, TRACKS, MIDDLE, PANELS],
   ['Esc', 'Clear the selection, or cancel drawing'],
-  ['?', 'This help'],
+  HELP,
+];
+const KEYS_ALONE: Line[] = [
+  ...[WHOLE, VIEW, MIDDLE, PANELS],
+  ['Esc', 'Close what the map says about a place'],
+  HELP,
 ];
 
-const POINTER: [string, string][] = [
+const TILT: Line = ['Right-drag the map in 3D', 'Tilt and turn. Or hold Ctrl and drag'];
+const POINTER: Line[] = [
   ['Click a track', 'Select the flight. With Shift, Ctrl or on a Mac Cmd, several'],
   ['Drag on the timeline', 'New time window, or move the one there. In playback, another moment'],
   ['Wheel on the timeline', 'Zoom in time. With Shift, move along'],
   ['Double-click the timeline', 'Whole recording'],
-  ['Right-drag the map in 3D', 'Tilt and turn. Or hold Ctrl and drag'],
+  TILT,
   ['Click a flight in the list', 'Select. A double click also goes there'],
   [
     'Right-click the map',
@@ -28,8 +42,17 @@ const POINTER: [string, string][] = [
   ],
   ['Click an airport of a result', 'Show only its flights. Once more, all again'],
 ];
+const POINTER_ALONE: Line[] = [['Click the map', 'What procedures and airspaces are there'], TILT];
 
-export function Help({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface HelpProps {
+  /** Without flights, what is for them does nothing and is not here. */
+  place: ViewerApi['place'];
+  open: boolean;
+  onClose: () => void;
+}
+
+export function Help({ place, open, onClose }: HelpProps) {
+  const isAlone = place === 'airspace';
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open) dialog.current!.showModal();
@@ -53,7 +76,7 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
         </header>
         <h3>Keys</h3>
         <dl>
-          {KEYS.map(([key, text]) => (
+          {(isAlone ? KEYS_ALONE : KEYS).map(([key, text]) => (
             <div key={key}>
               <dt>
                 {key.split(' and ').map((part, i) => (
@@ -69,7 +92,7 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
         </dl>
         <h3>Mouse</h3>
         <dl>
-          {POINTER.map(([action, text]) => (
+          {(isAlone ? POINTER_ALONE : POINTER).map(([action, text]) => (
             <div key={action}>
               <dt>{action}</dt>
               <dd>{text}</dd>
@@ -77,8 +100,9 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
           ))}
         </dl>
         <p className="hint">
-          All times are UTC, unless weekday and time are set for another zone. Altitudes are pressure
-          altitudes. The look of tracks and page can be changed in a style file: start with{' '}
+          {!isAlone &&
+            'All times are UTC, unless weekday and time are set for another zone. Altitudes are pressure altitudes. '}
+          The look of {isAlone ? 'airspaces' : 'tracks'} and page can be changed in a style file: start with{' '}
           <code>visualizair serve --style FILE</code>.{' '}
           <a href="/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noreferrer">
             Licences of the programs, fonts and maps in this page

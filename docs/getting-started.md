@@ -353,6 +353,9 @@ In a terminal, `visualizair aero fetch DE` downloads the data for Germany. [The 
 how to add official files, also with departures and arrivals, how to draw your own routes, points and areas, and what
 the heights mean.
 
+You can also look at airspaces without any flights: click the name of the dataset at the top, and then **Airspace
+only**.
+
 ## 8. In a notebook
 
 This needs [the way with Python](#3-with-python). Type these commands in the same environment, and in the folder with
@@ -412,8 +415,13 @@ docker cp visualizair:/data/example-day example-day
 
 ### Next time, a new version, and away with it
 
-- **Next time** you only need the command that opens the page. With Python, switch the environment on first and go into
-  the folder with your datasets.
+- **Next time** you only need the command that opens the page. It goes on where you stopped, with the same recording,
+  filters, times and place on the map, and [the guide](guide.md#what-the-program-remembers) says what exactly is kept.
+  With Python, switch the environment on first. If you then type `visualizair serve` without a folder, and there is no
+  recording in the folder where you are, it shows the ones of last time, and the terminal names their folder.
+  A disk that is not plugged in is not forgotten, and its folder is back as soon as the disk is.
+- **If what was kept gets in the way**, choose **Views**, **Start fresh** in the page. If the page does not even open,
+  add `--fresh` behind `visualizair serve .`, with Docker as `serve --fresh` at the end of the command.
 - **After a change of the repository**, build again. With Python, that means `npm ci --ignore-scripts`, `npm run build`
   and `pip install` as above. Your datasets stay.
 - **To remove everything with Docker**, type `docker volume rm vz-data`, which deletes all datasets, views and airspaces

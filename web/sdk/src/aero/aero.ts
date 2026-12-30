@@ -1,4 +1,5 @@
 import type { Layer } from '@deck.gl/core';
+import { type Box, boxAround } from '../state.ts';
 import { equal } from '../store.ts';
 import type { Camera, ResolvedStyle, ViewerState } from '../types.ts';
 import { AirspaceSet, type Emphasis, outlineLevel } from './airspaceSet.ts';
@@ -147,7 +148,14 @@ export class Aero implements AeroApi {
     store.set({ aero: { ...view, sets: [...others, ...newest.map(({ id }) => id)] } });
     // An own file can be anywhere, and small. A country that was downloaded is known to be where it is.
     const own = newest.find((set) => set.added && set.box);
+    const box = boxOf(newest);
     if (own) this.parts.reveal(own.box!);
+    else if (box) this.parts.arrived(box);
+  }
+
+  /** Around all sets that are switched on; null without any. */
+  get box(): Box | null {
+    return boxOf(this.parts.store.get().aero.sets.flatMap((id) => this.infoOf(id) ?? []));
   }
 
   /** The set with this id. If it is gone, the newest one of the same source and country takes its place. */
@@ -729,6 +737,9 @@ export class Aero implements AeroApi {
     return () => void this.listeners.delete(listener);
   }
 }
+
+const boxOf = (sets: readonly AeroSetInfo[]): Box | null =>
+  boxAround(sets.flatMap(({ box }) => (box ? [box] : [])));
 
 /** With what a new set has, and with its kinds and classes if nothing of them would be on the map otherwise. */
 export function withSet(view: AeroView, set: AeroSetInfo): AeroView {

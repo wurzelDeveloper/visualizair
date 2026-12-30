@@ -11,6 +11,7 @@ import type {
   TrackColor,
   ViewerState,
 } from './types.ts';
+import type { GeneralKey } from './state.ts';
 import { effective, zoneName } from './recurring.ts';
 
 const VERSION = 1;
@@ -31,8 +32,53 @@ const MAX_SETS = 200;
 const DAY = 86400;
 
 /** The state as a saved view. */
-export function sessionOf(state: ViewerState): object {
+export function sessionOf(state: Partial<ViewerState>): Record<string, unknown> {
   return { version: VERSION, ...state };
+}
+
+/**
+ * The state in two saved views: `general` stays when another recording is opened, and `state` belongs to the open one. Speed
+ * and trail of the playback are general, and its window is not.
+ */
+export function splitSession(
+  state: Readonly<ViewerState>,
+): Record<'general' | 'state', Record<string, unknown>> {
+  const { dataset: _dataset, view, theme, style, aero, ...own } = state;
+  const general: Pick<ViewerState, GeneralKey | 'playback'> = {
+    ...{ view, theme, style, aero, playback: { ...own.playback, window: null } },
+  };
+  return { general: sessionOf(general), state: sessionOf(own) };
+}
+
+/** `general` of `splitSession`. Unlike `readSession` it never throws: what cannot be read was not kept. */
+export function readGeneral(value: unknown): Partial<Pick<ViewerState, GeneralKey | 'playback'>> {
+  const { view, theme, style, aero, playback } = readIfPossible(value);
+  return {
+    ...(view && { view }),
+    ...(theme && { theme }),
+    ...(style && { style }),
+    ...(aero && { aero }),
+    ...(playback && { playback: { ...playback, window: null } }),
+  };
+}
+
+/** `state` of `splitSession`, for `openDataset` or `exploreAirspace`. `now`: speed and trail, which are not taken from it. */
+export function readState(
+  value: unknown,
+  now: Pick<PlaybackSettings, 'speed' | 'trail'>,
+): Partial<Omit<ViewerState, 'dataset' | GeneralKey>> {
+  const kept = readIfPossible(value);
+  const { dataset: _dataset, view: _view, theme: _theme, style: _style, aero: _aero, ...own } = kept;
+  const { speed, trail } = now;
+  return { ...own, ...(own.playback && { playback: { speed, trail, window: own.playback.window } }) };
+}
+
+function readIfPossible(value: unknown): Partial<ViewerState> {
+  try {
+    return readSession(value);
+  } catch {
+    return {};
+  }
 }
 
 /**

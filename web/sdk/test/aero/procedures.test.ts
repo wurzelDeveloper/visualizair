@@ -813,7 +813,14 @@ describe('procedures of the page', () => {
     });
     const parts = {
       ...{ api: api as unknown as Api, store, style: () => style },
-      ...{ flyTo: vi.fn(), reveal: vi.fn(), redraw: vi.fn(), onChange: vi.fn(), onError: vi.fn() },
+      ...{
+        flyTo: vi.fn(),
+        reveal: vi.fn(),
+        arrived: vi.fn(),
+        redraw: vi.fn(),
+        onChange: vi.fn(),
+        onError: vi.fn(),
+      },
     };
     const aero = new Aero(parts);
     store.subscribe(['aero', 'altitude', 'filter'], (_, changed) => aero.stateChanged(changed));

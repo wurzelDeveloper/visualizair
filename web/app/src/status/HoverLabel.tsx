@@ -5,19 +5,19 @@ import { useViewer, useViewerEvent } from '../hooks';
 import { ProcedureNames } from '../airspace/ProcedureNames';
 import { clock, dayName } from '../time';
 
-/** Name of the flight under the pointer, beside it, and of the procedures that lie there. */
-export function HoverLabel({ current, map }: { current: OpenDataset; map: HTMLElement }) {
+/** Name of the flight under the pointer, beside it, and of the procedures that lie there. `current` null: no flights. */
+export function HoverLabel({ current, map }: { current: OpenDataset | null; map: HTMLElement }) {
   const [hover, setHover] = useState<ViewerEvents['hover']>(null);
   const [below, setBelow] = useState<ViewerEvents['procedureHover']>(null);
   useViewerEvent('hover', setHover);
   useViewerEvent('procedureHover', setBelow);
-  const flight = hover && hover.index < current.flights.length ? hover : null;
+  const flight = hover && current && hover.index < current.flights.length ? hover : null;
   const at = flight ?? below;
   if (!at) return null;
   return (
     <MapLabel at={at} map={map}>
       <div className="stacked">
-        {flight && <FlightLine current={current} index={flight.index} />}
+        {current && flight && <FlightLine current={current} index={flight.index} />}
         {below && <ProcedureNames procedures={below.procedures} />}
       </div>
     </MapLabel>

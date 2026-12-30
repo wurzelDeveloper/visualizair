@@ -4,7 +4,7 @@ This page explains what the tab **Airspace** shows, where the data comes from, a
 is for looking at recorded traffic, so do not use any of it for flying.
 
 - [Where the data comes from](#where-the-data-comes-from)
-- [See what is there](#see-what-is-there)
+- [See what is there](#see-what-is-there), also [without a recording](#without-a-recording)
 - [Procedures](#procedures): departures, arrivals, approaches and VFR routes
 - [What the heights mean](#what-the-heights-mean)
 - [Dates](#dates)
@@ -42,6 +42,19 @@ for the AIXM file of the country. You can switch on both to compare them, and th
 
 Some airspaces consist of parts, and files often contain these parts as airspaces of their own. If the whole is on the
 map, its parts are not drawn a second time, but the search still finds them.
+
+### Without a recording
+
+You need no flights to look at airspaces. Click the name of the recording at the top and choose **Airspace only**, or
+press **Explore airspaces** if there is no recording yet. The first time, the panel lists the countries: tick yours and
+press **Download**. Later you find the same list behind **Get data**. If the country is not in sight, the map goes there
+by itself.
+
+Everything on this page works in the same way, except for what needs flights: timeline, filters, analyses and **Only
+flights through it** are not there. The **Altitude band** has moved into the panel, and shows the airspaces that reach
+into it. The program also cannot warn you that a file is from another time than your flights, so look at the date of the
+set yourself. The menu at the top leads back to your recordings, and also imports new ones. If a recording appears in
+the served folder in the meantime, the page says so and offers to open it.
 
 ### VFR reporting points
 

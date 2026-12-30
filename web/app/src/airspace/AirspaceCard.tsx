@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Airspace, AirspaceRef, AirspaceVolume, LimitBasis } from '@visualizair/sdk';
 import { setFilter } from '../filters/filterState';
 import { plural } from '../format';
-import { useStateKey, useViewer } from '../hooks';
+import { useHasFlights, useStateKey, useViewer } from '../hooks';
 import { Icon } from '../ui/Icon';
 import { Card, type Place } from './Card';
 import { limitsOf, openLimits, sameRef } from './limits';
@@ -86,13 +86,14 @@ function About({ airspace }: { airspace: Airspace }) {
   const viewer = useViewer();
   const { aero } = viewer;
   const { area } = useStateKey('filter');
+  const hasFlights = useHasFlights();
   const { ref, designator, volumes, activation, remarks, sourceType } = airspace;
   const isFilter = area !== null && 'airspace' in area && sameRef(area.airspace, ref);
   const set = aero.answer?.sets.find(({ id }) => id === ref.set);
   const isAbout = volumes.some(
     ({ lower, upper }) => ABOUT.includes(lower.basis) || ABOUT.includes(upper.basis),
   );
-  const openText = openLimits(volumes);
+  const openText = openLimits(volumes, hasFlights);
   const date = set && dateOf(set);
   const facts: [string, string | null | undefined][] = [
     ['Designator', designator !== airspace.name ? designator : null],
@@ -125,16 +126,20 @@ function About({ airspace }: { airspace: Airspace }) {
         )}
       </dl>
       <div className="set-actions">
-        <button
-          type="button"
-          aria-pressed={isFilter}
-          onClick={() =>
-            setFilter(viewer, { area: isFilter ? null : { airspace: { ...ref, name: fullName(airspace) } } })
-          }
-        >
-          {isFilter ? 'All flights again' : 'Only flights through it'}
-        </button>
-        <button type="button" className="quiet" onClick={() => aero.flyTo(ref)}>
+        {hasFlights && (
+          <button
+            type="button"
+            aria-pressed={isFilter}
+            onClick={() =>
+              setFilter(viewer, {
+                area: isFilter ? null : { airspace: { ...ref, name: fullName(airspace) } },
+              })
+            }
+          >
+            {isFilter ? 'All flights again' : 'Only flights through it'}
+          </button>
+        )}
+        <button type="button" className={hasFlights ? 'quiet' : undefined} onClick={() => aero.flyTo(ref)}>
           <Icon name="target" />
           Go to
         </button>

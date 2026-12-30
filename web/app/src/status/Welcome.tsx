@@ -13,7 +13,13 @@ export function Welcome({ title, children }: { title: string; children: ReactNod
   );
 }
 
-export function NoDatasets({ settings, onImport }: { settings: ImportSettings; onImport: () => void }) {
+interface NoDatasetsProps {
+  settings: ImportSettings;
+  onImport: () => void;
+  onExplore: () => void;
+}
+
+export function NoDatasets({ settings, onImport, onExplore }: NoDatasetsProps) {
   const { enabled, reason, container } = settings;
   return (
     <Welcome title="No recording here yet">
@@ -21,11 +27,17 @@ export function NoDatasets({ settings, onImport }: { settings: ImportSettings; o
         Import your files once. They are cleaned, split into flights and stored in a folder. OpenSky tables
         (CSV, Parquet) and adsb.lol archives work directly.
       </p>
-      {enabled && (
-        <button type="button" className="primary" onClick={onImport}>
-          Choose files…
+      <div className="ways">
+        {enabled && (
+          <button type="button" className="primary" onClick={onImport}>
+            Choose files…
+          </button>
+        )}
+        <button type="button" onClick={onExplore}>
+          Explore airspaces
         </button>
-      )}
+      </div>
+      <p className="hint">Airspaces, airports and procedures can be explored without any flights.</p>
       {!enabled && reason && <p>Importing from this page is off: {reason}</p>}
       {container && (
         <p>

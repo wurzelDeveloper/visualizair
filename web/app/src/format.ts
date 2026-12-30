@@ -54,7 +54,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** Columns that a source added keep the name they have in the file. */
-export const columnLabel = (column: string) => LABELS[column] ?? column;
+export const columnLabel = (column: string) => (Object.hasOwn(LABELS, column) && LABELS[column]) || column;
 
 const WORDS: Record<string, Record<string, string>> = {
   kind: { flight: 'Airborne', ground: 'Never airborne', vehicle: 'Ground vehicle' },

@@ -10,6 +10,12 @@
   max-height: calc(100% - 20px);
   pointer-events: none;
 }
+@media (max-width: 560px) {
+  /* Beside the details there is no room to read them. */
+  .notices {
+    right: 10px;
+  }
+}
 .notice {
   display: flex;
   align-items: flex-start;
@@ -243,6 +249,13 @@
   margin: 20px 0 4px;
 }
 .welcome p + p,
+.welcome .ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.welcome .ways + p,
 .welcome button + p,
 .welcome p + button {
   margin-top: 8px;

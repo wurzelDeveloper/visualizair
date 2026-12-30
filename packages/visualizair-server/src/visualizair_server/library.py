@@ -98,6 +98,8 @@ class Library:
                 raise ReaderError(no_folder(root))
         #: Datasets and folders that cannot be shown, and why.
         self.problems: list[str] = []
+        #: Whether there are any, also damaged ones and those that are still being copied.
+        self.has_recordings = False
         self._entries: dict[str, Entry] = {}
         #: A dataset keeps its name in addresses for as long as the server runs.
         self._ids: dict[Path, str] = {}
@@ -138,7 +140,9 @@ class Library:
             known = {entry.path: entry for entry in self._entries.values()}
             entries: dict[str, Entry] = {}
             problems: list[str] = []
+            damaged = False
             for path in self._folders(problems):
+                version = None
                 try:
                     version = version_of(path)
                     entry = known.get(path)
@@ -148,9 +152,11 @@ class Library:
                     if version and entry:
                         entries[entry.id] = entry
                 except Exception as error:  # whatever is wrong with one dataset, the others are shown
+                    damaged = damaged or version is not None  # else only a folder that nobody may look into
                     problems.append(f"{path} cannot be shown: {error or type(error).__name__}")
             changed = entries != self._entries
             self._entries, self.problems = entries, problems
+            self.has_recordings = bool(entries) or damaged
             return changed
 
     def _folders(self, problems: list[str]) -> Iterable[Path]:

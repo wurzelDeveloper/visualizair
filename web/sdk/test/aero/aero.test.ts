@@ -53,7 +53,7 @@ function setup(tables: Record<string, VolumeRow[]>, view: Partial<AeroView> = {}
   const errors: string[] = [];
   const parts = {
     ...{ api: api as unknown as Api, store, style: () => builtIn.dark },
-    ...{ flyTo: vi.fn(), reveal: vi.fn(), redraw: vi.fn(), onChange: vi.fn() },
+    ...{ flyTo: vi.fn(), reveal: vi.fn(), arrived: vi.fn(), redraw: vi.fn(), onChange: vi.fn() },
     onError: (error: unknown, summary?: string) => void errors.push(`${summary}: ${String(error)}`),
   };
   const aero = new Aero(parts);
@@ -215,6 +215,20 @@ describe('sets that change', () => {
     expect(store.get().aero.kinds).toEqual(['ctr']);
     expect(aero.shownCount).toBe(1);
     expect(parts.reveal).not.toHaveBeenCalled();
+    // The viewer decides whether the map has to go there.
+    expect(parts.arrived.mock.calls).toEqual([[[8, 50, 9, 51]]]);
+  });
+
+  it('have a box around those that are switched on and have one', async () => {
+    const { aero, start, show, replaceSets } = setup({}, { sets: [OLD, 'files/nix/2026-01-01'] });
+    expect(aero.box).toBeNull();
+    replaceSets([setInfo(OLD, { box: [8, 50, 9, 51] }), setInfo(OTHER, { box: [12, 40, 13, 42] })]);
+    await start();
+    expect(aero.box).toEqual([8, 50, 9, 51]);
+    show({ sets: [OLD, OTHER] });
+    expect(aero.box).toEqual([8, 40, 13, 51]);
+    show({ sets: [] });
+    expect(aero.box).toBeNull();
   });
 
   it('an old answer that comes late does not take back a newer one', async () => {

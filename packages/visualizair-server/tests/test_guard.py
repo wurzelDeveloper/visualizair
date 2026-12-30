@@ -164,6 +164,7 @@ def test_other_websites_cannot_start_or_change_anything(browser):
         "attributes",
         "imports",
         "jobs",
+        "last",
         "results",
         "sessions",
     }
@@ -376,7 +377,12 @@ def test_views_stay_in_their_folder(client, settings, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("method", "path"), [("PUT", "/api/sessions/small-day-342b42/big"), ("POST", f"{DS}/flights/search")]
+    ("method", "path"),
+    [
+        ("PUT", "/api/sessions/small-day-342b42/big"),
+        ("PUT", "/api/last"),
+        ("POST", f"{DS}/flights/search"),
+    ],
 )
 def test_large_bodies_are_refused(client, method, path):
     body = b'{"a":"' + b"x" * MAX_BODY + b'"}'

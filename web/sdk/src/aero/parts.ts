@@ -12,6 +12,8 @@ export interface AeroParts {
   flyTo(box: Box, places?: readonly [longitude: number, latitude: number, metres: number][]): void;
   /** Moves the map only if this box cannot be seen well. */
   reveal(box: Box): void;
+  /** Downloads are on the map now. Their box is that of all of them together. */
+  arrived(box: Box): void;
   /** The map needs a new picture. */
   redraw(): void;
   /** Something changed that the page shows. */

@@ -729,6 +729,25 @@ class SavedView(Model):
     modified: str = Field(description="ISO 8601, UTC")
 
 
+class LastOpened(Model):
+    """What was open when somebody used the program last. All but ``run`` is null if nothing is known."""
+
+    run: str = Field(description="another one with every start of the server")
+    place: Literal["recording", "airspace"] | None = Field(
+        description='"airspace": the airspaces alone, without a recording'
+    )
+    dataset: str | None = Field(description="null also if the recording is not served now")
+    general: dict[str, Any] | None = Field(description="the part of the view that every recording shares")
+
+
+class LastView(Model):
+    """Null for ``general`` or ``state``: nothing changed there, and what is kept stays."""
+
+    dataset: str | None = Field(description="null for the airspaces alone")
+    general: dict[str, Any] | None = Field(description="the part of the view that every recording shares")
+    state: dict[str, Any] | None = Field(description="the part that belongs to this recording")
+
+
 class BasemapConfig(Model):
     style: str | None = Field(description="address of a MapLibre style; null for the bundled map")
 

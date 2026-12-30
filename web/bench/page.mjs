@@ -15,6 +15,8 @@
  * --state sets a part of the state first, for example '{"recurring": {"days": null, "from": 21600, "to": 32400, "zone": "UTC"}}',
  * or the name of a file with it: Windows PowerShell 5.1 would take the quotation marks away.
  * --shot saves one picture per scene.
+ *
+ * Every run begins as at the first start: what the server remembers is neither read nor changed.
  */
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -175,6 +177,20 @@ async function typing(page) {
   return page.evaluate(() => window.keys);
 }
 
+/** Runs before the page. Otherwise a run would go on with the filters of the one before. */
+function forget() {
+  const ask = window.fetch;
+  window.fetch = (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    if (!/^\/api\/last(\/|$)/.test(pathname)) return ask(input, init);
+    if (init?.method === 'PUT') return Promise.resolve(new Response(null, { status: 204 }));
+    const nothing = pathname.endsWith('/state')
+      ? null
+      : { run: '', place: null, dataset: null, general: null };
+    return Promise.resolve(Response.json(nothing));
+  };
+}
+
 /** The camera and the switch to 3D move for a moment. */
 const settle = (page) =>
   page.evaluate(async () => {
@@ -195,6 +211,7 @@ for (let run = 0; run < Number(values.runs); run++) {
     if (['error', 'warning'].includes(message.type())) console.log(message.text().slice(0, 600));
   });
   await page.addInitScript(instrument);
+  await page.addInitScript(forget);
   await page.goto(`${address}#${dataset}`);
   await page.waitForFunction(() => window.bench?.times.complete, null, { timeout: 60_000 });
   const about = await page.evaluate(() => {

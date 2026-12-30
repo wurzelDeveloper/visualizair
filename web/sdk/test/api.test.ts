@@ -45,6 +45,21 @@ describe('Api', () => {
     expect(asked[0]).toEqual({ method: 'POST', path: '/api/datasets/day/flights/search', body: area });
   });
 
+  it('keeps what was open last, and asks for it', async () => {
+    answer = () => Response.json(null);
+    const api = new Api();
+    await api.last();
+    expect(await api.lastState('my day')).toBeNull();
+    await api.lastState(null);
+    answer = () => new Response(null, { status: 204 });
+    const last = { dataset: null, general: { theme: 'dark' }, state: {} };
+    await api.saveLast(last);
+    expect(asked.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      ...['GET /api/last', 'GET /api/last/state?dataset=my%20day', 'GET /api/last/state', 'PUT /api/last'],
+    ]);
+    expect(asked[3]!.body).toEqual(last);
+  });
+
   it('passes on the sentence of the server', async () => {
     answer = () => Response.json({ detail: 'This airspace is gone' }, { status: 404 });
     const error = await new Api().aeroIssues(SET).catch((reason: unknown) => reason);

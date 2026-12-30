@@ -8,7 +8,7 @@ import {
   type ViewerApi,
 } from '@visualizair/sdk';
 import { count, plural } from '../format';
-import { useKept, useStateKey, useViewer } from '../hooks';
+import { useHasFlights, useKept, useStateKey, useViewer } from '../hooks';
 import { KeptFold } from '../ui/Fold';
 import { Icon } from '../ui/Icon';
 import {
@@ -38,6 +38,7 @@ type AirportEntry = ReturnType<AeroApi['procedureAirports']>[number];
 export function ProcedureSection({ sets }: { sets: AeroSetInfo[] }) {
   const viewer = useViewer();
   const aero = useAero();
+  const hasFlights = useHasFlights();
   const view = useStateKey('aero');
   const { procedures: isOn, procedureKinds } = view;
   const chosen = procedureKinds ?? DEFAULT_PROCEDURE_KINDS;
@@ -68,7 +69,11 @@ export function ProcedureSection({ sets }: { sets: AeroSetInfo[] }) {
       {isOn ? (
         <>
           {aero.shownProcedures > 0 && (
-            <p className="hint">Right-click a line to see which ones it is, also where flights lie on it.</p>
+            <p className="hint">
+              {hasFlights
+                ? 'Right-click a line to see which ones it is, also where flights lie on it.'
+                : 'Click a line to see which ones it is.'}
+            </p>
           )}
           <Kinds kinds={there} chosen={chosen} />
           <NotDrawn amount={choice ? 0 : withoutPath(sets, chosen)} />

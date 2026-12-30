@@ -10,8 +10,8 @@ import datetime as dt
 import hashlib
 import json
 import os
+import secrets
 import sys
-import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -56,18 +56,9 @@ class Sessions:
 
     def save(self, dataset: Path, name: str, state: dict[str, Any]) -> dt.datetime:
         file = self._file(dataset, name)
-        file.parent.mkdir(parents=True, exist_ok=True)
-        content = {"name": _checked(name), "dataset": str(dataset), "state": state}
-        # Written beside it first, so that a full disk does not destroy the old view.
-        with tempfile.NamedTemporaryFile("w", dir=file.parent, delete=False, encoding="utf-8") as new:
-            try:
-                json.dump(content, new, ensure_ascii=False)
-                new.close()
-                patient.replace(Path(new.name), file)
-            except BaseException:
-                new.close()
-                Path(new.name).unlink(missing_ok=True)
-                raise
+        make_private(self._folder)
+        make_private(file.parent)
+        write_beside(file, {"name": _checked(name), "dataset": str(dataset), "state": state})
         return _modified(file)
 
     def delete(self, dataset: Path, name: str) -> bool:
@@ -80,9 +71,9 @@ class Sessions:
     def _of(self, dataset: Path) -> Path:
         """One folder per dataset. Two datasets may have the same name in different places."""
         key = _key(dataset)
-        folder = self._folder / _digest(key)
+        folder = self._folder / dataset_digest(dataset)
         if key != str(dataset):  # what the first versions took, for as long as somebody has views from then
-            for typed in (dataset, dataset.resolve()):
+            for typed in (dataset, settled(dataset), dataset.resolve()):
                 _take_over(self._folder / _digest(str(typed)), folder)
         return folder
 
@@ -91,13 +82,48 @@ class Sessions:
         return self._of(dataset) / f"{_digest(_checked(name))}.json"
 
 
+def dataset_digest(dataset: Path) -> str:
+    """Names the folder or file of a dataset."""
+    return _digest(_key(dataset))
+
+
+def settled(path: Path) -> Path:
+    """Without "..", as a person would write it. Links stay as typed."""
+    return path.resolve() if ".." in path.parts else path
+
+
+def make_private(folder: Path) -> None:
+    """What somebody looks at is nothing for the other users of the computer."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def write_beside(file: Path, content: dict[str, Any]) -> None:
+    """Written beside it first, so that a full disk does not destroy the old file, and nobody reads half of the new one.
+
+    Not with ``tempfile``: on Windows it takes a missing right for a taken name, and tries thousands of others.
+    """
+    text = json.dumps(content, allow_nan=False)
+    new = file.with_name(f".{file.stem}-{secrets.token_hex(8)}.new")
+    try:
+        # Only for the user, wherever the folder is.
+        with open(
+            new, "x", encoding="ascii", opener=lambda name, flags: os.open(name, flags, 0o600)
+        ) as stream:
+            stream.write(text)
+        patient.replace(new, file)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            new.unlink(missing_ok=True)
+        raise
+
+
 def _key(dataset: Path) -> str:
-    """The same for all ways to write the path of one folder. Linux tells capitals apart."""
+    """The same for all ways that lead to one folder, also through a link. Linux tells capitals apart."""
     if sys.platform == "win32":
         return os.path.normcase(dataset.resolve())
     if sys.platform == "darwin":
         return unicodedata.normalize("NFC", unicodedata.normalize("NFC", str(dataset.resolve())).casefold())
-    return str(dataset)
+    return str(dataset.resolve())
 
 
 def _take_over(old: Path, new: Path) -> None:

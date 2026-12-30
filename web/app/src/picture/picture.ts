@@ -12,6 +12,7 @@ export type CaptionLegend = Omit<LegendModel, 'by' | 'entries'> & {
 
 /** What stands below the map in the picture. All texts are ready to be drawn. */
 export interface Caption {
+  /** Empty without a recording, like the next two. */
   title: string;
   /** Period in UTC. */
   period: string;
@@ -102,7 +103,8 @@ export class CaptionDrawing {
     const { context, colors, width } = this;
     context.textBaseline = 'alphabetic';
     let y = top + PADDING + FONT;
-    y = this.text([title, period, flights].join('   ·   '), y, colors.text, 600);
+    const heading = [title, period, flights].filter(Boolean).join('   ·   ');
+    if (heading) y = this.text(heading, y, colors.text, 600);
     if (filters) y = this.text(filters, y, colors.muted);
     for (const legend of legends) y = this.legend(legend, y + 8);
     context.fillStyle = colors.line;

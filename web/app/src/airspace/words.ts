@@ -2,6 +2,9 @@ import type { Airspace, AirspaceGroup, AirspaceKind } from '@visualizair/sdk';
 import type { Field } from '../analyses/schema';
 import { POINTS, PROCEDURES } from './procedures';
 
+/** The page without a recording. */
+export const AIRSPACE_ONLY = 'Airspace only';
+
 /** In the order in which the page lists them: what matters for most flights comes first. */
 export const GROUPS: { group: AirspaceGroup; name: string }[] = [
   { group: 'controlled', name: 'Controlled' },

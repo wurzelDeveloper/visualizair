@@ -69,6 +69,26 @@ export interface ChunkInfo {
   points: Record<Level, number>;
 }
 
+/** What was open on this computer when somebody used the program last. All but `run` is null if nothing is known. */
+export interface LastOpened {
+  /** Another one with every start of the server, which may then show other folders. */
+  run: string;
+  /** "airspace": the aeronautical data alone, without a recording. */
+  place: 'recording' | 'airspace' | null;
+  /** Null also for a recording that is not served now. */
+  dataset: string | null;
+  /** What `splitSession` gave, for `readGeneral`. */
+  general: Record<string, unknown> | null;
+}
+
+/** What is kept for the next start. Null for `general` or `state`: nothing has changed, and what is kept of it stays. */
+export interface LastView {
+  /** Null for the aeronautical data alone. */
+  dataset: string | null;
+  general: Record<string, unknown> | null;
+  state: Record<string, unknown> | null;
+}
+
 // ---------------------------------------------------------------- state
 
 export type Range = [min: number | null, max: number | null];
@@ -358,7 +378,10 @@ export interface OpenDataset {
 }
 
 export interface ViewerEvents {
+  /** Another recording is open; null: it was closed, and none is open now. */
   dataset: OpenDataset | null;
+  /** What the map shows has become this, see `ViewerApi.place`. After `dataset`. */
+  place: 'recording' | 'airspace';
   /** After the filter changed: `visible` is new. */
   filtered: OpenDataset;
   progress: LoadProgress;
@@ -398,6 +421,11 @@ export interface ViewerApi {
   readonly store: Store<ViewerState>;
   readonly playback: Playback;
   readonly current: OpenDataset | null;
+  /**
+   * What the map shows: a recording, or only aeronautical data after `exploreAirspace`. Null until one of them is there;
+   * nothing is drawn before.
+   */
+  readonly place: 'recording' | 'airspace' | null;
   readonly style: StyleAnswer | null;
   /** Flights of which something is drawn: they pass filters and rules, and are inside time window and altitude band. */
   readonly onMap: number;
@@ -426,10 +454,25 @@ export interface ViewerApi {
   /** Sets the state of the dataset to its defaults, unless `state` brings some. */
   openDataset(id: string, state?: Partial<ViewerState>): Promise<void>;
   /**
+   * Called instead of `openDataset` when the viewer itself wants to open a recording: for a result from a notebook, or
+   * because the files of the open one have changed. So the page can bring the state in which it was left.
+   */
+  openWith: ((id: string) => Promise<void>) | null;
+  /**
+   * Closes the recording, also one that is just opening, and shows only aeronautical data. Of `state`, what belongs to
+   * flights is left out. Without a camera the map stays where it is if some of the data is there, and else goes to it.
+   */
+  exploreAirspace(state?: Partial<ViewerState>): void;
+  /**
    * Applies a saved view to the open dataset. Resolves false if its time lies outside the recording, which is then
    * shown as a whole.
    */
   restore(state: Partial<ViewerState>): boolean;
+  /**
+   * The whole recording as if it was opened for the first time. Without one: all heights, and the map goes to the data.
+   * What stays when another recording is opened stays here too: 2D or 3D, colours, aeronautical data.
+   */
+  startFresh(): void;
   /** From the page, for example the row under the pointer. */
   highlight(index: number | null): void;
   /** A moment on the selected flight, linked to the chart; null removes the marker. */
@@ -438,6 +481,7 @@ export interface ViewerApi {
   /** The place in the middle of what the panels leave free of the map; null while an area is drawn. */
   middle(): [longitude: number, latitude: number] | null;
   flyToFlight(flightId: number): void;
+  /** Shows all of the recording; without one all aeronautical data that is switched on, if there is any. */
   fitDataset(): void;
   /** Resolves with the corners, or null if cancelled. The caller puts it into the filter. */
   drawPolygon(): Promise<[number, number][] | null>;

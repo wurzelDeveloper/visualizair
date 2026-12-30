@@ -1,6 +1,7 @@
 import type { DatasetSummary, OpenDataset } from '@visualizair/sdk';
+import { AIRSPACE_ONLY } from '../airspace/words';
 import { count } from '../format';
-import { useSelect, useStateKey, useViewer } from '../hooks';
+import { usePlace, useSelect, useStateKey, useViewer } from '../hooks';
 import { PictureMenu } from '../picture/PictureMenu';
 import { period } from '../time';
 import { IconButton, Segments } from '../ui/controls';
@@ -12,9 +13,13 @@ import './topbar.css';
 interface TopBarProps {
   datasets: DatasetSummary[];
   current: OpenDataset | null;
+  /** There is something to choose from. */
+  hasMenu: boolean;
   sidebar: boolean;
   onSidebar: () => void;
   onOpen: (id: string) => void;
+  /** Shows the airspaces without a recording. */
+  onExplore: () => void;
   onHelp: () => void;
   onNotice: (text: string) => void;
   /** Null where importing is off. */
@@ -27,16 +32,17 @@ interface TopBarProps {
 }
 
 export function TopBar(props: TopBarProps) {
-  const { datasets, current, sidebar, onSidebar, onOpen, onHelp, onNotice } = props;
+  const { datasets, current, hasMenu, sidebar, onSidebar, onOpen, onExplore, onHelp, onNotice } = props;
   const { onImport, importing, onExport, exporting } = props;
   const viewer = useViewer();
+  const place = usePlace();
   return (
     <header className="topbar">
-      {current && <IconButton icon="panel" label="Side panel" aria-pressed={sidebar} onClick={onSidebar} />}
+      {place && <IconButton icon="panel" label="Side panel" aria-pressed={sidebar} onClick={onSidebar} />}
       <h1>
         visualiz<span>AIR</span>
       </h1>
-      {current && <DatasetMenu datasets={datasets} current={current} onOpen={onOpen} onImport={onImport} />}
+      {hasMenu && <DatasetMenu {...{ datasets, current, onOpen, onExplore, onImport }} />}
       {importing !== null && (
         <button type="button" className="quiet" onClick={onImport ?? undefined}>
           Importing {Math.floor(importing * 100)} %
@@ -48,11 +54,11 @@ export function TopBar(props: TopBarProps) {
         </button>
       )}
       <span className="spacer" />
-      {current && (
+      {place && (
         <>
           <Dimensions />
           <div className="group">
-            <ViewsMenu dataset={current.detail.id} onNotice={onNotice} />
+            <ViewsMenu dataset={current?.detail.id ?? null} onNotice={onNotice} />
             <IconButton
               icon="fit"
               label="Show the whole area"
@@ -71,28 +77,25 @@ export function TopBar(props: TopBarProps) {
   );
 }
 
-function DatasetMenu(
-  props: Pick<TopBarProps, 'datasets' | 'onOpen' | 'onImport'> & { current: OpenDataset },
-) {
-  const { datasets, current, onOpen, onImport } = props;
-  const { title, start, end, id } = current.detail;
-  const times = <span className="period">{period(start, end)}</span>;
-  if (datasets.length < 2 && !onImport)
-    return (
-      <p className="dataset">
-        <span className="title">{title}</span>
-        {times}
-      </p>
-    );
+type DatasetMenuProps = Pick<TopBarProps, 'datasets' | 'current' | 'onOpen' | 'onExplore' | 'onImport'>;
+
+/** What is open, and everything else that can be. */
+function DatasetMenu({ datasets, current, onOpen, onExplore, onImport }: DatasetMenuProps) {
+  const isAlone = usePlace() === 'airspace';
+  const { id, title, start, end } = current?.detail ?? {};
   return (
     <Popover
-      label={`Dataset: ${title}. Open another one`}
-      title="Open or import a dataset"
+      label={
+        title
+          ? `Dataset: ${title}. Open another one`
+          : `${isAlone ? AIRSPACE_ONLY : 'Nothing is open'}. Open a recording`
+      }
+      title={onImport ? 'Open or import a dataset' : 'Open another dataset'}
       buttonClass="dataset quiet"
       button={
         <>
-          <span className="title">{title}</span>
-          {times}
+          <span className="title">{title ?? (isAlone ? AIRSPACE_ONLY : 'Open a recording')}</span>
+          {start !== undefined && end !== undefined && <span className="period">{period(start, end)}</span>}
           <Icon name="down" />
         </>
       }
@@ -118,6 +121,20 @@ function DatasetMenu(
                 </button>
               </li>
             ))}
+            {datasets.length === 0 && <li className="hint nothing">There is no recording here yet.</li>}
+            <li className="apart">
+              <button
+                type="button"
+                aria-current={isAlone}
+                onClick={() => {
+                  close();
+                  if (!isAlone) onExplore();
+                }}
+              >
+                <span className="title">{AIRSPACE_ONLY}</span>
+                <span className="hint">No flights, only airspaces and procedures</span>
+              </button>
+            </li>
           </ul>
           {onImport && (
             <button

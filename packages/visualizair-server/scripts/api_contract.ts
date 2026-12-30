@@ -24,6 +24,8 @@ same<Same<Server['TrackStyle'], page.ResolvedStyle['tracks']>>();
 same<Same<Server['ResolvedStyle'], page.ResolvedStyle>>();
 same<Same<Server['StyleProblem'], page.StyleProblem>>();
 same<Same<Server['StyleAnswer'], page.StyleAnswer>>();
+same<Same<Server['LastOpened'], page.LastOpened>>();
+same<Same<Server['LastView'], page.LastView>>();
 
 same<Same<Server['RecurringTime'], page.RecurringTime>>();
 

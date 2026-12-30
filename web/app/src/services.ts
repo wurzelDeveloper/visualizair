@@ -10,6 +10,8 @@ import type {
   ImportSettings,
   InspectionAnswer,
   Job,
+  LastOpened,
+  LastView,
   SavedView,
   ViewerApi,
   ViewerState,
@@ -20,6 +22,7 @@ export interface Services {
   viewer: ViewerApi;
   datasets(): Promise<DatasetSummary[]>;
   views: SavedViews;
+  last: LastViews;
   imports: Imports;
   exports: Exports;
   aero: AeroFiles;
@@ -68,4 +71,12 @@ export interface SavedViews {
   save(dataset: string, name: string): Promise<void>;
   /** Resolves with what brings the view back, or null if it could not even be read. */
   remove(dataset: string, name: string): Promise<(() => Promise<void>) | null>;
+}
+
+/** What was open last, on the computer of the server. `dataset` null: the airspaces alone. */
+export interface LastViews {
+  opened(signal: AbortSignal): Promise<LastOpened>;
+  state(dataset: string | null, signal: AbortSignal): Promise<LastView['state']>;
+  /** `keepalive`: the page closes. */
+  save(last: LastView, keepalive?: boolean): Promise<void>;
 }

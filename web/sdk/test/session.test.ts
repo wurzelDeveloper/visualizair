@@ -1,6 +1,6 @@
 import { DEFAULT_AERO } from '../src/aero/kinds.ts';
 import { describe, expect, it } from 'vitest';
-import { readSession, sessionOf } from '../src/session.ts';
+import { readGeneral, readSession, readState, sessionOf, splitSession } from '../src/session.ts';
 import { cameraFor, fitState, initialState } from '../src/state.ts';
 import type { ViewerState } from '../src/types.ts';
 
@@ -297,5 +297,34 @@ describe('cameraFor', () => {
     expect(cameraFor([-180, -90, 180, 90], 1000, 600).zoom).toBeGreaterThanOrEqual(0);
     expect(cameraFor([10, 50, 10, 50], 1000, 1000).zoom).toBe(12);
     expect(cameraFor([10, 50, 11, 51], 0, 0).zoom).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('what is kept for the next start', () => {
+  const now = { speed: 60, trail: 1800 };
+  const asText = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+  it('is in two parts, and nothing of the state gets lost', () => {
+    const { general, state } = splitSession(full);
+    const { dataset: _dataset, ...rest } = full;
+    const read = { ...readState(asText(state), full.playback), ...readGeneral(asText(general)) };
+    expect({ ...read, playback: { ...read.playback, window: [100, 180] } }).toEqual(rest);
+    expect(Object.keys(general).sort()).toEqual(['aero', 'playback', 'style', 'theme', 'version', 'view']);
+    expect(general.playback).toEqual({ speed: 300, trail: 50, window: null });
+  });
+
+  it('gives a recording the speed of now, and its own window', () => {
+    const { state } = splitSession(full);
+    expect(readState(state, now).playback).toEqual({ ...now, window: [100, 180] });
+    // Also if somebody puts more into it.
+    expect(Object.keys(readState(sessionOf(full), now))).not.toContain('theme');
+  });
+
+  it('is nothing if it is damaged, old or newer', () => {
+    for (const value of [null, 'x', [], {}, { version: 99, theme: 'dark' }, { theme: 7 }]) {
+      expect(readGeneral(value)).toEqual({});
+      expect(readState(value, now)).toEqual({});
+    }
+    expect(readGeneral({ theme: 'dark', view: 5, playback: { speed: -1 } })).toEqual({ theme: 'dark' });
   });
 });

@@ -51,6 +51,23 @@ export function useCurrent(): OpenDataset | null {
   return useSyncExternalStore(subscribe, () => viewer.current);
 }
 
+/** Whether a recording is open or the airspaces alone; null at the start, before one of them is there. */
+export function usePlace(): ViewerApi['place'] {
+  const viewer = useViewer();
+  // Together with `useCurrent`: the event of the recording comes first, and both are right by then.
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const stops = [viewer.on('dataset', changed), viewer.on('place', changed)];
+      return () => stops.forEach((stop) => stop());
+    },
+    [viewer],
+  );
+  return useSyncExternalStore(subscribe, () => viewer.place);
+}
+
+/** Whether a recording is open, for what else is said or offered beside airspaces. */
+export const useHasFlights = (): boolean => useSelect('dataset', ({ dataset }) => dataset !== null);
+
 /** The time limits for events, null without any. During playback they are those from before, so nothing renders. */
 export function useMoments(): Moments | null {
   const viewer = useViewer();

@@ -14,6 +14,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 - [Airspaces, airports and runways](#airspaces-airports-and-runways)
 - [Departures, arrivals and VFR routes](#departures-arrivals-and-vfr-routes)
 - [Keep what you see: views and pictures](#keep-what-you-see-views-and-pictures)
+- [What the program remembers](#what-the-program-remembers)
 - [Export](#export)
 - [How far to trust the numbers](#how-far-to-trust-the-numbers)
 
@@ -44,8 +45,12 @@ All times are UTC. Altitudes are in feet, and are [pressure altitudes](#how-far-
 Click the name of the recording at the top to see all datasets in the folder that the server shows. **Import files…** in
 this list adds one, as [Getting started](getting-started.md#5-your-own-opensky-files) describes.
 
-At the start the page opens the first one by name. To open another one, put its name behind a `#` at the end of the
-address, such as `#hamburg`.
+At the start the page opens the recording that was open last, [as you left it](#what-the-program-remembers), and the
+very first time the first one by name. To open another one, put its name behind a `#` at the end of the address, such as
+`#hamburg`.
+
+**Airspace only** at the end of the list closes the recording and shows
+[airspaces and procedures without flights](airspaces.md#without-a-recording).
 
 ## Look at a time, and play it
 
@@ -113,10 +118,10 @@ says how much heights are stretched, and with ×1 a country is as flat as it rea
 type. It also sets width and opacity, although the opacity follows the number of flights until you move its slider.
 **T** hides the tracks.
 
-The browser tab and saved views keep these settings. If you want the same colours everywhere, also in your Python
-charts, write [a style file](../packages/visualizair/src/visualizair/style/README.md). There you can also set a fixed
-range for the altitude, which you need if you compare pictures of two recordings, because the colours otherwise fit each
-recording.
+These settings stay until you change them, and saved views keep them, too. If you want the same colours everywhere, also
+in your Python charts, write [a style file](../packages/visualizair/src/visualizair/style/README.md). There you can also
+set a fixed range for the altitude, which you need if you compare pictures of two recordings, because the colours
+otherwise fit each recording.
 
 ## Density, arrivals and departures
 
@@ -172,6 +177,42 @@ belongs to one recording. It does not contain the results themselves, which are 
 
 **The camera** saves the map as PNG, with twice the pixels of your screen. *With legend, period and source* adds what a
 reader needs, and what most licences ask for, so leave it on for papers and slides.
+
+## What the program remembers
+
+When you start the program again, it goes on where you stopped. It opens the recording that was open last, or the
+airspaces alone, with the same filters, time window, selected flights, analyses and place on the map. Each recording
+keeps these for itself, so you find them again when you switch between two of them. Colours, 2D or 3D, dark or light,
+the airspaces that are shown, and the speed of the playback are the same for all recordings.
+
+If filters or times of last time leave something out, the page says *Continued with the filters of last time.* It also
+says so if you have left it in the middle of a playback, when only the flights around that moment are on the map, or with
+hidden tracks. Press **Start fresh** there to see the whole recording again. The same button is always under **Views**.
+It leaves your colours, airspaces and saved views as they are.
+
+All this is on the computer on which the server runs, beside the saved views, and not in the browser. It is therefore
+also there in another browser, and on Linux and macOS only your own user account can read it. If two pages are open at
+once, the last change counts, whichever page it was made in.
+
+What is kept belongs to the folder of the recording. If you import a recording again under the same name, for example
+with more days, your filters stay, and the map moves to show all of it once its times are different. If you have set no
+time window, you see the new days as well. A recording that you rename or move to another folder begins without
+filters.
+
+Some things are not kept:
+
+- The page does not remember what **Undo** could take back, or which airspace or procedure was selected.
+- The width of the side panel and its open tab belong to the browser, so another browser begins with its own.
+- The analyses that were on the map come back, but their results may have to be calculated again.
+- A list of several hundred thousand chosen flights can be too long to keep. The page says so when it opens, and the
+  other filters are still there.
+- What you change in the last two seconds before the browser or the computer crashes may be lost.
+
+To begin without all this from the terminal, add `--fresh` to `visualizair serve`. Nothing is deleted by it, and looking
+at a recording changes nothing either. Once you change something, it takes the place of what was kept: a filter that of
+the filters, times and map position of this recording, and another colour that of the settings for all recordings.
+
+If something that was kept makes the page fail, a message with its own **Start fresh** appears in place of the map.
 
 ## Export
 

@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
 import type { SavedView } from '@visualizair/sdk';
-import { useServices } from '../hooks';
+import { useServices, useViewer } from '../hooks';
 import { clock, shortDate } from '../time';
 import { IconButton } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Popover } from '../ui/Popover';
 
 interface ViewsMenuProps {
-  dataset: string;
+  /** Views belong to a recording. Null: the airspaces are looked at alone. */
+  dataset: string | null;
   onNotice: (text: string) => void;
 }
 
-/** Save what is shown now under a name, and come back to it. */
-export function ViewsMenu(props: ViewsMenuProps) {
+/** Save what is shown now under a name, and come back to it, or to the beginning. */
+export function ViewsMenu({ dataset, onNotice }: ViewsMenuProps) {
   return (
     <Popover
-      label="Saved views"
+      label={dataset === null ? 'Views' : 'Saved views'}
       button={
         <>
           <Icon name="bookmark" />
@@ -26,12 +27,46 @@ export function ViewsMenu(props: ViewsMenuProps) {
       align="end"
       className="views"
     >
-      {(close) => <Views {...props} close={close} />}
+      {(close) => (
+        <>
+          {dataset !== null && <Views dataset={dataset} onNotice={onNotice} close={close} />}
+          <StartFresh hasFlights={dataset !== null} close={close} />
+        </>
+      )}
     </Popover>
   );
 }
 
-function Views({ dataset, onNotice, close }: ViewsMenuProps & { close: () => void }) {
+function StartFresh({ hasFlights, close }: { hasFlights: boolean; close: () => void }) {
+  const viewer = useViewer();
+  return (
+    <div className="fresh">
+      <button
+        type="button"
+        className="quiet"
+        onClick={() => {
+          viewer.startFresh();
+          close();
+        }}
+      >
+        <span className="title">Start fresh</span>
+        <span className="hint">
+          {hasFlights
+            ? 'Shows the whole recording without filters. Saved views stay.'
+            : 'Shows all altitudes, and the whole area of the airspaces.'}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+interface ViewsProps {
+  dataset: string;
+  onNotice: (text: string) => void;
+  close: () => void;
+}
+
+function Views({ dataset, onNotice, close }: ViewsProps) {
   const { viewer, views } = useServices();
   const [list, setList] = useState<SavedView[] | null>(null);
   const [name, setName] = useState('');

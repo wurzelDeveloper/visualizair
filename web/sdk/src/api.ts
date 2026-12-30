@@ -25,6 +25,8 @@ import type {
   DatasetSummary,
   FlightDetail,
   FlightTable,
+  LastOpened,
+  LastView,
   Level,
   RecurringTime,
   StyleAnswer,
@@ -274,6 +276,24 @@ export class Api {
 
   async deleteSession(dataset: string, name: string): Promise<void> {
     await this.request(sessionPath(dataset, name), { method: 'DELETE' });
+  }
+
+  last(signal?: AbortSignal): Promise<LastOpened> {
+    return this.json('/api/last', { signal });
+  }
+
+  /** For `readState`; null if nothing was kept. `dataset` null: of the airspaces without a recording, here and below. */
+  lastState(dataset: string | null, signal?: AbortSignal): Promise<LastView['state']> {
+    const query = dataset === null ? '' : `?dataset=${encodeURIComponent(dataset)}`;
+    return this.json(`/api/last/state${query}`, { signal });
+  }
+
+  /**
+   * Keeps what `splitSession` gives. With `keepalive` it arrives although the page closes; browsers refuse that for more than
+   * 64 KB.
+   */
+  async saveLast(last: LastView, keepalive = false): Promise<void> {
+    await this.request('/api/last', { ...send('PUT', last), keepalive });
   }
 
   /**

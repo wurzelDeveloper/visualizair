@@ -191,7 +191,7 @@ def test_the_help_lists_the_command(capsys):
     assert re.search(r"serve +show datasets in the browser\n", capsys.readouterr().out)
     parser = argparse.ArgumentParser()
     command.serve(parser)
-    assert parser.parse_args([]).paths == ["."]
+    assert parser.parse_args([]).paths == [] and not parser.parse_args([]).fresh
 
 
 # --- Library ----------------------------------------------------------------------------------------------------

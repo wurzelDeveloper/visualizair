@@ -14,15 +14,28 @@ export interface Server {
   style: string;
   /** Its folder for plugins. */
   plugins: string;
+  /** The folder of the user, in which everything is that this server keeps. */
+  settings: string;
 }
+
+interface Place {
+  /** Of a server that has ended: this one goes on with what that has kept. It stays when this one ends. */
+  settings?: string;
+  /** Where the command is given. */
+  cwd?: string;
+}
+
+/** As if nobody had used the program before. The server reads what was open last anew for each page. */
+export const forgetLast = ({ settings }: Server): void => remove(join(settings, 'visualizair', 'last'));
 
 /** The real server on a free port, with its own style file and an empty folder for saved views. */
 export async function startServer(
   folders: string[],
   options: string[] = [],
   environment: Record<string, string> = {},
+  { settings: kept, cwd }: Place = {},
 ): Promise<Server & { stop(): Promise<void> }> {
-  const settings = mkdtempSync(join(tmpdir(), 'visualizair-e2e-'));
+  const settings = kept ?? mkdtempSync(join(tmpdir(), 'visualizair-e2e-'));
   const style = join(settings, 'style.toml');
   writeFileSync(style, 'version = 1\n');
   // The folder that the server uses by itself.
@@ -30,6 +43,7 @@ export async function startServer(
   mkdirSync(plugins, { recursive: true });
   // Without --port the server looks for a free one itself, starting at its usual port.
   const child = spawn(VISUALIZAIR, ['serve', ...folders, '--no-open', '--style', style, ...options], {
+    cwd,
     env: {
       ...process.env,
       XDG_DATA_HOME: settings,
@@ -44,9 +58,9 @@ export async function startServer(
     const ended = new Promise((resolve) => child.once('exit', resolve));
     child.kill();
     await ended;
-    remove(settings);
+    if (!kept) remove(settings);
   };
-  return { address, origin: new URL(address).origin, style, plugins, stop };
+  return { address, origin: new URL(address).origin, style, plugins, settings, stop };
 }
 
 function printedAddress(child: ChildProcess): Promise<string> {
@@ -183,6 +197,7 @@ export const test = base.extend<Fixtures, { server: Server }>({
   viewer: async ({ page, server, problems }, use) => {
     void problems;
     writeFileSync(server.style, 'version = 1\n');
+    forgetLast(server);
     await page.goto(server.address);
     const viewer = new ViewerPage(page);
     await viewer.loaded();

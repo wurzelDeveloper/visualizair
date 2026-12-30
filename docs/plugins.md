@@ -1223,7 +1223,7 @@ result = vz.run(rings, ds)
 | `host.map` | own layers, move the map, take a picture |
 | `host.style` | colours, dark or light, and the settings from `style.toml` |
 | `host.notify(text)` | a short message |
-| `host.signal` | tells you when the panel closes |
+| `host.signal` | tells you when the panel closes, or the recording does because somebody chose **Airspace only**. Your panel then begins anew with the next recording |
 
 With TypeScript your editor knows all this and finds mistakes early, because the folder then also holds the types with
 explanations (`types/plugin/types.ts`). Building needs Node:

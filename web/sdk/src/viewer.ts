@@ -97,6 +97,7 @@ export class Viewer implements ViewerApi {
   readonly plugins: Plugins;
   readonly attributes: Attributes;
   readonly aero: Aero;
+  openWith: ViewerApi['openWith'] = null;
   insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
   private readonly container: HTMLElement;
@@ -120,6 +121,9 @@ export class Viewer implements ViewerApi {
   private answer: StyleAnswer;
   private stylesAsked: AbortController | null = null;
   private open: OpenDataset | null = null;
+  private placeNow: ViewerApi['place'] = null;
+  /** The airspaces were opened without a camera, and nobody knows yet where the data is. */
+  private unplaced: 'anywhere' | 'as before' | null = null;
   private opening: AbortController | null = null;
   private loader: Loader | null = null;
   private layers: FlightLayers | null = null;
@@ -220,7 +224,7 @@ export class Viewer implements ViewerApi {
       plugins: () => this.plugins.list,
       custom: this.plugins,
       layerError: (id) => this.plugins.layerError(id),
-      openDataset: (id) => this.openDataset(id),
+      openDataset: (id) => this.openItself(id),
       redraw: () => this.showResults(),
       reveal: (box) => this.stage?.reveal(box, this.insets),
       onError: (error, summary) => this.tell(error, summary),
@@ -235,8 +239,15 @@ export class Viewer implements ViewerApi {
         this.stage?.flyTo(box, this.insets, drawn);
       },
       reveal: (box) => this.stage?.reveal(box, this.insets, OWN_FILE),
+      // Beside flights, the map is where somebody wants to see the flights.
+      arrived: (box) => {
+        if (this.placeNow === 'airspace' && !this.stage?.shows(box)) this.stage?.flyTo(box, this.insets);
+      },
       redraw: () => this.redraw(),
-      onChange: () => this.emitter.emit('aero', this.aero),
+      onChange: () => {
+        this.findPlace();
+        this.emitter.emit('aero', this.aero);
+      },
       onError: (error, summary) => this.tell(error, summary),
     });
     this.pointer = new Pointer({
@@ -291,6 +302,10 @@ export class Viewer implements ViewerApi {
 
   get current(): OpenDataset | null {
     return this.open;
+  }
+
+  get place(): ViewerApi['place'] {
+    return this.placeNow;
   }
 
   get style(): StyleAnswer {
@@ -379,6 +394,10 @@ export class Viewer implements ViewerApi {
     }
   }
 
+  private openItself(id: string, state?: Partial<ViewerState>): Promise<void> {
+    return this.openWith ? this.openWith(id) : this.openDataset(id, state);
+  }
+
   restore(state: Partial<ViewerState>): boolean {
     if (!this.open) return false;
     const { state: fitting, outside } = fitState(state, this.open.detail, this.open.flights);
@@ -386,6 +405,71 @@ export class Viewer implements ViewerApi {
     // A view from before there were recurring times shows all of them.
     this.analyses.restore(() => this.store.set({ recurring: null, ...fitting }));
     return !outside;
+  }
+
+  startFresh(): void {
+    if (this.open) {
+      const { detail } = this.open;
+      const isTilted = this.store.get().view.mode === '3d';
+      this.restore(datasetDefaults(detail, cameraFor(detail.box, ...this.size(), isTilted)));
+    } else if (this.placeNow) {
+      this.store.set({ altitude: [null, null] });
+      this.fitDataset();
+    }
+  }
+
+  exploreAirspace({ altitude, camera, playback, view, theme, style, aero }: Partial<ViewerState> = {}): void {
+    this.opening?.abort();
+    this.opening = null;
+    // Nobody is there any more who would take the area.
+    this.stage?.cancelDrawing();
+    // Before the state changes, which would tell them of flights that are gone.
+    this.plugins.rest();
+    const wasOpen = this.open !== null;
+    this.closeDataset();
+    const old = this.store.get();
+    const before = this.placeNow;
+    this.placeNow = 'airspace';
+    const { mode } = view ?? old.view;
+    const { speed, trail } = playback ?? old.playback;
+    const place = camera ?? old.camera;
+    this.switching = true;
+    try {
+      this.store.set({
+        ...datasetDefaults({ start: 0, end: 0 }, mode === '2d' ? { ...place, pitch: 0, bearing: 0 } : place),
+        ...{ dataset: null, altitude: altitude ?? [null, null], playback: { speed, trail, window: null } },
+        ...{ view, theme, style, aero },
+      });
+    } finally {
+      this.switching = false;
+    }
+    const { timeWindow, playback: settings, camera: next } = this.store.get();
+    this.live = { window: timeWindow, cursor: null };
+    this.playback.configure(settings);
+    this.applyView(false);
+    this.stage?.jumpTo(next);
+    this.stage?.showArea(null);
+    this.restyle();
+    this.unplaced = camera ? null : before === null ? 'anywhere' : 'as before';
+    this.findPlace();
+    if (wasOpen) {
+      this.emitter.emit('onMap', 0);
+      this.emitter.emit('dataset', null);
+    }
+    this.tellPlace(before);
+  }
+
+  /** Goes to the aeronautical data as soon as it is known where it is. */
+  private findPlace(): void {
+    if (!this.unplaced || !this.aero.answer) return;
+    const { box } = this.aero;
+    const isGood = this.unplaced === 'as before' && box && this.stage?.shows(box);
+    this.unplaced = null;
+    if (!isGood) this.fitDataset();
+  }
+
+  private tellPlace(before: ViewerApi['place']): void {
+    if (this.placeNow && this.placeNow !== before) this.emitter.emit('place', this.placeNow);
   }
 
   private showDataset(detail: DatasetDetail, flights: FlightTable, wanted: Partial<ViewerState>): void {
@@ -408,6 +492,9 @@ export class Viewer implements ViewerApi {
       ...{ detail, flights, visible, visibleCount: flights.length },
       ...{ areaIds: null, areaProblem: null, searching: false, loadingAttributes: [], airborne: null },
     };
+    const before = this.placeNow;
+    this.placeNow = 'recording';
+    this.unplaced = null;
     this.layers = new FlightLayers(detail.chunks);
     this.loader = new Loader({
       chunks: detail.chunks,
@@ -439,7 +526,9 @@ export class Viewer implements ViewerApi {
     this.followWindow();
     this.count();
     this.opacityNow = this.wantedOpacity();
+    this.plugins.wake();
     this.emitter.emit('dataset', this.open);
+    this.tellPlace(before);
     this.analyses.restore(() => undefined);
     void this.loadAirborne(detail);
   }
@@ -470,7 +559,10 @@ export class Viewer implements ViewerApi {
     this.attributes.clear();
     this.spans = null;
     this.shownNow = null;
+    this.onMapNow = 0;
     this.chunks = [];
+    this.colors = new Uint8Array();
+    this.tints = [];
     this.details = new Map();
     this.highlighted = null;
     this.moment = null;
@@ -489,7 +581,7 @@ export class Viewer implements ViewerApi {
       // The numbers of the flights may have changed, so nothing of the old files can be kept. `open` itself is another
       // object after every change of a filter.
       if (version !== detail.version && this.open?.detail === detail) {
-        await this.openDataset(detail.id, this.store.get());
+        await this.openItself(detail.id, this.store.get());
       }
     } catch (error) {
       if (!this.destroyed) this.tell(error);
@@ -499,10 +591,10 @@ export class Viewer implements ViewerApi {
   // ---------------------------------------------------------------- state
 
   private onState(state: Readonly<ViewerState>, changed: ReadonlySet<keyof ViewerState>): void {
-    // `showDataset` brings the rest up to date afterwards, all at once.
+    // Who opens or closes a recording brings the rest up to date afterwards, all at once.
     if (this.switching) {
       if (changed.has('theme')) this.showMode();
-      if (changed.has('aero')) this.aero.stateChanged(changed);
+      if (AERO_KEYS.some((key) => changed.has(key))) this.aero.stateChanged(changed);
       return;
     }
     const isOtherTime = changed.has('timeWindow') || changed.has('playback') || changed.has('recurring');
@@ -895,7 +987,7 @@ export class Viewer implements ViewerApi {
   }
 
   private onClick(x: number, y: number, add: boolean): void {
-    if (!this.open) return;
+    if (!this.placeNow) return;
     const hit = this.pointer.at(x, y);
     const { selection } = this.store.get();
     if (hit?.kind !== 'flight') {
@@ -911,6 +1003,7 @@ export class Viewer implements ViewerApi {
       }
       return;
     }
+    if (!this.open) return;
     const flight = this.open.flights.idOf(hit.index);
     const others = selection.filter((id) => id !== flight);
     if (!add) this.store.set({ selection: [flight] });
@@ -918,7 +1011,7 @@ export class Viewer implements ViewerApi {
   }
 
   private askForPlace(x: number, y: number): void {
-    const place = this.open && this.stage?.placeAt(x, y);
+    const place = this.placeNow && this.stage?.placeAt(x, y);
     if (place) this.emitter.emit('click', { x, y, longitude: place[0], latitude: place[1] });
   }
 
@@ -940,7 +1033,7 @@ export class Viewer implements ViewerApi {
   }
 
   fitDataset(): void {
-    const box = this.open?.detail.box;
+    const box = this.open ? this.open.detail.box : this.placeNow && this.aero.box;
     if (box) this.stage?.flyTo(box, this.insets);
   }
 
@@ -993,7 +1086,7 @@ export class Viewer implements ViewerApi {
   }
 
   private buildLayers(stage: Stage): Layer[] {
-    if (!this.layers) return [];
+    if (!this.placeNow) return [];
     const { style, altitude, showTracks, camera } = this.store.get();
     const { below, above } = this.resultLayers(stage);
     const aero = this.aero.layers({
@@ -1003,26 +1096,27 @@ export class Viewer implements ViewerApi {
       altitudeScale: this.altitudeScale,
       beforeId: stage.labelLayer,
     });
-    const [tracks, ...chosen] = this.layers.build({
-      chunks: this.chunks,
-      flightColors: this.colors,
-      ramp: this.ramp,
-      style: this.look,
-      overrides: style,
-      opacity: this.opacityNow,
-      timeWindow: this.live.window,
-      periods: this.spans,
-      cursor: this.live.cursor,
-      altitude,
-      altitudeScale: this.altitudeScale,
-      selected: this.selected(),
-      highlighted: this.highlighted ?? this.hovered,
-      moment: this.moment,
-      labelLayer: stage.labelLayer,
-      showTracks,
-    });
+    const [tracks = [], ...chosen] =
+      this.layers?.build({
+        chunks: this.chunks,
+        flightColors: this.colors,
+        ramp: this.ramp,
+        style: this.look,
+        overrides: style,
+        opacity: this.opacityNow,
+        timeWindow: this.live.window,
+        periods: this.spans,
+        cursor: this.live.cursor,
+        altitude,
+        altitudeScale: this.altitudeScale,
+        selected: this.selected(),
+        highlighted: this.highlighted ?? this.hovered,
+        moment: this.moment,
+        labelLayer: stage.labelLayer,
+        showTracks,
+      }) ?? [];
     // Selected flights lie above the airspaces, and names above everything.
-    return [...below, ...aero.fills, tracks!, ...aero.lines, ...chosen, ...above, ...aero.labels];
+    return [below, aero.fills, tracks, aero.lines, chosen, above, aero.labels].flat();
   }
 
   screenshot(): Promise<Blob> {

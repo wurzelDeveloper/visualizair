@@ -29,7 +29,8 @@ interface SetRowProps {
   set: AeroSetInfo;
   answer: AeroAnswer;
   work: AeroWork;
-  recording: DatasetDetail;
+  /** Null: the airspaces are looked at alone, and there is nothing to compare them with. */
+  recording: DatasetDetail | null;
   /** Puts new files in the place of a set of the user. Null if no files can be chosen on this server. */
   onReplace: ((set: AeroSetInfo) => void) | null;
 }
@@ -57,6 +58,8 @@ export function SetRow({ set, answer, work, recording, onReplace }: SetRowProps)
       sets: shown ? sets.filter((entry) => entry !== set.id) : [...sets.filter(isOther), set.id],
       ...NOTHING_MARKED,
     });
+    // The first one would otherwise appear where nobody looks.
+    if (!recording && !shown && sets.length === 0) viewer.aero.flyToSet(set.id);
   };
   return (
     <li className="aero-set">
@@ -79,7 +82,7 @@ export function SetRow({ set, answer, work, recording, onReplace }: SetRowProps)
         {facts.filter(Boolean).join(' · ')}
       </p>
       {shown &&
-        [dateWarning(set, recording), licenceWarning(set)].map(
+        [recording && dateWarning(set, recording), licenceWarning(set)].map(
           (text) =>
             text && (
               <p key={text} className="set-warning">
@@ -88,7 +91,7 @@ export function SetRow({ set, answer, work, recording, onReplace }: SetRowProps)
               </p>
             ),
         )}
-      {shown && isElsewhere(set.box, recording.box) && (
+      {shown && recording && isElsewhere(set.box, recording.box) && (
         <p className="hint">Outside the area of this recording.</p>
       )}
       {open && <More {...{ set, answer, work, onReplace }} />}

@@ -46,6 +46,14 @@
   padding: 4px 8px;
 }
 
+.band-alone {
+  /* The handles of the slider stand above its line. */
+  padding-top: 12px;
+}
+.band-alone .hint {
+  margin-top: 8px;
+}
+
 /* ---------------------------------------------------------------- data */
 .aero-set {
   padding: 2px 0 6px;

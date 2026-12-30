@@ -1,5 +1,6 @@
 import { DEFAULT_PLAYBACK } from './playback.ts';
 import { DEFAULT_AERO } from './aero/kinds.ts';
+import { equal } from './store.ts';
 import type {
   Camera,
   DatasetDetail,
@@ -18,16 +19,19 @@ const NO_FILTER: FlightFilter = { text: '', columns: {}, attributes: {}, area: n
 /** A single airport should not fill the screen with one runway. */
 export const CLOSEST_FIT = 12;
 
+/** What stays when another recording is opened. Of `playback`, speed and trail stay, too. */
+export type GeneralKey = 'view' | 'theme' | 'style' | 'aero';
+
 /**
  * The state that belongs to a dataset. Theme, style, playback speed, 2D or 3D and the aeronautical data stay when another
  * one is opened.
  */
 export function datasetDefaults(
-  dataset: DatasetSummary,
+  { start, end }: Pick<DatasetSummary, 'start' | 'end'>,
   camera: Camera,
-): Omit<ViewerState, 'dataset' | 'view' | 'theme' | 'style' | 'playback' | 'aero'> {
+): Omit<ViewerState, 'dataset' | 'playback' | GeneralKey> {
   return {
-    timeWindow: [dataset.start, dataset.end],
+    timeWindow: [start, end],
     recurring: null,
     cursor: null,
     altitude: [null, null],
@@ -38,6 +42,18 @@ export function datasetDefaults(
     analyses: [],
     showTracks: true,
   };
+}
+
+/** Whether filters, times, an altitude band or hidden tracks keep a part of the recording from the map. */
+export function leavesOut(
+  state: Readonly<ViewerState>,
+  dataset: Pick<DatasetSummary, 'start' | 'end'>,
+): boolean {
+  const all = datasetDefaults(dataset, state.camera);
+  // During playback the window is the trail.
+  const now = { ...state, timeWindow: state.playback.window ?? state.timeWindow };
+  const keys = ['timeWindow', 'recurring', 'altitude', 'filter', 'showTracks'] as const;
+  return keys.some((key) => !equal(now[key], all[key]));
 }
 
 export function initialState(): ViewerState {
@@ -117,6 +133,40 @@ export function cameraFor(box: Box | null, width: number, height: number, tilted
     pitch: tilted ? PITCH_3D : 0,
     bearing: 0,
   };
+}
+
+/** The smallest box around all of them, null without any. As in each of them, west > east means that it crosses 180 degrees. */
+export function boxAround(boxes: readonly Box[]): Box | null {
+  if (boxes.length === 0) return null;
+  const spans = boxes
+    .map(([west, , east]) => ({ west, east: east < west ? east + 360 : east }))
+    .sort((a, b) => a.west - b.west);
+  // The widest gap on the way around the earth is what the box leaves out.
+  const first = spans[0]!.west;
+  let [reached, west, east, widest] = [spans[0]!.east, first, first, 0];
+  for (const span of [...spans.slice(1), { west: first + 360, east: 0 }]) {
+    if (span.west - reached > widest) {
+      [widest, west, east] = [span.west - reached, span.west === first + 360 ? first : span.west, reached];
+    }
+    reached = Math.max(reached, span.east);
+  }
+  const south = Math.min(...boxes.map((box) => box[1]));
+  const north = Math.max(...boxes.map((box) => box[3]));
+  return widest === 0 ? [-180, south, 180, north] : [west, south, east > 180 ? east - 360 : east, north];
+}
+
+/** Smaller than this on the screen, nobody finds a country. */
+const SMALLEST_SIGHT = 40;
+
+/** Whether something of a box can be seen in a map that shows `view`, whose longitudes may go on beyond 180 degrees. */
+export function isInSight([west, south, eastRaw, north]: Box, view: Box, zoom: number): boolean {
+  const east = eastRaw < west ? eastRaw + 360 : eastRaw;
+  const scale = (512 * 2 ** zoom) / 360;
+  const size = Math.max(east - west, mercator(north) - mercator(south)) * scale;
+  if (size < SMALLEST_SIGHT || south > view[3] || north < view[1]) return false;
+  // The first copy of the box that does not end west of the view.
+  const turns = Math.ceil((view[0] - east) / 360);
+  return west + 360 * turns <= view[2];
 }
 
 const LIMIT = 85.051129;

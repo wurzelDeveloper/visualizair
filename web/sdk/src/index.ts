@@ -14,8 +14,9 @@ export { effective as effectiveRecurring, isInPeriods, recurringPeriods, zoneNam
 export { decimalsOf, valueText, valueWithUnit } from './plugin/format.ts';
 export { AnalysisError } from './plugin/run.ts';
 export { chosenScope } from './plugin/scope.ts';
-export { readSession, sessionOf } from './session.ts';
-export { createStore } from './store.ts';
+export { readGeneral, readSession, readState, sessionOf, splitSession } from './session.ts';
+export { leavesOut } from './state.ts';
+export { createStore, equal } from './store.ts';
 export * from './style/index.ts';
 export { createViewer, Viewer } from './viewer.ts';
 export type { ViewerParts } from './viewer.ts';

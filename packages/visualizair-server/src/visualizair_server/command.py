@@ -23,6 +23,7 @@ from .app import Settings, create_app
 from .basemap import hosts_in
 from .container import in_container
 from .imports import Imports
+from .last import Last
 from .library import Library
 from .places import no_folder
 
@@ -42,7 +43,10 @@ def serve(parser: argparse.ArgumentParser) -> None:
     """Adds the arguments. The engine finds this function through the entry point ``visualizair.commands``."""
     parser.description = "Show datasets in the browser. Ctrl+C ends the server."
     parser.add_argument(
-        "paths", nargs="*", default=["."], metavar="PATH", help="dataset, or folder with datasets [.]"
+        "paths",
+        nargs="*",
+        metavar="PATH",
+        help="dataset, or folder with datasets [the current folder, or if it has none, the folders of last time]",
     )
     parser.add_argument("--port", type=_port, help=f"[{PORT}, or the next free one]")
     parser.add_argument(
@@ -85,6 +89,11 @@ def serve(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="never download aeronautical data, even if the page asks for it; files can still be added",
     )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="begin without the recording, filters and map position of last time, for when what was kept makes trouble",
+    )
     parser.set_defaults(run=run)
 
 
@@ -109,7 +118,8 @@ def run(args: argparse.Namespace) -> int:
             f"{TOKEN_VARIABLE} needs at least {MIN_TOKEN} characters, only letters, digits and _ . ~ -"
         )
     basemap, hosts = _basemap(args.basemap, args.allow_host)
-    library = Library(args.paths)
+    last = Last(fresh=args.fresh)
+    library = Library(args.paths) if args.paths else _usual_library(last)
     plugins = tuple(_folder("--plugins", folder) for folder in args.plugins)
     only_here = args.host in ("127.0.0.1", "localhost", "::1")
     imports = Imports.allowed(library.folder_for_new(), library.folders, only_here, args.import_from)
@@ -120,6 +130,7 @@ def run(args: argparse.Namespace) -> int:
         token=token,
         host=args.host,
         port=port,
+        last=last,
         style=Path(args.style).expanduser().absolute() if args.style else None,
         basemap=basemap,
         hosts=hosts,
@@ -133,7 +144,7 @@ def run(args: argparse.Namespace) -> int:
         # Ctrl+Break does what Ctrl+C does. Otherwise it would end the process before anything is cleaned up.
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
-        _print_start(library, address, args.host)
+        _print_start(library, address, args.host, last.start().place is not None)
         if not args.no_open:
             # Some browsers block until their window is closed. The port is open already, so an early request waits.
             threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
@@ -143,6 +154,29 @@ def run(args: argparse.Namespace) -> int:
         pass
     print("\nStopped.", file=sys.stderr)
     return 0
+
+
+def _usual_library(last: Last) -> Library:
+    """For a start without a folder: the current one, or if there is no recording in it, those of last time."""
+    here = Library(["."])
+    if here.has_recordings or in_container():  # in there it is always the same folder
+        return here
+    there, gone = last.folders()
+    last.missing = tuple(gone)
+    if gone:
+        print(f"Note: not there any more since last time: {_list(gone)}", file=sys.stderr)
+    if not there or there == here.folders:
+        return here
+    print(
+        f"Note: there is no recording in the current folder, so this shows the one of last time: {_list(there)}\n"
+        "To choose another folder: visualizair serve FOLDER, or for the current one: visualizair serve .",
+        file=sys.stderr,
+    )
+    return Library(there)
+
+
+def _list(folders: list[Path]) -> str:
+    return ", ".join(map(str, folders))
 
 
 def _folder(option: str, given: str) -> Path:
@@ -248,7 +282,7 @@ def _shown_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
-def _print_start(library: Library, address: str, host: str) -> None:
+def _print_start(library: Library, address: str, host: str, goes_on: bool = False) -> None:
     for problem in library.problems:
         print(f"Note: {problem}", file=sys.stderr)
     names = [entry.id for entry in library.entries()]
@@ -261,4 +295,6 @@ def _print_start(library: Library, address: str, host: str) -> None:
         print(
             "Note: other computers can reach this server. The connection is not encrypted.", file=sys.stderr
         )
+    if goes_on:
+        print("The page goes on where you stopped. To begin without that, add --fresh.")
     print(f"Open {address}\nCtrl+C ends the server.", flush=True)

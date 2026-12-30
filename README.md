@@ -13,9 +13,11 @@ runs on your own computer and shows the map in your browser, and nothing is uplo
   every column of your data.
 - **Analyses** give you density maps, arrivals and departures, and the runway of each landing, and you can write your
   own in Python and SQL.
-- **Airspaces** are read from openAIP, AIXM 5.1 or GeoJSON, and you can see which flights went through them.
+- **Airspaces** are read from openAIP, AIXM 5.1 or GeoJSON, and you can see which flights went through them, or
+  look at the airspaces alone, without any recording.
 - **Departures, arrivals and approaches** are read from AIXM 5.1 and drawn in 2D and 3D. VFR routes and reporting points
   that you have drawn from a chart come in as GeoJSON.
+- The next start **goes on where you stopped**, with the recording, the filters and the place on the map of last time.
 - For everything else, you can **export** what the filters leave to Python, R, QGIS or Excel, or go on in a notebook.
 
 ## Start

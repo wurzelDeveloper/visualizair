@@ -131,6 +131,10 @@ export interface Chip {
   remove(viewer: ViewerApi): void;
 }
 
+/** "Altitude up to 5,000 ft", empty without any limit. */
+export const bandText = ([low, high]: Range): string =>
+  low === null && high === null ? '' : `Altitude ${rangeText(low, high, feet, 'ft')}`;
+
 /** Every active filter in words, in the order in which the panel shows them. */
 export function chips(
   { filter, altitude, recurring }: Pick<ViewerState, 'filter' | 'altitude' | 'recurring'>,
@@ -147,7 +151,7 @@ export function chips(
   if (altitude[0] !== null || altitude[1] !== null)
     list.push({
       key: 'altitude',
-      text: `Altitude ${rangeText(altitude[0], altitude[1], feet, 'ft')}`,
+      text: bandText(altitude),
       remove: (viewer) => viewer.store.set({ altitude: NO_LIMITS }),
     });
   if (recurring)

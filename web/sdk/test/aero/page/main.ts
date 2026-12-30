@@ -79,6 +79,7 @@ const aero = new Aero({
   store,
   style: () => style,
   ...{ flyTo: () => undefined, redraw: draw, onChange: () => undefined, reveal: () => undefined },
+  arrived: () => undefined,
   onError: (error) => errors.push(String(error)),
 });
 store.subscribe(['aero', 'altitude', 'filter'], (_, changed) => aero.stateChanged(changed));

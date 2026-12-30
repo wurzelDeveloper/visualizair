@@ -17,6 +17,7 @@ from starlette.testclient import TestClient
 
 from visualizair_server.app import Settings, create_app
 from visualizair_server.imports import Imports
+from visualizair_server.last import Last
 from visualizair_server.library import Library
 from visualizair_server.results import Results
 from visualizair_server.sessions import Sessions
@@ -93,6 +94,7 @@ def settings(data, tmp_path) -> Iterator[Settings]:
         token=TOKEN,
         style=tmp_path / "style.toml",
         sessions=Sessions(tmp_path / "views"),
+        last=Last(tmp_path / "last"),
         results=Results(tmp_path / "results"),
         imports=Imports.allowed(data, [data], True, [tmp_path]),
     )

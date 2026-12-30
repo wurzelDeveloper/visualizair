@@ -44,5 +44,10 @@ export async function serverServices(map: HTMLElement): Promise<Services> {
           : null;
       },
     },
+    last: {
+      opened: (signal) => api.last(signal),
+      state: (dataset, signal) => api.lastState(dataset, signal),
+      save: (last, keepalive) => api.saveLast(last, keepalive),
+    },
   };
 }

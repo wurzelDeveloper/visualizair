@@ -13,9 +13,11 @@ reference.
 visualizair serve my-datasets
 ```
 
-This prints an address with a token and opens it. A path can be one dataset or a folder with several, and without a path
-the current folder is searched. New imports appear in the page by themselves. The page can also import files, which then
-go into the first folder named here that is not a dataset itself.
+This prints an address with a token and opens it. A path can be one dataset or a folder with several. Without a path,
+the server looks for recordings in the current folder. If there is none, it shows the folders from which a recording was
+opened last, and the terminal says so. `visualizair serve .` always means the current folder. New imports appear in the
+page by themselves. The page can also import files, which then go into the first folder named here that is not a dataset
+itself.
 
 | Option | Meaning |
 |---|---|
@@ -26,6 +28,7 @@ go into the first folder named here that is not a dataset itself.
 | `--plugins FOLDER` | a plugin or a folder with several, in addition to your own plugin folder; can be given more than once |
 | `--import-from FOLDER` | only files in this folder can be imported from the page; can be given more than once. Default: your home folder and the served folders, without hidden files |
 | `--offline` | never download aeronautical data, whatever the page asks for. Files can still be added |
+| `--fresh` | begin without the recording, filters and map position of last time, and without a path in the current folder |
 | `--allow-host HOST` | a further host that this map may load tiles and fonts from, such as `*.example.org` |
 | `--host 127.0.0.1` | with `0.0.0.0` other computers can connect as well, without encryption |
 
@@ -35,6 +38,17 @@ that you name with `--basemap` cannot be reached, the page says so and shows the
 **Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share`, on Windows
 `%LOCALAPPDATA%`), with one folder per dataset and place. They survive a new import, but not a move of the dataset to
 another folder.
+
+**What was open last** is in `visualizair/last` in the same data folder: `start.json` with the place, the served folders
+and the settings that all recordings share, and one file for each recording and for the airspaces alone. Nothing is
+locked, so with two pages or two servers the last one to write wins. A file that is damaged or comes from another
+version counts as none. `--fresh` deletes nothing. It only ignores what was kept before, until somebody changes
+something in the page, which then takes its place. A folder of last time that is gone, such as a disk that is not
+plugged in, stays in the list until you name folders yourself. You can delete `last` at any time.
+
+If the airspaces alone were open last, but the server now shows recordings from a folder that it has not shown before,
+the page opens a recording, because that is what you have asked for. On Linux and macOS, only your own user account can
+read saved views and what was open last.
 
 ## Plugins and analyses
 

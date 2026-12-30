@@ -158,7 +158,7 @@ function Chips({ current }: { current: OpenDataset }) {
   );
 }
 
-function Resizer({ width, onChange }: { width: number; onChange: (width: number) => void }) {
+export function Resizer({ width, onChange }: { width: number; onChange: (width: number) => void }) {
   const grabbed = useRef(0);
   const [dragging, setDragging] = useState(false);
   const set = (next: number) => onChange(Math.min(WIDEST, Math.max(NARROWEST, Math.round(next))));

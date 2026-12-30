@@ -10,8 +10,8 @@ other:
 | `app`                        | the user interface, in React                                                             |
 
 Whatever a panel changes goes through `viewer.store`, and the map follows, so the state there is always complete. A
-saved view is this state as a file, and because the browser tab keeps it too, a reload changes nothing. All types that
-the parts share are in [`sdk/src/types.ts`](sdk/src/types.ts).
+saved view is this state as a file. The browser tab keeps it too, so a reload changes nothing, and the server keeps it
+for the next start (`app/src/remember`). All types that the parts share are in [`sdk/src/types.ts`](sdk/src/types.ts).
 
 ## Install
 

@@ -1,7 +1,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { addPlugin, expect, startServer, tabKey, test as base, ViewerPage, type Server } from './fixtures';
+import {
+  addPlugin,
+  expect,
+  forgetLast,
+  startServer,
+  tabKey,
+  test as base,
+  ViewerPage,
+  type Server,
+} from './fixtures';
 import { WORK } from './paths';
 
 /** The recording "days" and the plugin "moves": both say what is in them. */
@@ -17,6 +26,7 @@ const test = base.extend<{ days: ViewerPage }, { ownServer: Server }>({
   ],
   days: async ({ page, ownServer, problems }, use) => {
     void problems;
+    forgetLast(ownServer);
     await page.goto(ownServer.address);
     const viewer = new ViewerPage(page);
     await viewer.loaded();
