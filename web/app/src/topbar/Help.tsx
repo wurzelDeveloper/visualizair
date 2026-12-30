@@ -44,14 +44,32 @@ const POINTER: Line[] = [
 ];
 const POINTER_ALONE: Line[] = [['Click the map', 'What procedures and airspaces are there'], TILT];
 
+/** Where the recordings are, for those who look here for what no key does. */
+function recordingLines({ canImport, canDownload }: Pick<HelpProps, 'canImport' | 'canDownload'>): Line[] {
+  const ways = [
+    'Open another one',
+    canImport && 'import your files',
+    canDownload && 'download flights from a source',
+  ].filter((way) => way !== false);
+  const lines: Line[] = [['Name of the recording, at the top', ways.join(', or ')]];
+  if (canDownload)
+    lines.push([
+      'Source, at the lower edge of the map',
+      'Licence of the data. For a download also when it was made, with which choices, and what was missing',
+    ]);
+  return lines;
+}
+
 interface HelpProps {
+  canImport: boolean;
+  canDownload: boolean;
   /** Without flights, what is for them does nothing and is not here. */
   place: ViewerApi['place'];
   open: boolean;
   onClose: () => void;
 }
 
-export function Help({ place, open, onClose }: HelpProps) {
+export function Help({ place, canImport, canDownload, open, onClose }: HelpProps) {
   const isAlone = place === 'airspace';
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -95,6 +113,15 @@ export function Help({ place, open, onClose }: HelpProps) {
           {(isAlone ? POINTER_ALONE : POINTER).map(([action, text]) => (
             <div key={action}>
               <dt>{action}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+        <h3>Recordings</h3>
+        <dl>
+          {recordingLines({ canImport, canDownload }).map(([where, text]) => (
+            <div key={where}>
+              <dt>{where}</dt>
               <dd>{text}</dd>
             </div>
           ))}

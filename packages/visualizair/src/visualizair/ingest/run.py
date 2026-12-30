@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +18,23 @@ from .. import __version__, limits, patient
 from ..dataset import FORMAT, FORMAT_VERSION, MANIFEST, Dataset, is_dataset
 from ..disk import files_in
 from ..publish import holds_one_of, publish, working_folder
-from ..sources.base import ImportOptions, Inspection, Licence, Question, ReadContext, ReaderError, find_reader
+from ..sources.base import (
+    ImportOptions,
+    Inspection,
+    Licence,
+    Question,
+    ReadContext,
+    ReaderError,
+    TrajectoryReader,
+    find_reader,
+)
 from ..sql import MACROS, is_disk_full, literal, switch_off_progress_bar
 from . import write
 from .clean import keep_rows, mark_implausible
 from .edges import Edges, find_edges, note_extent, reason_sql
 from .flights import collect_flights, constant_extras, finish_flights, register_source_tables
 from .inputs import PathLike, expand_paths, group_by_folder, make_options
+from .kept import Kept, as_downloaded
 from .levels import build_points
 from .split import split_flights
 from .stage import Extra, Group, Stage, inspect_groups
@@ -39,6 +49,19 @@ BYTES_PER_ROW = 800
 MEMORY_PER_THREAD = 500_000_000
 #: The staged points are cut into at most so many slots of days, because each open slot costs memory.
 MAX_SLOTS = 48
+
+
+@dataclass(frozen=True)
+class Origin:
+    """Where files are from that were downloaded for this import."""
+
+    #: For the manifest, under ``download``. JSON.
+    facts: dict[str, Any]
+    #: Name and licence of the source, in case that the files do not know them.
+    name: str
+    licence: Licence
+    #: What to write for the path of a file, because the folder of the download does not stay where it is.
+    path_of: Callable[[Path], str]
 
 
 class OpenQuestions(ReaderError):
@@ -59,12 +82,15 @@ def _answer_in_python(question: Question) -> str:
 
 def inspect_tracks(paths: PathLike | Iterable[PathLike], **options: Any) -> Inspection:
     """Find out what the files are, without writing anything: reader, columns, units, open questions."""
+    kept = as_downloaded(expand_paths(paths), make_options(options))
     con = duckdb.connect()
     con.execute("SET TimeZone = 'UTC'")
     switch_off_progress_bar(con)
     con.execute("SET temp_directory = ''")  # otherwise DuckDB may write a folder .tmp where the user works
     try:
-        return find_reader(con, expand_paths(paths), make_options(options))[1]
+        _, found, _ = _inspected(con, kept.inputs, kept.options, _origin_of(kept))
+        found.notes = [*kept.notes, *found.notes]
+        return found
     finally:
         con.close()
 
@@ -82,9 +108,31 @@ def import_tracks(
     ``paths`` are files, folders or wildcards; ``options`` are the fields of ``ImportOptions``. The folder ``out``
     appears only when the import is complete. ``overwrite`` replaces an existing dataset, never another folder.
     Raises ``OpenQuestions`` if the files leave something open that only you can know.
+
+    Files that ``download`` has kept lie beside an ``import-options.json``, which is used. Your own ``options`` go first.
     """
-    settings = make_options(options)
-    inputs = expand_paths(paths)
+    return import_from(paths, out, make_options(options), overwrite=overwrite, progress=progress)
+
+
+def import_from(
+    paths: PathLike | Iterable[PathLike],
+    out: PathLike,
+    settings: ImportOptions,
+    *,
+    overwrite: bool = False,
+    progress: Progress | None = None,
+    origin: Origin | None = None,
+    finishing: Callable[[], None] = lambda: None,
+) -> Dataset:
+    """The same with checked options, and for files that were downloaded with their ``origin``.
+
+    ``finishing`` is called when the new dataset is about to take its place. From then on nothing may interrupt the import,
+    because it could no longer say that nothing was written.
+    """
+    inputs, notes = expand_paths(paths), []
+    if origin is None:
+        kept = as_downloaded(inputs, settings)
+        inputs, settings, notes, origin = kept.inputs, kept.options, kept.notes, _origin_of(kept)
     target = Path(out).expanduser().resolve()
     check_target(target, inputs, overwrite)
     report = progress or (lambda fraction, text: None)
@@ -92,11 +140,37 @@ def import_tracks(
         finished = work / "dataset"
         finished.mkdir()
         with _explained_failures(settings, target):
-            _import(con, inputs, settings, work, finished, report)
+            _import(con, inputs, settings, work, finished, report, origin, notes)
         check_target(target, inputs, overwrite)  # again, because an import can take long
+        finishing()
         publish(finished, target, work, overwrite)
     report(1.0, "Done")
     return Dataset(target)
+
+
+def _origin_of(kept: Kept) -> Origin | None:
+    return Origin(kept.facts, kept.facts["title"], kept.licence, str) if kept.facts else None
+
+
+def _inspected(
+    con: duckdb.DuckDBPyConnection, inputs: Sequence[Path], options: ImportOptions, origin: Origin | None
+) -> tuple[TrajectoryReader, Inspection, ImportOptions]:
+    """Whoever has downloaded the files knows whose they are, so the reader need neither ask the user nor guess."""
+    reader, found = find_reader(con, inputs, options)
+    if origin is None or found.origins:
+        return reader, found, options
+    known: dict[str, str] = {}
+    if not options.source_name:
+        known["source_name"] = found.source_name or origin.name
+    if not (options.licence or found.licence):
+        known["licence"] = origin.licence.name
+    if not known:
+        return reader, found, options
+    informed = options.model_copy(update=known)
+    reader, again = find_reader(con, inputs, informed)
+    if found.licence and not again.licence:  # several licences that belong to no single name
+        return reader, found, options
+    return reader, again, informed
 
 
 # --- Folders and connection -------------------------------------------------------------------------------------
@@ -174,13 +248,19 @@ def _import(
     work: Path,
     dataset: Path,
     progress: Progress,
+    origin: Origin | None = None,
+    notes: Sequence[str] = (),
 ) -> None:
     progress(0.0, "Inspecting the input")
-    reader, inspection = find_reader(con, inputs, options)
+    reader, inspection, options = _inspected(con, inputs, options, origin)
     _require_answers(inspection)
-    groups = inspect_groups(reader, con, inspection, group_by_folder(inspection.files), options)
+    folders = group_by_folder(inspection.files)
+    if origin and len(folders) == 1:  # the name of its hidden folder says nothing
+        folders = {origin.name: inspection.files}
+    groups = inspect_groups(reader, con, inspection, folders, options)
     for group in groups:
         _require_answers(group.inspection)
+    groups[0].inspection.notes[:0] = notes
 
     reported: Counter[str] = Counter()
     stage = Stage(con, work / "input", options)
@@ -223,7 +303,7 @@ def _import(
     write.check_points(con, dataset)
     write.write_flights(con, dataset, of_flights)
     write.write_coverage(con, dataset, [group.name for group in groups])
-    manifest = _manifest(con, options, groups, edges, counts, reported, of_points, of_flights)
+    manifest = _manifest(con, options, groups, edges, counts, reported, of_points, of_flights, origin)
     manifest["files"] = write.file_list(dataset)
     (dataset / MANIFEST).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -296,6 +376,7 @@ def _manifest(
     reported: Counter[str],
     of_points: Sequence[Extra],
     of_flights: Sequence[Extra],
+    origin: Origin | None,
 ) -> dict[str, Any]:
     total, *levels, start, end = con.execute("""
         SELECT count(*), sum(n_points_raw)::BIGINT, sum(n_points_5s)::BIGINT, sum(n_points_30s)::BIGINT,
@@ -322,7 +403,11 @@ def _manifest(
             "points": {e.name: e.type for e in of_points},
             "flights": {e.name: e.type for e in of_flights},
         },
-        "sources": [_source(group, options, edges.get(number)) for number, group in enumerate(groups)],
+        # Only in recordings that visualizAIR has downloaded itself. Older versions pass over it.
+        **({"download": origin.facts} if origin else {}),
+        "sources": [
+            _source(group, options, edges.get(number), origin) for number, group in enumerate(groups)
+        ],
         "options": options.model_dump(mode="json"),
     }
 
@@ -349,12 +434,17 @@ def _flight_counts(con: duckdb.DuckDBPyConnection, total: int, removed: Counter[
     return {"total": total, "left_out": left_out, **{column: per(column) for column in columns}}
 
 
-def _source(group: Group, options: ImportOptions, edges: Edges | None) -> dict[str, Any]:
+def _source(
+    group: Group, options: ImportOptions, edges: Edges | None, origin: Origin | None = None
+) -> dict[str, Any]:
     """What is known about one input group. What the user states about origin and licence wins, unless the files know it."""
     inspection = group.inspection
     licence = inspection.licence
     if options.licence and not inspection.origins:
         licence = Licence(options.licence)
+        if origin and origin.licence.name == options.licence:
+            licence = origin.licence  # with the attribution, which an option cannot hold
+    path_of = origin.path_of if origin else str
     return {
         "input_group": group.name,
         "name": options.source_name or inspection.source_name,
@@ -367,7 +457,7 @@ def _source(group: Group, options: ImportOptions, edges: Edges | None) -> dict[s
         "extras": inspection.extras,
         "notes": inspection.notes,
         "edges": edges.as_dict() if edges else None,
-        "files": [{"path": str(file), "bytes": _size(file)} for file in inspection.files],
+        "files": [{"path": path_of(file), "bytes": _size(file)} for file in inspection.files],
     }
 
 

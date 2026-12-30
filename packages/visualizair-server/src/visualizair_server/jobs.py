@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from visualizair import aero, patient, plugins, style
 from visualizair.dataset import is_dataset
+from visualizair.ingest.download import clean_downloads
 
 from . import models
 from .catalog import Catalog
@@ -35,6 +36,8 @@ TELL_INTERVAL = 0.25
 
 Tell = Callable[[dict[str, Any]], None]
 Work = Callable[[], Coroutine[Any, Any, None]]
+#: Where a part of a job begins, its share, and a text to put in front of what it says.
+Part = tuple[float, float, str]
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,9 @@ class Job:
     text: str = ""
     result: str | None = None
     error: models.JobError | None = None
+    #: Only of a download: who is asked, and where the user has to sign in before it goes on.
+    source: str | None = None
+    sign_in: models.SignIn | None = None
     task: asyncio.Task[None] | None = None
     worker: Worker | None = None
     cancelled: bool = False
@@ -120,10 +126,10 @@ class Jobs:
     def cancel(self, job: Job) -> None:
         """A job that waits ends at once, one that runs when its process has stopped."""
         if job.state == "waiting":
-            job.state = "cancelled"
+            job.state, job.text = "cancelled", ""
             job.task.cancel()
         elif job.state == "running" and not job.cancelled:
-            job.cancelled, job.text = True, "Stopping"
+            job.cancelled, job.text, job.sign_in = True, "Stopping", None
             if job.worker:  # else it is between two tasks, or about to end
                 writes = job.kind in ("import", "aero")
                 job.worker.cancel(CANCEL_IMPORT_SECONDS if writes else CANCEL_SECONDS)
@@ -136,6 +142,8 @@ class Jobs:
         self._results.clean()
         aero.clean(ABANDONED_SECONDS)
         target = self._imports.target
+        if target:
+            clean_downloads(target)
         for folder in target.glob(".*.import-*") if target else ():
             if time.time() - folder.stat().st_mtime > ABANDONED_SECONDS:
                 _clean_up(folder, target / folder.name[1:].rpartition(".import-")[0])
@@ -235,9 +243,7 @@ class Jobs:
         overwrite = bool(request.overwrite)
         options, paths = await self._checked(request)
         target = await asyncio.to_thread(self._imports.folder_of, request.name, overwrite)
-        if any(job.key == str(target) and not job.ended for job in self._jobs.values()):
-            # Not 409: after that the page offers to replace a dataset, and there may be none.
-            raise Refused(423, f"{target.name} is being imported already.")
+        self.check_free(target)
         job = Job("import", f"Import {target.name}", str(target))
         task = {
             "task": "import",
@@ -246,14 +252,22 @@ class Jobs:
             "out": str(target),
             "overwrite": overwrite,
         }
-        self.start(job, lambda: self._import(job, target, task))
+        self.start(job, lambda: self.import_into(job, target, task))
         return job
 
-    async def _import(self, job: Job, target: Path, task: dict[str, Any]) -> None:
+    def check_free(self, target: Path) -> None:
+        if same := next((j for j in self._jobs.values() if j.key == str(target) and not j.ended), None):
+            # Not 409: after that the page offers to replace a dataset, and there may be none.
+            doing = "downloaded" if same.source else "imported"
+            raise Refused(423, f"{target.name} is being {doing} already.")
+
+    async def import_into(
+        self, job: Job, target: Path, task: dict[str, Any], part: Part = (0.0, 1.0, "")
+    ) -> None:
         async with self.one_import:
             worker = await self._workers.take()
             try:
-                outcome = await self.run(job, worker, task)
+                outcome = await self.run(job, worker, task, part)
             finally:
                 worker.end()  # it may have used a lot of memory
                 self._workers.give_back(worker)
@@ -330,6 +344,11 @@ class Jobs:
         self._tell(job)
         job.task = asyncio.create_task(self._finish(job, work))
 
+    def say(self, job: Job, text: str) -> None:
+        """Why the job does not go on at the moment."""
+        job.text = text
+        self._tell(job)
+
     async def _finish(self, job: Job, work: Work) -> None:
         """Whatever happens, the job ends and the pages are told."""
         try:
@@ -355,9 +374,9 @@ class Jobs:
         job: Job,
         worker: Worker,
         task: dict[str, Any],
-        part: tuple[float, float, str] = (0.0, 1.0, ""),
+        part: Part = (0.0, 1.0, ""),
     ) -> Outcome:
-        """``part``: if the task is only a part of the job, where it begins, its share, and a text to put in front."""
+        """``part``: if the task is only a part of the job."""
         begin, share, beginning = part
 
         def progress(fraction: float, text: str) -> None:
@@ -366,22 +385,33 @@ class Jobs:
                 job.text = beginning + text
                 self._tell(job)
 
+        def sign_in(url: str | None, text: str) -> None:
+            if not job.cancelled:
+                job.sign_in = models.SignIn(url=url, text=text) if url else None
+                self._tell(job)
+
         job.worker, job.state = worker, "running"
         job.progress, job.text = begin, beginning.removesuffix(": ")
         self._tell(job)
         try:
-            return await worker.run(task, progress)
+            return await worker.run(task, progress, sign_in)
         finally:
             job.worker = None  # from now on it may work for another job
+            job.sign_in = None  # also if the process ended before it could take it back
 
     def note(self, job: Job, name: str, outcome: Outcome) -> None:
-        """The state after an outcome that is not a success, and what was printed."""
+        """The state after an outcome that is not a success, and what was printed.
+
+        A download that was cancelled can have something to say, for example that its query still runs at the source.
+        """
         if outcome.kind == "failed":
             job.fail(outcome.message, with_text(outcome.detail, outcome.text))
         else:
             print_text(name, outcome.text)
             if outcome.kind == "cancelled":
                 job.state = "cancelled"
+                if job.source:
+                    job.text = outcome.text
 
     def _remember(self, job: Job) -> None:
         self._jobs[job.id] = job

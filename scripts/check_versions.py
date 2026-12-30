@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-PYTHON = ("visualizair", "visualizair-server", "visualizair-testdata")
+PYTHON = ("visualizair", "visualizair-server", "visualizair-testdata", "visualizair-downloads")
 PAGE = ("app", "sdk", "tracks")
 
 

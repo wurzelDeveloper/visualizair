@@ -10,7 +10,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
-from .. import shell
+from .. import keys, shell
 
 #: More of a traceback does not help, and endless recursion would make it very long.
 _MAX_DETAIL = 20_000
@@ -21,7 +21,14 @@ class PluginError(ValueError):
 
 
 class ParameterError(ValueError):
-    """A parameter or filter that does not work. The message is for the person who runs the analysis."""
+    """A parameter or filter that does not work. The message is for the person who runs the analysis.
+
+    ``field`` names the parameter if it is the value of one that is wrong.
+    """
+
+    def __init__(self, message: str = "", field: str | None = None):
+        super().__init__(message)
+        self.field = field
 
 
 class Cancelled(BaseException):
@@ -67,7 +74,8 @@ def problem_of(error: BaseException, folder: Path | None, plugin: str) -> Proble
     author. Without a folder the last place of all is named.
     """
     file, line = _place(error, folder)
-    detail = "".join(traceback.format_exception(type(error), error, _own_part(error, folder)))
+    # Before the cut, which could leave a part of a key that nobody recognises any more.
+    detail = keys.mask("".join(traceback.format_exception(type(error), error, _own_part(error, folder))))
     if len(detail) > _MAX_DETAIL:
         half = _MAX_DETAIL // 2
         detail = f"{detail[:half]}\n[...]\n{detail[-half:]}"

@@ -46,6 +46,12 @@ same<Same<Server['FolderAnswer'], plugins.FolderAnswer>>();
 same<Same<Server['ImportRequest'], plugins.ImportRequest>>();
 same<Same<Server['InspectionAnswer'], plugins.InspectionAnswer>>();
 same<Same<Server['ImportSettings'], plugins.ImportSettings>>();
+same<Same<Server['SourcesAnswer'], plugins.SourcesAnswer>>();
+same<Same<Server['RecordingSource'], plugins.RecordingSource>>();
+same<Same<Server['KeyInfo'], plugins.SourceKey>>();
+same<Same<Server['EstimateRequest'], plugins.EstimateRequest>>();
+same<Same<Server['SourceEstimate'], plugins.SourceEstimate>>();
+same<Same<Server['DownloadRequest'], plugins.DownloadRequest>>();
 
 same<Same<Server['AeroSourceInfo'], aero.AeroSourceInfo>>();
 same<Same<Server['AeroSetInfo'], aero.AeroSetInfo>>();

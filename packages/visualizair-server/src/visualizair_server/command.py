@@ -22,6 +22,7 @@ from .announce import announced
 from .app import Settings, create_app
 from .basemap import hosts_in
 from .container import in_container
+from .guard import is_only_here
 from .imports import Imports
 from .last import Last
 from .library import Library
@@ -87,7 +88,7 @@ def serve(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="never download aeronautical data, even if the page asks for it; files can still be added",
+        help="never download flights or airspaces, even if the page asks for it; files can still be added",
     )
     parser.add_argument(
         "--fresh",
@@ -121,7 +122,7 @@ def run(args: argparse.Namespace) -> int:
     last = Last(fresh=args.fresh)
     library = Library(args.paths) if args.paths else _usual_library(last)
     plugins = tuple(_folder("--plugins", folder) for folder in args.plugins)
-    only_here = args.host in ("127.0.0.1", "localhost", "::1")
+    only_here = is_only_here(args.host)
     imports = Imports.allowed(library.folder_for_new(), library.folders, only_here, args.import_from)
     listener = _listen(args.host, args.port)
     port = listener.getsockname()[1]
@@ -291,7 +292,7 @@ def _print_start(library: Library, address: str, host: str, goes_on: bool = Fals
     elif not library.problems:
         print("There is no dataset here yet. The page imports files, and names other ways to get one.")
     # In a container every server listens to all, and the options that started it decide who gets through.
-    if host not in ("127.0.0.1", "localhost", "::1") and not in_container():
+    if not is_only_here(host) and not in_container():
         print(
             "Note: other computers can reach this server. The connection is not encrypted.", file=sys.stderr
         )

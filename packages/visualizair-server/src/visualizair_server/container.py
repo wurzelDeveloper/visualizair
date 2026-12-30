@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+from collections.abc import Sequence
 from importlib.metadata import entry_points
 from pathlib import Path
 
@@ -26,5 +27,19 @@ def example_command(target: Path | None) -> str | None:
         return None
     out = shell.quote(str(target / "example-day"))
     command = f"visualizair testdata example --out {out}"
-    # The name of the computer is the number of the container, unless the user has set another one.
-    return f"docker exec {platform.node()} {command}" if in_container() else command
+    return f"docker exec {_container()} {command}" if in_container() else command
+
+
+def key_command(plugins: Sequence[Path] = ()) -> str:
+    """What to type to save a key where this server finds it, with VARIABLE in the place of its name.
+
+    ``plugins`` are the folders that the server was started with: the other command does not know them.
+    """
+    folders = [word for folder in plugins for word in ("--plugins", str(folder))]
+    command = shell.join(["visualizair", "keys", *folders, "set", "VARIABLE"])
+    return f"docker exec -it {_container()} {command}" if in_container() else command
+
+
+def _container() -> str:
+    """The name of the computer is the number of the container, unless the user has set another one."""
+    return platform.node()

@@ -1,10 +1,10 @@
-"""Parameters of an analysis: a Pydantic model that the page can show as a form."""
+"""Parameters of an analysis, or options of a download: a Pydantic model that the page can show as a form."""
 
 from __future__ import annotations
 
 import inspect
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -26,6 +26,7 @@ _LIMITS = {
     "literal_error": "must be one of {expected}",
     "string_too_short": "needs at least {min_length} characters",
     "string_too_long": "can have at most {max_length} characters",
+    "string_pattern_mismatch": "must have the form {pattern}",
 }
 _KINDS = {
     "int": "must be a whole number",
@@ -33,6 +34,11 @@ _KINDS = {
     "finite": "must be a number",
     "bool": "must be true or false",
     "string": "must be a text",
+    "date": "must be a day such as 2026-12-29",
+    "date_past": "must be a day that is over",
+    "date_future": "must be a day that is still to come",
+    "datetime": "must be a time such as 2026-12-29T14:30",
+    "time": "must be a time of day such as 14:30",
 }
 
 
@@ -57,7 +63,7 @@ def parameters_of(function: Callable[..., Any]) -> type[BaseModel] | None:
             f"{name}: say which class describes the parameters: {arguments[1].name}: Params,"
             " with class Params(pydantic.BaseModel)"
         )
-    _check_model(model)
+    check_model(model)
     return model
 
 
@@ -68,16 +74,23 @@ def schema_of(model: type[BaseModel] | None) -> dict[str, Any]:
     return model.model_json_schema()
 
 
-def _check_model(model: type[BaseModel]) -> None:
+def check_model(
+    model: type[BaseModel],
+    reserved: Sequence[str] = _RESERVED,
+    taken_by: str = "vz.run",
+    what: str = "analysis",
+) -> None:
     """Find out now what would otherwise fail in the page: missing or wrong defaults, types without a field."""
     for name, field in model.model_fields.items():
         if field.is_required():
             raise PluginError(
-                f"{model.__name__}.{name} needs a default, so that the analysis can run at once: "
+                f"{model.__name__}.{name} needs a default, so that the {what} can run at once: "
                 f"{name}: ... = Field(VALUE, title=...)"
             )
-        if name in _RESERVED:
-            raise PluginError(f"{model.__name__}.{name}: this name is taken by vz.run. Choose another one.")
+        if name in reserved:
+            raise PluginError(
+                f"{model.__name__}.{name}: this name is taken by {taken_by}. Choose another one."
+            )
     for name, field in schema_of(model)["properties"].items():
         if "enum" not in field and "const" not in field and field.get("type") not in _FORM_TYPES:
             raise PluginError(
@@ -90,15 +103,20 @@ def _check_model(model: type[BaseModel]) -> None:
         raise PluginError(f"The defaults of {model.__name__} do not fit its own rules. {error}") from None
 
 
-def check_parameters(model: type[BaseModel] | None, given: Mapping[str, Any]) -> BaseModel | None:
+def check_parameters(
+    model: type[BaseModel] | None,
+    given: Mapping[str, Any],
+    what: str = "parameter",
+    owner: str = "This analysis",
+) -> BaseModel | None:
     """The parameters as an object of the class, or a ``ParameterError`` that names everything that is wrong."""
     known = schema_of(model)["properties"]
     unknown = [name for name in given if name not in known]
     if unknown:
         raise ParameterError(
-            f'There is no parameter "{unknown[0]}"{suggest(unknown[0], list(known))}'
+            f'There is no {what} "{unknown[0]}"{suggest(unknown[0], list(known))}'
             if known
-            else f'This analysis has no parameters, but "{unknown[0]}" was given.'
+            else f'{owner} has no {what}s, but "{unknown[0]}" was given.'
         )
     if model is None:
         return None
@@ -107,10 +125,12 @@ def check_parameters(model: type[BaseModel] | None, given: Mapping[str, Any]) ->
             {name: _choice(value, known[name]) for name, value in given.items()}
         )
     except ValidationError as error:
-        raise ParameterError(" ".join(map(_sentence, error.errors()))) from None
+        problems = error.errors()
+        field = next((str(problem["loc"][0]) for problem in problems if problem["loc"]), None)
+        raise ParameterError(" ".join(map(_sentence, problems)), field) from None
     for name, value in plain_parameters(parameters).items():
         if isinstance(value, float) and not math.isfinite(value):
-            raise ParameterError(f"{name} must be a number, not {value}.")
+            raise ParameterError(f"{name} must be a number, not {value}.", name)
     return parameters
 
 
@@ -149,7 +169,7 @@ def _sentence(problem: Mapping[str, Any]) -> str:
         limits = problem["ctx"].items()
         text = _LIMITS[kind].format(**{k: f"{v:g}" if isinstance(v, float) else v for k, v in limits})
     else:
-        text = _KINDS.get(kind.split("_")[0], "")
+        text = _KINDS.get(kind) or _KINDS.get(kind.split("_")[0], "")
     if not name:  # a rule over several parameters, written by the author
         return problem["msg"].removeprefix("Value error, ").rstrip(".") + "."
     if not text:

@@ -53,6 +53,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run pytest -q
         working-directory: packages/visualizair-testdata
+      - name: Downloads
+        if: ${{ !cancelled() }}
+        run: uv run pytest -q
+        working-directory: packages/visualizair-downloads
 
   style:
     name: Format, types, versions
@@ -71,7 +75,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Python
         run: |
-          for package in visualizair visualizair-server visualizair-testdata; do
+          for package in visualizair visualizair-server visualizair-testdata visualizair-downloads; do
               (cd "packages/$package" && uv run ruff check && uv run ruff format --check)
           done
           ruff() { uv run --project packages/visualizair ruff "$@" --config packages/visualizair/pyproject.toml; }
@@ -175,6 +179,7 @@ jobs:
       - run: visualizair testdata example --out example-day
       - run: visualizair info example-day
       - run: visualizair export example-day --out csv-files --format csv
+      - run: visualizair download adsblol-day --dry-run
       - run: visualizair serve --help
 
   container:

@@ -98,7 +98,7 @@ class Catalog:
             self._failed = time.monotonic()
             problem = plugins.Problem("all plugins", failure.args[0], detail=failure.detail).answer()
             self._print([problem])
-            return {"plugins": [], "aeroSources": [], "problems": [problem]}
+            return {"plugins": [], "aeroSources": [], "sources": [], "problems": [problem]}
         self._workers.give_back(worker)
         self._web |= worker.plugins["web"]
         if asyncio.current_task() is self._loading:

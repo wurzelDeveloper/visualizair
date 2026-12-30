@@ -7,7 +7,7 @@ import { type AreaColors, AreaTool } from './areaTool.ts';
 import { basemapStyle } from './basemap.ts';
 import { pinchAsWheel } from './pinch.ts';
 import { PixelRatio } from './pixelRatio.ts';
-import { cameraAround, type Insets, type Place } from './fit.ts';
+import { boxAround, cameraAround, type Insets, type Place } from './fit.ts';
 import { type Box, cameraFor, isInSight } from './state.ts';
 import type { Camera, ResolvedStyle } from './types.ts';
 
@@ -311,6 +311,29 @@ export class Stage {
     if (this.area.isDrawing) return null;
     const { lng, lat } = this.map.unproject([x, y]).wrap();
     return [lng, lat];
+  }
+
+  /** The ground in a rectangle of the map, given as left, top, right and bottom in pixels. */
+  boxOf([left, top, right, bottom]: readonly [number, number, number, number]): Box | null {
+    if (this.area.isDrawing) return null;
+    // Seen from the side, the ground goes on to the horizon. What is three times as far away as the middle is too small to
+    // be meant.
+    const pitch = (this.map.getPitch() * Math.PI) / 180;
+    const half = this.map.getContainer().clientHeight / 2;
+    const away = half / Math.tan((this.map.getVerticalFieldOfView() * Math.PI) / 360);
+    const farthest = Math.max(top, half - away * Math.tan(Math.acos(Math.cos(pitch) / 3) - pitch));
+    const corners = [
+      [left, farthest],
+      [right, farthest],
+      [left, bottom],
+      [right, bottom],
+    ] as const;
+    return boxAround(
+      corners.map(([x, y]) => {
+        const { lng, lat } = this.map.unproject([x, y]);
+        return [lng, lat] as const;
+      }),
+    );
   }
 
   showArea(polygon: [number, number][] | null): void {

@@ -10,12 +10,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import visualizair as vz
-from visualizair import aero, exports, limits, patient, plugins, style
+from visualizair import aero, exports, keys, limits, patient, plugins, style
+from visualizair.ingest.download import Fetched, fetch_files, import_fetched
+from visualizair.ingest.download import estimate as estimate_download
+from visualizair.ingest.inputs import make_options
+from visualizair.ingest.run import Progress, import_from
 from visualizair.sources.base import Inspection
+from visualizair.sources.download import source_answer
 from visualizair.sql import is_disk_full
 
 from .lifeline import stay_with_server
-from .models import AeroSourceInfo
+from .models import AeroSourceInfo, SourceDescription
 from .packing import disk_is_full_text, pack
 
 if TYPE_CHECKING:
@@ -45,10 +50,11 @@ def load(
     }
     _loaded = plugins.load(folders, skip, lambda name: begin(name, files.get(name, "")))
     _settings = plugins.style_defaults()
-    sources = _aero_sources()  # can find further problems
+    aero_sources, recordings = _aero_sources(), _sources()  # can find further problems
     return {
         "plugins": _loaded.describe(),
-        "aeroSources": sources,
+        "aeroSources": aero_sources,
+        "sources": recordings,
         "problems": [problem.answer() for problem in _loaded.problems],
         "web": {plugin.id: str(plugin.web_folder) for plugin in _loaded.plugins if plugin.web_folder},
         "settings": _settings,
@@ -67,6 +73,20 @@ def _aero_sources() -> list[dict[str, Any]]:
         except Exception as error:
             owner = next(plugin for plugin in _loaded.plugins if id in plugin.aero_sources)
             _loaded.problems.append(plugins.problem_of(error, owner.folder, owner.id))
+    return found
+
+
+def _sources() -> list[dict[str, Any]]:
+    """Who offers recordings, in the same way."""
+    found = []
+    for plugin in _loaded.plugins:
+        for source in plugin.trajectory_sources.values():
+            try:
+                answer = source_answer(source, plugin.id)
+                answer["licence"] = {name: text or None for name, text in answer["licence"].items()}
+                found.append(SourceDescription(**answer).model_dump(by_alias=True))
+            except Exception as error:
+                _loaded.problems.append(plugins.problem_of(error, plugin.folder, plugin.id))
     return found
 
 
@@ -135,7 +155,38 @@ def _questions(found: Inspection) -> list[dict[str, Any]]:
 
 
 def import_files(task: dict[str, Any], connection: Connection) -> None:
-    """The same call as the command line makes."""
+    """The same as in the command line."""
+
+    def work(out: Path, progress: Progress) -> None:
+        import_from(
+            task["paths"],
+            out,
+            make_options(task["options"]),
+            overwrite=task["overwrite"],
+            progress=progress,
+            finishing=connection.finish,
+        )
+
+    _import(task, connection, work)
+
+
+def import_downloaded(task: dict[str, Any], connection: Connection) -> None:
+    """The second half of a download, which needs no network."""
+
+    def work(out: Path, progress: Progress) -> None:
+        import_fetched(
+            Fetched.of(task["fetched"]),
+            out,
+            overwrite=task["overwrite"],
+            progress=progress,
+            finishing=connection.finish,
+        )
+
+    with _explained(task["source"]):
+        _import(task, connection, work)
+
+
+def _import(task: dict[str, Any], connection: Connection, work: Callable[[Path, Progress], None]) -> None:
     stay_with_server(True)
     out = Path(task["out"])
     before = _unfinished(out)
@@ -150,9 +201,7 @@ def import_files(task: dict[str, Any], connection: Connection) -> None:
         connection.progress(fraction, text)
 
     try:
-        vz.import_tracks(
-            task["paths"], out, overwrite=task["overwrite"], progress=progress, **task["options"]
-        )
+        work(out, progress)
     except vz.OpenQuestions as error:  # its own message says how to answer in Python
         texts = " ".join(question.text for question in error.questions)
         raise vz.ReaderError(f"The import needs answers first. {texts}") from None
@@ -162,6 +211,60 @@ def _unfinished(out: Path) -> set[Path]:
     """The hidden folders in which imports into ``out`` work until they are complete."""
     beginning = f".{out.name}.import-"
     return {path for path in out.parent.iterdir() if path.name.startswith(beginning)}
+
+
+# --- Downloads ------------------------------------------------------------------------------------------------
+
+
+def sources(task: dict[str, Any], connection: Connection) -> list[dict[str, Any]]:
+    """What the sources say about themselves today."""
+    return _sources()
+
+
+def estimate(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
+    """What a download would cost, or ``problem``: what is wrong with the choices, and where."""
+    with _explained(task["source"]):
+        try:
+            found = estimate_download(task["source"], task["options"], task["area"])
+        except vz.DownloadError as error:
+            return {"problem": {"message": keys.mask(str(error)), "field": error.field}}
+        return keys.mask_all({"text": found.text, "size": found.size, "name": found.name})
+
+
+def download(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
+    """The first half: the files, for ``import_downloaded``. The keys are found here, so nobody has to send them."""
+    with _cancellable(connection), _explained(task["source"]), keys.telling(connection.tell_secret):
+        return fetch_files(
+            task["source"],
+            task["out"],
+            task["options"],
+            area=task["area"],
+            overwrite=task["overwrite"],
+            accept_terms=task["terms"],
+            progress=connection.progress,
+            sign_in=connection.tell_sign_in,
+        ).answer()
+
+
+@contextmanager
+def _explained(source: str) -> Iterator[None]:
+    """For the code of a source: whatever it prints or raises comes out without the keys of the user."""
+    try:
+        with keys.masked_output():
+            yield
+    except plugins.Cancelled:
+        raise
+    except (vz.ReaderError, OSError) as error:
+        failure = str(error), getattr(error, "detail", None)
+    except BaseException as error:  # also sys.exit()
+        owner = next((plugin for plugin in _loaded.plugins if source in plugin.trajectory_sources), None)
+        problem = plugins.problem_of(error, owner and owner.folder, source)
+        place = f" ({Path(problem.file).name}, line {problem.line})" if problem.file else ""
+        failure = problem.message + place, problem.detail
+    else:
+        return
+    # Out here nothing leads back to the error itself.
+    raise Failure(*keys.mask_all(failure))
 
 
 # --- Exports ----------------------------------------------------------------------------------------------------
@@ -276,6 +379,10 @@ TASKS = {
     "attributes": calculate,
     "inspect": inspect,
     "import": import_files,
+    "import-downloaded": import_downloaded,
+    "sources": sources,
+    "estimate": estimate,
+    "download": download,
     "export-preview": export_preview,
     "export": export_files,
     "aero-inspect": aero_inspect,

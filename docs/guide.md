@@ -5,6 +5,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 
 - [The page at a glance](#the-page-at-a-glance)
 - [Open or import a recording](#open-or-import-a-recording)
+- [Download flights](#download-flights)
 - [Look at a time, and play it](#look-at-a-time-and-play-it)
 - [Find a flight](#find-a-flight)
 - [Filter](#filter)
@@ -28,7 +29,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 | 2 | Tabs: filters, list of flights, airspaces and procedures, analyses |
 | 3 | The map. Drag to move, wheel to zoom, click a track to select it |
 | 4 | The timeline. Its curve says how many aircraft were in the air |
-| 5 | The recording. Click its name to open or import another one |
+| 5 | The recording. Click its name to open, import or download another one |
 | 6 | 2D or 3D, saved views, the whole area again, a picture, dark or light, help |
 | 7 | What the colours mean. **Change** gives the tracks another look |
 
@@ -51,6 +52,18 @@ very first time the first one by name. To open another one, put its name behind 
 
 **Airspace only** at the end of the list closes the recording and shows
 [airspaces and procedures without flights](airspaces.md#without-a-recording).
+
+## Download flights
+
+**Download flights…** in the same list gets a recording from adsb.lol or the OpenSky Network, for a time and an area
+that you choose, or with OpenSky's past days for whole days around an airport. The form says beforehand how much it will
+load and whether you need a key or have to sign in. Choices that few people need, such as altitudes or transponder
+codes, are under **More options**. While the download runs, the button in the top bar shows how far it is, and you can
+go on working.
+
+A click on the source at the lower edge of the map shows where a recording is from. For a download, that includes your
+choices, what was missing at the source, and whether something cuts the flights, such as a highest altitude. [Download
+flights](downloads.md) explains which source suits which question, how to get access, and what each of them allows.
 
 ## Look at a time, and play it
 

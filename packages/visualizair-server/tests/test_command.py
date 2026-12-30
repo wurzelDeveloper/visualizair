@@ -172,7 +172,7 @@ def test_an_own_map_names_the_hosts_it_needs(tmp_path, capsys):
 def test_the_engine_tells_what_is_missing(monkeypatch, capsys):
     monkeypatch.setattr(cli, "entry_points", lambda group: [])
     assert cli.main(["serve", "folder", "--port", "8765"]) == 2
-    assert "pip install visualizair-server" in capsys.readouterr().err
+    assert "pip install ./packages/visualizair-server" in capsys.readouterr().err
 
 
 def test_other_commands_do_not_load_the_server(data):

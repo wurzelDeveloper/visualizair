@@ -1,14 +1,12 @@
-"""Recordings to try visualizAIR with.
+"""A recording to try visualizAIR with, made up and without the internet.
 
 import visualizair_testdata as testdata
 
-ds = testdata.example("example-day")                                        # made up, without the internet
-ds = testdata.adsblol("2023-07-23", "germany", area=(5.5, 47, 15.5, 55.5))  # real, 1.2 GB to download
+ds = testdata.example("example-day")
 """
 
 __version__ = "0.1.0"
 
-from .adsblol_days import adsblol
 from .example_day import example
 
-__all__ = ["adsblol", "example"]
+__all__ = ["example"]

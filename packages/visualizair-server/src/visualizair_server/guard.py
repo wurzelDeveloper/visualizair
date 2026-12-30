@@ -40,7 +40,7 @@ class Guard:
         self._token = token.encode()
         self._port = port
         self._names = {"localhost", host.lower()} - {"0.0.0.0", "::"}
-        self._only_here = host in ("localhost", "127.0.0.1", "::1")
+        self._only_here = is_only_here(host)
         self._hosts = hosts
         self._inline_scripts = inline_scripts
         self._headers = {
@@ -142,6 +142,11 @@ class Guard:
             if name == wanted:
                 return value
         return ""
+
+
+def is_only_here(host: str) -> bool:
+    """Whether a server that listens to this address can be reached from this computer only."""
+    return host in ("localhost", "127.0.0.1", "::1")
 
 
 def _content_rules(hosts: tuple[str, ...], inline_scripts: tuple[str, ...] = ()) -> str:

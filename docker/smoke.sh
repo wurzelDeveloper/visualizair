@@ -24,6 +24,7 @@ get() { curl -sS --max-time 20 -H "Authorization: Bearer $token" "$address$1"; }
 echo "1. A command: the example day"
 "$docker" run --rm "${tight[@]}" -v "$name:/data" "$image" testdata example --out /data/example-day
 "$docker" run --rm "${tight[@]}" -v "$name:/data" "$image" info example-day >/dev/null
+[[ $("$docker" run --rm "${tight[@]}" "$image" download) == *adsblol-day* ]] || fail "no source for downloads"
 
 echo "2. The server"
 "$docker" run -d --name "$name" "${tight[@]}" -p "127.0.0.1:$port:$port" -v "$name:/data" "$image" serve --port "$port" >/dev/null

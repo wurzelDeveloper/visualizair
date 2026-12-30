@@ -17,6 +17,9 @@ runs on your own computer and shows the map in your browser, and nothing is uplo
   look at the airspaces alone, without any recording.
 - **Departures, arrivals and approaches** are read from AIXM 5.1 and drawn in 2D and 3D. VFR routes and reporting points
   that you have drawn from a chart come in as GeoJSON.
+- If you have no recordings, you can **download flights** from adsb.lol without any key, or from OpenSky with your own
+  access, such as [some days around an airport](docs/downloads.md#days-around-an-airport). Nothing is downloaded unless
+  you start it.
 - The next start **goes on where you stopped**, with the recording, the filters and the place on the map of last time.
 - For everything else, you can **export** what the filters leave to Python, R, QGIS or Excel, or go on in a notebook.
 
@@ -48,8 +51,8 @@ without Docker, and how to look at your own files.
 
 | Source | Form |
 |---|---|
-| [OpenSky Network](https://opensky-network.org) | tables of state vectors, from the database or saved by `traffic` or `pyopensky`, as CSV, Parquet or Feather |
-| [adsb.lol](https://www.adsb.lol) | the archives of whole days, as they are; a command downloads one for you |
+| [OpenSky Network](https://opensky-network.org) | tables of state vectors, from the database or saved by `traffic` or `pyopensky`, as CSV, Parquet or Feather; or [downloaded for you](docs/downloads.md) with your own access |
+| [adsb.lol](https://www.adsb.lol) | the archives of whole days, as they are; or some hours or a day [downloaded for you](docs/downloads.md), without a key |
 | Your own tables | one row per position, with a short text file that says what the columns mean if it is not clear |
 | Anything else | with a small [reader in Python](packages/visualizair/README.md#write-a-reader-for-anything-else) |
 
@@ -69,6 +72,8 @@ This is version 0.1.0, and it has limits that you should know:
   counted separately. Some landings and take-offs have no clear runway, on a real day over Germany about one in four.
 - **Altitudes are pressure altitudes**, as aircraft send them, and they are compared with airspace limits without a
   correction.
+- **Downloads from OpenSky are new.** They were only tested against an imitation of the service, not against OpenSky
+  itself.
 - visualizAIR is **not for navigation**.
 
 [The guide](docs/guide.md#how-far-to-trust-the-numbers) says more about how far to trust the numbers.
@@ -92,9 +97,10 @@ them with each recording and writes them into pictures and exports.
 |---|---|
 | [Getting started](docs/getting-started.md) | from nothing to the example day, then your own files |
 | [Guide to the page](docs/guide.md) | filters, playback, 3D, analyses, pictures, export |
+| [Download flights](docs/downloads.md) | from adsb.lol and OpenSky: which source for what, keys, terms |
 | [Docker](docs/docker.md) | folders, ports, safety, Podman, Compose |
 | [Airspaces and procedures](docs/airspaces.md) | where they come from, what their heights mean, and how to draw your own |
-| [Write a plugin](docs/plugins.md) | your own analyses, filters, layers and file formats |
+| [Write a plugin](docs/plugins.md) | your own analyses, filters, layers, file formats and sources of flights |
 | [The engine](packages/visualizair/README.md) | in notebooks and on the command line: import, SQL, options |
 | [The server](packages/visualizair-server/README.md) | options, safety, HTTP interface |
 | [Style file](packages/visualizair/src/visualizair/style/README.md) | colours of tracks, airspaces and page |

@@ -164,3 +164,18 @@ function moved(
   ]) as [number, number];
   return { ...camera, longitude, latitude };
 }
+
+/**
+ * The box around places on the ground. Their longitudes count on beyond 180, as those of a map that was moved across it do.
+ * Null if one of them is nowhere.
+ */
+export function boxAround(places: readonly (readonly [longitude: number, latitude: number])[]): Box | null {
+  if (places.length === 0 || !places.flat().every(Number.isFinite)) return null;
+  const [longitudes, latitudes] = [places.map(([value]) => value), places.map(([, value]) => value)];
+  const [west, east] = [Math.min(...longitudes), Math.max(...longitudes)];
+  const [south, north] = [Math.max(-90, Math.min(...latitudes)), Math.min(90, Math.max(...latitudes))];
+  if (east - west >= 360) return [-180, south, 180, north];
+  const turned = (value: number) => ((((value + 180) % 360) + 360) % 360) - 180;
+  // The same meridian is 180 as an eastern side.
+  return [turned(west), south, turned(east) === -180 ? 180 : turned(east), north];
+}

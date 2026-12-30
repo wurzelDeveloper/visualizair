@@ -22,6 +22,10 @@
 !packages/visualizair-testdata/LICENSE
 !packages/visualizair-testdata/README.md
 !packages/visualizair-testdata/pyproject.toml
+!packages/visualizair-downloads/src
+!packages/visualizair-downloads/LICENSE
+!packages/visualizair-downloads/README.md
+!packages/visualizair-downloads/pyproject.toml
 !scripts/check_wheels.py
 !web/app
 !web/sdk

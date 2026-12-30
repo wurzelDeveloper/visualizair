@@ -14,6 +14,7 @@ from ..aero.model import AeroError, AeroReader, AeroSource, as_source
 from ..aero.model import as_reader as as_aero_reader
 from ..disk import is_device
 from ..sources.base import TrajectoryReader, as_reader
+from ..sources.download import TrajectorySource, as_trajectory_source
 from .errors import PluginError
 from .parameters import parameters_of, schema_of
 
@@ -117,6 +118,7 @@ class Plugin:
         self.analyses: dict[str, Analysis] = {}
         self.attributes: dict[str, FlightAttributes] = {}
         self.readers: dict[str, TrajectoryReader] = {}
+        self.trajectory_sources: dict[str, TrajectorySource] = {}
         self.aero_sources: dict[str, AeroSource] = {}
         self.aero_readers: dict[str, AeroReader] = {}
         #: Filled in when the plugin is found in a folder or package.
@@ -174,6 +176,15 @@ class Plugin:
             raise PluginError(str(error)) from error
         self.readers[instance.id] = instance
         return reader
+
+    def trajectory_source(self, source: Any) -> Any:
+        """Adds somebody from whom recordings can be downloaded, a class like ``vz.TrajectorySource``."""
+        try:
+            made = as_trajectory_source(source)
+        except TypeError as error:
+            raise PluginError(str(error)) from error
+        self.trajectory_sources[made.id] = made
+        return source
 
     def aero_source(self, source: Any) -> Any:
         """Adds somebody who offers aeronautical data for download, a class like ``vz.aero.AeroSource``."""

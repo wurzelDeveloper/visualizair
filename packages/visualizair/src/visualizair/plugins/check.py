@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..dataset import Dataset
+from ..sources.base import Area, ReaderError
+from ..sources.download import TrajectorySource, estimate_of
 from .define import Analysis, FlightAttributes, Plugin
 from .errors import problem_of
 from .flight_attributes import execute_attributes
@@ -31,6 +33,8 @@ _IMPORT = re.compile(
 _COMMENT = re.compile(r"/\*.*?\*/|^\s*//.*?$", re.DOTALL | re.MULTILINE)
 #: No flight of the recording is that high.
 _NOTHING = Scope(altitude_min_m=30_000)
+#: For sources that want an area.
+_SOMEWHERE = Area(west=9, south=53, east=11, north=54)
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,7 @@ def check_plugin(folder: Path) -> Iterator[Finding]:
             ("analysis", plugin.analyses),
             ("attributes", plugin.attributes),
             ("reader", plugin.readers),
+            ("source of recordings", plugin.trajectory_sources),
             ("source of aeronautical data", plugin.aero_sources),
             ("reader of aeronautical data", plugin.aero_readers),
         )
@@ -81,6 +86,8 @@ def check_plugin(folder: Path) -> Iterator[Finding]:
         yield Finding(
             True, f"The aeronautical part {id} loads. Whether it reads your files, only they can show"
         )
+    for source in plugin.trajectory_sources.values():
+        yield _check_source(source, plugin)
     for id in plugin.readers:
         yield Finding(
             True, f"The reader {id} loads. Try it on your files with visualizair.testing.check_reader"
@@ -94,6 +101,24 @@ def _check_attributes(attributes: FlightAttributes, dataset: Dataset) -> Finding
         return _failure(attributes, "on a small recording", error)
     columns = ", ".join(column for column in table.arrow.column_names if column != "flight_id")
     return Finding(True, f"{attributes.name} works on a small recording ({len(table):,} rows with {columns})")
+
+
+def _check_source(source: TrajectorySource, plugin: Plugin) -> Finding:
+    """Only the estimate for the defaults, which needs no network. Nothing is ever downloaded by a check."""
+    try:
+        said = estimate_of(source, {}, None if source.area == "none" else _SOMEWHERE).text
+    except ReaderError as error:  # such as "Choose an airport", which is right if there is no good default
+        said = str(error)
+    except (Exception, SystemExit) as error:
+        problem = problem_of(error, plugin.folder, plugin.id)
+        place = f"{Path(problem.file).name}, line {problem.line}: " if problem.line else ""
+        text = (
+            f"The source {source.id} cannot estimate a download with its defaults. {place}{problem.message}"
+        )
+        return Finding(False, text, problem.detail)
+    return Finding(
+        True, f'The source {source.id} loads and says for its defaults: "{said}" Nothing was downloaded'
+    )
 
 
 def _failure(found: Analysis | FlightAttributes, case: str, error: BaseException) -> Finding:

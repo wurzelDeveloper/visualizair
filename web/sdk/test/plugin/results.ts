@@ -52,5 +52,6 @@ export function resultInfo(id: string, tables: TableInfo[], layers: LayerSpec[] 
 
 export const job = (id: string, state: Job['state'], more: Partial<Job> = {}): Job => ({
   ...{ id, kind: 'analysis', title: 'Cells', state, progress: 0, text: '', result: null, error: null },
+  ...{ source: null, signIn: null },
   ...more,
 });

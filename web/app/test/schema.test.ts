@@ -48,6 +48,13 @@ describe('fieldsOf', () => {
     expect(field('either')).toMatchObject({ label: 'either', unit: '' });
   });
 
+  it('knows which ones few people need', () => {
+    const [rare, usual] = fieldsOf({
+      properties: { rare: { type: 'number', advanced: true }, usual: { type: 'number', advanced: 'no' } },
+    });
+    expect([rare!.advanced, usual!.advanced]).toEqual([true, false]);
+  });
+
   it('is empty for an analysis without parameters or a broken schema', () => {
     expect(fieldsOf({})).toEqual([]);
     expect(fieldsOf({ properties: null })).toEqual([]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { onScreen } from '../src/aero/board.ts';
-import { cameraAround, type Insets, type Place } from '../src/fit.ts';
+import { boxAround, cameraAround, type Insets, type Place } from '../src/fit.ts';
 import type { Box } from '../src/state.ts';
 import type { Camera } from '../src/types.ts';
 
@@ -95,5 +95,49 @@ describe('the camera around a procedure', () => {
     const { longitude, zoom } = cameraAround([179.5, -17.2, -179.5, -17], places, flat, size, insets);
     expect(Math.abs(longitude)).toBeGreaterThan(178);
     expect(zoom).toBeGreaterThan(8);
+  });
+});
+
+describe('the box around what the map shows', () => {
+  it('has the places inside', () => {
+    expect(
+      boxAround([
+        [9, 54],
+        [11, 53.9],
+        [8.5, 52],
+        [10, 52.1],
+      ]),
+    ).toEqual([8.5, 52, 11, 54]);
+  });
+  it('goes across 180 degrees, with west above east', () => {
+    expect(
+      boxAround([
+        [170, -20],
+        [190, -10],
+      ]),
+    ).toEqual([170, -20, -170, -10]);
+    expect(
+      boxAround([
+        [-200, 0],
+        [-180, 1],
+      ]),
+    ).toEqual([160, 0, 180, 1]);
+  });
+  it('is the whole world if that is in sight', () => {
+    expect(
+      boxAround([
+        [-250, -95],
+        [250, 85],
+      ]),
+    ).toEqual([-180, -90, 180, 85]);
+  });
+  it('is nothing without ground', () => {
+    expect(boxAround([])).toBeNull();
+    expect(
+      boxAround([
+        [1, 2],
+        [Number.NaN, 2],
+      ]),
+    ).toBeNull();
   });
 });

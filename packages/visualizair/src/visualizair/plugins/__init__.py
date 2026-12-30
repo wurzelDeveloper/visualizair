@@ -26,6 +26,7 @@ from .load import (
     profile_folders,
     readers,
     style_defaults,
+    trajectory_sources,
 )
 from .recurring import Recurring
 from .result import Chart, Result
@@ -73,5 +74,6 @@ __all__ = [
     "sample_dataset",
     "servers_folder",
     "style_defaults",
+    "trajectory_sources",
     "write_csv",
 ]

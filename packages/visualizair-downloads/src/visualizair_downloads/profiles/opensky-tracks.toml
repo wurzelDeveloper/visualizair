@@ -1,0 +1,31 @@
+# Tracks of single flights from OpenSky's live interface (/tracks/all), as the source "opensky-airport" writes them.
+# https://openskynetwork.github.io/opensky-api/rest.html
+title = "OpenSky tracks"
+source_name = "OpenSky Network"
+notes = [
+  "These are simplified tracks: there is a point where the direction, the altitude or the contact with the ground changes, and at the latest after 15 minutes. They have no speed and no vertical rate.",
+]
+
+[match]
+columns = ["time", "icao24", "latitude", "longitude", "baro_altitude", "true_track", "on_ground", "first_seen", "last_seen"]
+forbidden = ["velocity", "groundspeed"]
+
+[licence]
+name = "OpenSky Network terms of use: non-profit research and education only, data must not be passed on"
+attribution = "Schäfer et al. (2014), Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research, IPSN'14"
+url = "https://opensky-network.org/about/terms-of-use"
+redistributable = false
+
+[columns]
+time         = "time"
+icao24       = "icao24"
+latitude     = "latitude"
+longitude    = "longitude"
+altitude     = { column = "baro_altitude", unit = "m" }
+track        = "true_track"
+on_ground    = "on_ground"
+callsign     = "callsign"
+flight_start = "first_seen"
+flight_end   = "last_seen"
+origin       = "origin"
+destination  = "destination"

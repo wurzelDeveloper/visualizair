@@ -137,7 +137,7 @@ def test_cancelling_gives_no_traceback(file, tmp_path, capsys, monkeypatch, erro
     def cancel(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(vz, "import_tracks", cancel)
+    monkeypatch.setattr(cli, "import_from", cancel)
     assert cli.main(["import", str(file), "--out", str(tmp_path / "out")]) == 130
     assert "Cancelled" in capsys.readouterr().err
 

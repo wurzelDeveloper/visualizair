@@ -1,0 +1,29 @@
+# What the source adsblol-hours makes of the half-hour files of adsb.lol (heatmap/00.bin.ttf to 47.bin.ttf).
+# https://www.adsb.lol/docs/open-data/historical
+title = "Half hours of adsb.lol"
+source_name = "adsb.lol"
+notes = [
+  "The files have one position per aircraft in each time slice, at most. The time is the beginning of the slice, so an aircraft was at the place up to one slice later.",
+  "The files have no course, no vertical rate and no altitude of GPS. Courses are calculated from the positions.",
+]
+
+[match]
+columns = ["time", "icao24", "latitude", "longitude", "altitude_ft", "groundspeed_kt", "onground", "position_source"]
+
+[licence]
+name = "ODbL-1.0"
+attribution = "Contains information from the adsb.lol globe_history database (https://github.com/adsblol), which is made available here under the Open Database License (ODbL) 1.0."
+url = "https://opendatacommons.org/licenses/odbl/1-0/"
+redistributable = true
+
+[columns]
+time          = "time"
+icao24        = "icao24"
+latitude      = "latitude"
+longitude     = "longitude"
+altitude      = { column = "altitude_ft", unit = "ft" }
+groundspeed   = { column = "groundspeed_kt", unit = "kt" }
+on_ground     = "onground"
+callsign      = "callsign"
+squawk        = "squawk"
+emitter_category = "emitter_category"  # only for vehicles at airports, which are recognised by how they send

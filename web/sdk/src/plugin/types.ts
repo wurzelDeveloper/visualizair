@@ -89,10 +89,15 @@ export interface Job {
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
   /** 0 to 1. */
   progress: number;
+  /** What it does at the moment. Of a cancelled download: what the user still has to know, mostly empty. */
   text: string;
   /** When done: id of the result, of the imported dataset, of the last set of aeronautical data, or of the zip file. */
   result: string | null;
   error: { message: string; detail: string | null } | null;
+  /** Title of the source that a recording is downloaded from; null for every other job. */
+  source: string | null;
+  /** The source waits until the user has signed in there. The address is for this user alone: keep it nowhere. */
+  signIn: { url: string; text: string } | null;
 }
 
 export interface ResultInfo {
@@ -326,6 +331,86 @@ export interface ImportSettings {
   container: boolean;
   /** Command that makes a recording to try the page with, null if that is not installed. */
   example: string | null;
+}
+
+// ---------------------------------------------------------------- downloads
+
+/** From where recordings can be downloaded. The sources are plugins, so the list may be empty. */
+export interface SourcesAnswer {
+  /** False if the server was started with --offline. */
+  online: boolean;
+  /** Whether a download can be started, and why not, for the user. */
+  enabled: boolean;
+  reason: string | null;
+  /** Whether this page may save and forget keys: only on the computer of the server. */
+  keysHere: boolean;
+  /** What to type where it may not, with VARIABLE in the place of the key. */
+  keyCommand: string;
+  /** Why the keys that were saved cannot be read. */
+  keysProblem: string | null;
+  sources: RecordingSource[];
+}
+
+export interface RecordingSource {
+  id: string;
+  title: string;
+  note: string;
+  licence: { name: string; attribution: string | null; url: string | null };
+  /** Page of the source, for people. */
+  url: string;
+  /** Names of the servers that are asked. */
+  hosts: string[];
+  area: 'required' | 'optional' | 'none';
+  /** What the user has to agree to before each download; empty: nothing. */
+  terms: string;
+  keys: SourceKey[];
+  /** Where the user gets the keys; empty: not known. */
+  keysUrl: string;
+  /** JSON schema of the options, whose `properties` have defaults. */
+  schema: Record<string, unknown>;
+  plugin: string;
+}
+
+/** What the page knows of a key: never its value. */
+export interface SourceKey {
+  /** The environment variable that can hold it. Two sources with the same one share the key. */
+  variable: string;
+  title: string;
+  hint: string;
+  /** False: what is typed may be seen. */
+  secret: boolean;
+  /** Where it is; null: it is not set. */
+  state: 'environment' | 'file' | null;
+}
+
+/** West > east: across 180 degrees. */
+export interface SourceArea {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+export interface EstimateRequest {
+  /** By the names in the schema of the source. */
+  options: Record<string, unknown>;
+  area: SourceArea | null;
+}
+
+export interface SourceEstimate {
+  /** A sentence or two on what the download costs. */
+  text: string;
+  /** Bytes on the disk while it runs, if that is known. */
+  size: number | null;
+  /** Proposed for the recording. */
+  name: string;
+}
+
+export interface DownloadRequest extends EstimateRequest {
+  name: string;
+  overwrite: boolean;
+  /** The user agrees to the terms of the source. */
+  terms: boolean;
 }
 
 // ---------------------------------------------------------------- state

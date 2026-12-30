@@ -15,6 +15,14 @@ export async function serverServices(map: HTMLElement): Promise<Services> {
       start: (request) => api.startImport(request),
       cancel: (job) => api.cancelJob(job),
     },
+    sources: {
+      list: (signal) => api.sources(signal),
+      estimate: (source, request, signal) => api.estimateDownload(source, request, signal),
+      start: (source, request) => api.startDownload(source, request),
+      jobs: () => api.jobs(),
+      cancel: (job) => api.cancelJob(job),
+      saveKeys: (keys) => api.saveKeys(keys),
+    },
     exports: {
       preview: (dataset, request, signal) => api.previewExport(dataset, request, signal),
       start: (dataset, request) => api.startExport(dataset, request),

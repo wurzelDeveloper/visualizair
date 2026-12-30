@@ -20,6 +20,7 @@ from .. import shell
 from ..aero.model import AeroReader, AeroSource
 from ..disk import files_like, is_of_system
 from ..sources.base import ReaderError, TrajectoryReader
+from ..sources.download import TrajectorySource
 from ..sources.profiles import load_profile
 from ..style import plugin_defaults
 from ..style.colors import suggest
@@ -183,6 +184,11 @@ def load_folder(folder: Path, others: Sequence[Plugin] = ()) -> tuple[Plugin | N
 def readers() -> dict[str, TrajectoryReader]:
     """Trajectory readers of all plugins, for the import."""
     return {id: reader for plugin in current().plugins for id, reader in plugin.readers.items()}
+
+
+def trajectory_sources() -> dict[str, TrajectorySource]:
+    """Those from whom recordings can be downloaded, of all plugins. visualizAIR itself brings none."""
+    return {id: source for plugin in current().plugins for id, source in plugin.trajectory_sources.items()}
 
 
 def aero_sources() -> dict[str, AeroSource]:
@@ -377,6 +383,7 @@ def _check_new(plugin: Plugin, others: list[Plugin]) -> None:
             )
         for what, mine, theirs in (
             ("reader", plugin.readers, other.readers),
+            ("source of recordings", plugin.trajectory_sources, other.trajectory_sources),
             ("source of aeronautical data", plugin.aero_sources, other.aero_sources),
             ("reader of aeronautical data", plugin.aero_readers, other.aero_readers),
         ):

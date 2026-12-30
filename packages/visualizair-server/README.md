@@ -27,12 +27,12 @@ itself.
 | `--basemap URL-or-FILE` | a MapLibre style instead of the bundled map |
 | `--plugins FOLDER` | a plugin or a folder with several, in addition to your own plugin folder; can be given more than once |
 | `--import-from FOLDER` | only files in this folder can be imported from the page; can be given more than once. Default: your home folder and the served folders, without hidden files |
-| `--offline` | never download aeronautical data, whatever the page asks for. Files can still be added |
+| `--offline` | never download flights or airspaces, whatever the page asks for. Files can still be added |
 | `--fresh` | begin without the recording, filters and map position of last time, and without a path in the current folder |
 | `--allow-host HOST` | a further host that this map may load tiles and fonts from, such as `*.example.org` |
 | `--host 127.0.0.1` | with `0.0.0.0` other computers can connect as well, without encryption |
 
-Nothing is loaded from the internet unless you use `--basemap` or ask for a download of aeronautical data. If the map
+Nothing is loaded from the internet unless you use `--basemap` or ask for a download of flights or airspaces. If the map
 that you name with `--basemap` cannot be reached, the page says so and shows the bundled one.
 
 **Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share`, on Windows
@@ -67,6 +67,26 @@ gets the complete table and filters by itself.
 Results are kept in `~/.cache/visualizair/results`, on Windows in `%LOCALAPPDATA%\visualizair\cache\results`, so that
 the same analysis with the same filters is there at once the next time. They take up to 2 GB, and beyond that the
 longest unused go first. You can delete the folder at any time.
+
+## Recordings from sources
+
+Plugins can offer sources from which the page downloads recordings, such as those of the package
+`visualizair-downloads`. The server itself knows no source. A download is one job with two halves: first the files,
+then a normal import. Downloads take turns with each other, but not with the imports of files, so one that waits for the
+network holds up nobody. If a download fails or is cancelled, its files stay for seven days in a hidden folder beside
+the recordings, and the same download continues with them. What the source printed when it was cancelled is the `text` of
+the job, for example that a query still runs there. A cancel comes too late once the finished recording takes its place,
+and then the job ends as `done`. A download needs a folder for new recordings, but not `--import-from`.
+
+Some sources need a key of yours. The page can save one if the server runs directly on your computer and no other
+computer can reach it. Otherwise the page shows the command to type, `visualizair keys set VARIABLE`, which in a
+container begins with `docker exec -it`. The page only learns whether a key is set and where it comes from. The process
+that downloads finds the key by itself, ends after the download, and replaces the key with `***` in everything it says.
+This is a safety net against careless plugins, not a protection from malicious ones, because plugins run with your
+rights.
+
+If a source asks you to sign in in the browser, the job has the address in `signIn` until that is done. It is for you
+alone, so it is neither printed nor stored. The sign-in holds for one download.
 
 ## Exports
 
@@ -146,9 +166,9 @@ api.post("/datasets/germany/flights/search", json=search).json()["flights"]
 ```
 
 A download, an import, an export or a calculation answers with a job. `GET /api/jobs/{id}` says how far it is,
-`DELETE` cancels it, and `/api/events` sends every change. An export is started with
-`POST /api/datasets/{id}/exports`. The `result` of its job is a number, with which you get the file from
-`GET /api/exports/{number}.zip`.
+`DELETE` cancels it, and `/api/events` sends every change. A download is started with
+`POST /api/sources/{id}/download` and an export with `POST /api/datasets/{id}/exports`. The `result` of the job of an
+export is a number, with which you get the file from `GET /api/exports/{number}.zip`.
 
 ## Develop
 

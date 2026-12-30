@@ -74,10 +74,41 @@ covers the whole world, cut out the area that you need:
 visualizair import adsblol/2026-09-18 --out germany --area 5.5,47,15.5,55.5
 ```
 
-`visualizair testdata adsblol 2026-09-18 --area 5.5,47,15.5,55.5 --out germany` does both, the download and the
-import.
+`visualizair download adsblol-day` does both, the download and the import, as the next section shows.
 
 Several processes read the archive, for which scripts and notebooks need nothing special.
+
+## Download from a source
+
+The engine itself knows nobody who offers recordings. Plugins bring the sources, and the package
+[visualizair-downloads](../visualizair-downloads/README.md) has those for adsb.lol and the OpenSky Network. These
+commands list the sources, explain the options of one, say what a download would cost, and start it:
+
+```sh
+visualizair download
+visualizair download adsblol-hours --help
+visualizair download adsblol-hours --set date=2026-12-29 --set hours=2 --area 5.5,47,15.5,55.5 --dry-run
+visualizair download adsblol-hours --set date=2026-12-29 --set hours=2 --area 5.5,47,15.5,55.5 --out two-hours
+```
+
+In a notebook, `vz.download` does the same, takes the options as arguments, and returns the dataset:
+
+```python
+ds = vz.download("adsblol-hours", "two-hours", date="2026-12-29", hours=2, area=(5.5, 47, 15.5, 55.5))
+ds.manifest["download"]  # source, options, area, time, and notes on what was missing
+```
+
+If a download breaks, the same command or call goes on with what has arrived, for up to seven days. The files wait in a
+hidden folder beside the dataset, so the dataset has to get the same name again. The folder is deleted after the import,
+unless you add `--keep` or `keep=True`. Then it becomes `NAME-download`, and a file `import-options.json` in it holds the
+units, the source, the licence and the notes of the download. `visualizair import NAME-download --out OTHER` reads it, so
+you are not asked for what the source has said already. What you state yourself, such as another `--area`, goes first.
+
+Some sources need a key of yours. `visualizair keys set SOURCE` asks for it and saves it in `visualizair/keys/keys.json`
+in your data folder, or you set the environment variable that `--help` names, which goes before the file. A key is never
+an argument or an option. If a source has terms, the command asks whether you agree, and Python needs
+`accept_terms=True`. [Download flights](../../docs/downloads.md) describes each source, and [Write a
+plugin](../../docs/plugins.md#download-flights-from-another-source) how to add one.
 
 ## Ask questions
 

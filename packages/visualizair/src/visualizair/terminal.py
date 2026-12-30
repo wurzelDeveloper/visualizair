@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import os
+import signal
 import sys
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 
 def prepare_output() -> None:
@@ -23,6 +27,27 @@ def prepare_output() -> None:
             stream.reconfigure(encoding="utf-8")
         if stream.errors == "strict":
             stream.reconfigure(errors="backslashreplace")
+
+
+@contextmanager
+def finishing() -> Iterator[Callable[[], None]]:
+    """Gives a function. From its call on, Ctrl+C does nothing until the end of the block.
+
+    For the last moments of an import, in which the message that nothing was written would not be true any more.
+    """
+    before: list[tuple[int, object]] = []
+
+    def begin() -> None:
+        if not before and threading.current_thread() is threading.main_thread():  # no other one may do this
+            before.extend(
+                (number, signal.signal(number, signal.SIG_IGN)) for number in (signal.SIGINT, signal.SIGTERM)
+            )
+
+    try:
+        yield begin
+    finally:
+        for number, handler in before:
+            signal.signal(number, handler or signal.SIG_DFL)
 
 
 class LiveLine:

@@ -9,10 +9,12 @@ interface StartProps {
   places: Places;
   settings: ImportSettings;
   onImport: () => void;
+  /** Null where there is nobody to download from. */
+  onDownload: (() => void) | null;
 }
 
 /** What stands in the place of the map while nothing is open. */
-export function Start({ places, settings, onImport }: StartProps) {
+export function Start({ places, settings, onImport, onDownload }: StartProps) {
   const { datasets, problem, opening, retry, explore } = places;
   if (datasets.state === 'failed') return <Failure error={datasets.error} onRetry={retry} />;
   if (problem !== null)
@@ -26,7 +28,7 @@ export function Start({ places, settings, onImport }: StartProps) {
       </Welcome>
     );
   if (datasets.state === 'ready' && datasets.list.length === 0 && opening === null)
-    return <NoDatasets settings={settings} onImport={onImport} onExplore={explore} />;
+    return <NoDatasets {...{ settings, onImport, onDownload }} onExplore={explore} />;
   return (
     <p className="opening" role="status">
       {opening === 'airspace' ? 'Opening the airspaces…' : 'Opening the recording…'}

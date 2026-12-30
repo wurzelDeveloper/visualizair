@@ -60,10 +60,31 @@ describe('Api', () => {
     expect(asked[3]!.body).toEqual(last);
   });
 
+  it('estimates and starts a download, and says which choice was refused', async () => {
+    answer = () => Response.json({});
+    const api = new Api();
+    const request = { options: { date: '2026-05-01' }, area: null };
+    const download = { ...request, name: 'my day', overwrite: false, terms: true };
+    await api.sources();
+    await api.estimateDownload('a b', request);
+    await api.startDownload('a b', download);
+    answer = () => new Response(null, { status: 204 });
+    await api.saveKeys({ SOME_KEY: 'invented', OLD_KEY: null });
+    expect(asked).toEqual([
+      { method: 'GET', path: '/api/sources', body: undefined },
+      { method: 'POST', path: '/api/sources/a%20b/estimate', body: request },
+      { method: 'POST', path: '/api/sources/a%20b/download', body: download },
+      { method: 'PUT', path: '/api/keys', body: { SOME_KEY: 'invented', OLD_KEY: null } },
+    ]);
+    answer = () => Response.json({ detail: 'This day is not over', field: 'date' }, { status: 422 });
+    const error = await api.estimateDownload('a b', request).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ message: 'This day is not over', status: 422, field: 'date' });
+  });
+
   it('passes on the sentence of the server', async () => {
     answer = () => Response.json({ detail: 'This airspace is gone' }, { status: 404 });
     const error = await new Api().aeroIssues(SET).catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ message: 'This airspace is gone', status: 404 });
+    expect(error).toMatchObject({ message: 'This airspace is gone', status: 404, field: null });
   });
 });

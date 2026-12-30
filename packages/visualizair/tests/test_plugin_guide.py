@@ -3,10 +3,13 @@ plugins use only what the guide explains."""
 
 import ast
 import datetime as dt
+import io
 import json
 import math
 import re
+import sys
 import tomllib
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,6 +69,20 @@ def pipes() -> str:
     )
 
 
+LAB_KEY = "invented-key-lab"
+
+
+def lab_server(request, timeout):
+    """What the server of the lab in the guide would answer, because nobody listens at example.org."""
+    assert request.full_url == "https://radar.example.org/days/2026-05-01.csv"
+    assert request.get_header("Authorization") == f"Bearer {LAB_KEY}" and not request.headers
+    lines = [line.split("|") for line in pipes().splitlines()]
+    data = "\n".join(["time,icao24,lat,lon,altitude", *map(",".join, lines)]).encode()
+    answer = io.BytesIO(data)
+    answer.headers = {"Content-Length": str(len(data))}
+    return answer
+
+
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
     """The folder in which the reader of the guide works, with a dataset ``my-data``."""
@@ -79,6 +96,8 @@ def desk(tmp_path, monkeypatch):
     (tmp_path / "sample.areas").write_text(
         "Study area;1000;5000;9.5 53.2, 10.4 53.2, 10.4 53.9\nBroken;1000;x;\n"
     )
+    monkeypatch.setattr(urllib.request, "urlopen", lab_server)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"{LAB_KEY}\n"))
     yield tmp_path
     (config_folder() / "style.toml").unlink(missing_ok=True)
     load()
@@ -143,6 +162,11 @@ def test_every_example_works(desk, monkeypatch, capsys):
     assert vz.open("from-pipes").sql("SELECT count(*), max(altitude_max_m) FROM flights").fetchall() == [
         (2, 500 + 8 * 895)
     ]
+    lab = vz.open("lab-day")
+    assert lab.sql("SELECT count(*), round(max(altitude_max_m)) FROM flights").fetchall() == [
+        (2, round((500 + 8 * 895) * 0.3048))
+    ]
+    assert lab.manifest["download"]["notes"] == ["The radar does not see below 500 ft."]
     (area,) = vz.aero.sets()
     assert area.table("airspaces")["name"].to_pylist() == ["Study area"]
     assert [issue["detail"][:7] for issue in area.issues()] == ["line 2:"]

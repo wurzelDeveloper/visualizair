@@ -1,4 +1,12 @@
-import { useCallback, useId, useMemo, useState, useSyncExternalStore, type FocusEvent } from 'react';
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
 import type { AnalysisInfo, PageScope, ViewerApi } from '@visualizair/sdk';
 import { useCurrent, useViewer } from '../hooks';
 import { draftOf, fieldsOf, limitsText, readDraft, sameJson, type Draft, type Field } from './schema';
@@ -29,9 +37,10 @@ export function ParamForm({ info, name, params, onRun }: ParamFormProps) {
   const run = (form: HTMLFormElement) => {
     setChecked(new Set(fields.map((field) => field.name)));
     if (mistakes.size > 0) {
-      const first = fields.findIndex((field) => mistakes.has(field.name));
-      form.querySelectorAll<HTMLElement>('[data-field]')[first]?.querySelector('input')?.focus();
-      return;
+      const wrong = [...form.querySelectorAll<HTMLElement>('[data-field]')].find((row) =>
+        mistakes.has(row.dataset.field!),
+      );
+      return reveal(wrong?.querySelector('input'));
     }
     onRun(
       Object.fromEntries(
@@ -45,6 +54,16 @@ export function ParamForm({ info, name, params, onRun }: ParamFormProps) {
       ),
     );
   };
+  const row = (field: Field) => (
+    <FieldRow
+      key={field.name}
+      field={field}
+      draft={values[field.name] ?? draftOf(field, field.initial)}
+      mistake={checked.has(field.name) ? (mistakes.get(field.name) ?? null) : null}
+      onChange={(draft) => setValues({ ...values, [field.name]: draft })}
+      onLeave={() => setChecked(new Set([...checked, field.name]))}
+    />
+  );
   return (
     <form
       className="param-form"
@@ -54,16 +73,10 @@ export function ParamForm({ info, name, params, onRun }: ParamFormProps) {
         run(event.currentTarget);
       }}
     >
-      {fields.map((field) => (
-        <FieldRow
-          key={field.name}
-          field={field}
-          draft={values[field.name] ?? draftOf(field, field.initial)}
-          mistake={checked.has(field.name) ? (mistakes.get(field.name) ?? null) : null}
-          onChange={(draft) => setValues({ ...values, [field.name]: draft })}
-          onLeave={() => setChecked(new Set([...checked, field.name]))}
-        />
-      ))}
+      {fields.filter(({ advanced }) => !advanced).map(row)}
+      <MoreOptions fields={fields} values={values}>
+        {fields.filter(({ advanced }) => advanced).map(row)}
+      </MoreOptions>
       <ScopeLine name={name} />
       <div className="form-actions">
         {/* Safari gives a clicked button no focus, so `leave` below would not see that it was this one. */}
@@ -86,6 +99,39 @@ export function ParamForm({ info, name, params, onRun }: ParamFormProps) {
       </div>
     </form>
   );
+}
+
+interface MoreOptionsProps {
+  /** All of the form. */
+  fields: Field[];
+  values: Record<string, Draft>;
+  /** The rows of the advanced ones. */
+  children: ReactNode;
+}
+
+/** The fields that few people need. Whoever has set one sees at once that it holds. */
+export function MoreOptions({ fields, values, children }: MoreOptionsProps) {
+  const advanced = fields.filter((field) => field.advanced);
+  const changed = advanced.filter((field) => {
+    const initial = draftOf(field, field.initial);
+    return (values[field.name] ?? initial) !== initial;
+  }).length;
+  // Only the beginning. From then on it is up to the user, and to `reveal`.
+  const [open] = useState(changed > 0);
+  if (advanced.length === 0) return null;
+  return (
+    <details className="more-options" open={open}>
+      <summary>More options{changed > 0 && ` (${changed} set)`}</summary>
+      <div className="param-form">{children}</div>
+    </details>
+  );
+}
+
+/** Goes to a field, also if it is folded away. */
+export function reveal(field: HTMLElement | null | undefined): void {
+  const fold = field?.closest('details');
+  if (fold) fold.open = true;
+  field?.focus();
 }
 
 export const drafts = (fields: Field[], params: Record<string, unknown>): Record<string, Draft> =>
@@ -136,13 +182,19 @@ interface FieldRowProps {
   mistake: string | null;
   onChange: (draft: Draft) => void;
   onLeave: () => void;
+  /** What to do for a value that this page has no field for. */
+  elsewhere?: string;
 }
 
 /** Longer than this, the words of a choice need the whole width. */
 const SHORT_CHOICE = 18;
+/** A field for more letters than this, a list for example, is as wide as it can be. */
+const LONG_TEXT = 60;
 
 /** One field with its label, limits and mistake. */
-export function FieldRow({ field, draft, mistake, onChange, onLeave }: FieldRowProps) {
+export function FieldRow(props: FieldRowProps) {
+  const { field, draft, mistake, onChange, onLeave } = props;
+  const { elsewhere = 'run the analysis from Python or a shell' } = props;
   const id = useId();
   const { label, unit, description } = field;
   const hint = [description, field.kind === 'number' && limitsText(field)].filter(Boolean).join(' · ');
@@ -154,9 +206,13 @@ export function FieldRow({ field, draft, mistake, onChange, onLeave }: FieldRowP
   const common = { id, 'aria-describedby': described, onBlur: leave };
   const wide =
     (field.kind === 'choice' && field.choices.some((choice) => choice.label.length > SHORT_CHOICE)) ||
-    (field.kind === 'text' && !field.unit);
+    (field.kind === 'text' && !field.unit && !field.isDate);
+  const long = field.kind === 'text' && (field.longest ?? 0) > LONG_TEXT;
   return (
-    <div className={wide ? 'param wide' : 'param'} data-field={field.name}>
+    <div
+      className={['param', wide && 'wide', long && 'long'].filter(Boolean).join(' ')}
+      data-field={field.name}
+    >
       {field.kind === 'switch' ? (
         <label className="check">
           <input
@@ -172,7 +228,7 @@ export function FieldRow({ field, draft, mistake, onChange, onLeave }: FieldRowP
           <span className="name">{label}</span>
           <p className="hint" id={id}>
             This page has no field for {field.what}. The default is used: {defaultText(field.initial)}. To
-            choose another value, run the analysis from Python or a shell.
+            choose another value, {elsewhere}.
           </p>
         </>
       ) : (
@@ -199,7 +255,7 @@ export function FieldRow({ field, draft, mistake, onChange, onLeave }: FieldRowP
             <span className="value">
               <input
                 {...common}
-                type="text"
+                type={field.kind === 'text' && field.isDate ? 'date' : 'text'}
                 inputMode={field.kind === 'number' ? 'decimal' : undefined}
                 className={field.kind === 'number' ? 'number-field' : undefined}
                 spellCheck={false}

@@ -121,14 +121,18 @@ select {
 button,
 select,
 input[type='text'],
-input[type='search'] {
+input[type='date'],
+input[type='password'],
+input[type='search'],
+a.button {
   height: var(--control-height);
   padding: 0 8px;
   background: var(--field);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
-button {
+button,
+a.button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -136,7 +140,11 @@ button {
   white-space: nowrap;
   cursor: pointer;
 }
+a.button {
+  text-decoration: none;
+}
 button:hover:not(:disabled),
+a.button:hover,
 select:hover:not(:disabled) {
   background: var(--hover);
 }
@@ -179,11 +187,13 @@ button[aria-expanded='true']:not(.more, .fold-button) {
 button.eye[aria-pressed='true']:not(:hover) {
   background: none;
 }
-button.primary {
+button.primary,
+a.primary {
   background: var(--accent);
   color: var(--vz-accent-text);
 }
-button.primary:hover:not(:disabled) {
+button.primary:hover:not(:disabled),
+a.primary:hover {
   background: color-mix(in oklab, var(--accent) 85%, var(--text));
 }
 input::placeholder {

@@ -52,6 +52,7 @@ flowchart LR
   end
   NB["Notebook or script"] --> Eng
   TR["Trajectory readers: OpenSky and other tables, adsb.lol, yours"] --> Eng
+  SRC["Sources of recordings, from plugins: adsb.lol, OpenSky, yours"] -- "files, when you ask for them" --> TR
   AR["Aeronautical readers: openAIP, AIXM, GeoJSON, yours"] --> Eng
   Store[("Datasets: Parquet")]
   Aero[("Aeronautical sets: Parquet")]
@@ -81,7 +82,8 @@ flowchart LR
 | Style configuration | One style file with rules, for map, page, plugins and Python charts | 9 |
 | Use the result elsewhere | Export of what the filters leave, with licence and explanation, that can be imported again | 3 |
 | Density maps; arrivals and departures per airport | Two bundled plugins | 7 |
-| You supply the trajectories | The core never downloads traffic; fetching test days is a separate package, `visualizair-testdata` | 3, 11 |
+| You supply the trajectories | The core knows no source of traffic and has no address of one | 3, 11 |
+| Optional downloads from adsb.lol and OpenSky, with your own key or access | Sources are plugins in a package of their own, `visualizair-downloads`; nothing is downloaded unless you start it | 3 |
 | IFR and VFR procedures, in 2D and 3D | SIDs, STARs and approaches from AIXM; VFR reporting points from openAIP and AIXM | 8 |
 | VFR routes, which are in none of the files we know, and other objects of your own | Lines, points and areas drawn in QGIS, read from GeoJSON | 8 |
 
@@ -147,6 +149,77 @@ The two main sources differ in what they need from an adapter:
 | Passing data on | Not allowed for most OpenSky data | Allowed under ODbL, with attribution |
 
 The licence is stored per source. A dataset that mixes both sources could not be passed on, and the export says so.
+
+### Downloads
+
+The core knows no source of traffic and has no address of one. Sources are plugins in packages of their own, and
+`visualizair-downloads` holds those for adsb.lol and OpenSky. A test checks that none is bundled with the engine. This
+keeps the program useful to people who may not or do not want to download anything, and it keeps the terms of each
+source beside the code that uses it.
+
+```python
+class TrajectorySource(Protocol):
+    id: str; title: str; note: str; url: str
+    licence: Licence
+    hosts: tuple[str, ...]                           # shown to the user
+    area: Literal["required", "optional", "none"]
+    Options: type[BaseModel]                         # the form, as for an analysis
+    keys: tuple[Key, ...]; keys_url: str; terms: str  # these three may be left out
+    def estimate(self, options, area) -> Estimate: ...  # what it costs, without the network
+    def fetch(self, ctx, options) -> Download: ...      # files, options for the import, notes for the user
+```
+
+A source only brings files. The engine checks options, terms, keys and free space, gives the source a folder to work in,
+and hands the files to the normal import, so a downloaded recording is like any other. In addition, its manifest says
+under `download` which source it is from, with which choices, when, and what was missing. If the user keeps the files, a
+file `import-options.json` beside them holds the same facts and the options of the import, so that they can be imported
+again without questions.
+
+- **The working folder is hidden and lies beside the recording**, and its name contains a digest of source, options and
+  area. The same choices therefore continue after a break, and other ones never get mixed up with them. It is deleted
+  after a success, or once nobody has continued it for seven days.
+- **Fetching and importing are two tasks.** The server runs them in separate processes, so that a download that waits
+  for the network does not keep others from importing files.
+- **Keys stay out of everything else.** They come from the environment or from a private file, `keys/keys.json` in the
+  data folder, and never travel in a request, a job or an option. The process that downloads finds them itself and ends
+  afterwards. Messages, progress and tracebacks go through a filter that replaces every known key with `***`, also in
+  its URL and Base64 forms. In the terminal and in notebooks it does not reach what other programs print that a source
+  has started. That is a safety net and no sandbox, because plugins have the rights of the user.
+- **The page can save a key** only if the server listens on this computer alone and does not run in a container.
+  Otherwise it shows the command to type.
+- **A sign-in happens in the browser.** The source gives the engine an `https` address at one of its own hosts, the page
+  shows it as a button, and the source asks its server until the user is done. No password passes through visualizAIR.
+
+The sources were chosen by what they allow and what they can answer:
+
+| Source | Why | Main trap |
+|---|---|---|
+| OpenSky's historical database (Trino) | the only one with a position per second for years back, for people with access | OpenSky ends queries after about five minutes and suspends accounts that copy large parts, so the size of the queries follows from what they take (below). A download may have about 6,500 square degrees times hours |
+| OpenSky's live interface | works with every normal account | 4,000 credits a day. Tracks are simplified, so each one is imported as one finished flight that is neither split nor joined |
+| adsb.lol, half hours | real traffic in half a minute, without an account | The archive of a day has no table of contents. The program finds the half hours in it with 35 to 78 requests for parts of the file, as measured on ten days. Times are up to one step of 10 or 30 s too early. The GPS altitude is missing, so heights near the ground are not corrected for the air pressure, and too many movements are counted at airports: 429 observed arrivals instead of 380 in one hour over Germany |
+| adsb.lol, whole days | exact times | 1 to 5 GB, whatever the area |
+
+**The queries to OpenSky's database** are made in this way, because a query that is ended has loaded the database in
+vain, and because its table is divided by hours only, so that a shorter time within an hour may read as much as the
+whole hour:
+
+- One query at a time, always limited to the partitions of its hours and never across midnight (UTC). It is ended with
+  `DELETE` when the user cancels, after an error, and after four minutes. If that fails, no other query is sent.
+- The first one asks for a day if the area has up to 4 square degrees, as around an airport, for ten minutes of Germany,
+  and for five minutes of Europe. `EXPLAIN` reads nothing and can make it smaller.
+- The time that each query takes decides about the next one. The aim is 60 s, up to 150 s are accepted for more than an
+  hour, and the length at most doubles as a rule. If the bytes read do not go down with the length, whole hours are
+  asked for.
+- After a query that was ended, the next one asks for less: six hours instead of a day, then an hour, then half of it.
+  One that was ended early for no visible reason is taken for chance once. After four in a row the download stops, and
+  what is finished becomes a recording with a note on what is missing.
+- Each finished piece is a file of its own, so a download that broke goes on behind it, whatever the size of the next
+  piece is.
+
+All of this was only tried with an invented server whose speed was made up. What the real one needs is not known.
+
+Flightradar24 is left out, because its [storage rules](https://fr24api.flightradar24.com/docs/storage-rules) demand that
+data is deleted 30 days after it was received, and a recording is made to be kept.
 
 ### Import steps
 
@@ -459,6 +532,9 @@ the TypeScript types are generated, and any other program can use the same endpo
 | `GET /api/aero/airports.arrow`, `runways.arrow` | airports and runways of the world |
 | `GET /api/files` | folders and files that can be imported |
 | `POST /api/imports/inspect`, `POST /api/imports` | what the files are and what is unclear; import them |
+| `GET /api/sources` | sources of recordings with their options, and whether the keys they need are set |
+| `POST /api/sources/{source}/estimate`, `POST /api/sources/{source}/download` | what a download would cost; start it, returns a job |
+| `PUT /api/keys` | save or delete a key. It is write-only, and works only on this computer |
 | `GET /api/sessions`, `GET`, `PUT`, `DELETE /api/sessions/{ds}/{name}` | saved views, by dataset |
 | `GET /api/last`, `GET /api/last/state`, `PUT /api/last` | what was open last, and how each recording was left; keep it for the next start |
 | `GET /api/style` | the current style, or the mistakes in it |
@@ -517,7 +593,7 @@ write one, and this section says how plugins work and why.
 
 ```text
 slow-traffic/
-  plugin.py          # analyses, attributes of flights, trajectory readers, aeronautical readers and sources
+  plugin.py          # analyses, attributes of flights, readers and sources for recordings and aeronautical data
   web/index.js       # layers and panels, plain JavaScript or built from TypeScript
   profiles/*.toml    # table layouts for the import
   style.toml         # default colours and sizes of this plugin
@@ -689,6 +765,9 @@ silence.
 ```python
 @plugin.trajectory_reader
 class MyRadarLog: ...          # inspect() and read(), see section 3
+
+@plugin.trajectory_source
+class MyLab: ...               # estimate() and fetch(), see section 3
 
 @plugin.aero_source
 class MyAis: ...               # countries() and fetch(), see section 8
@@ -986,7 +1065,7 @@ In use, the style behaves as follows:
 ## 10. Running it
 
 [Getting started](getting-started.md) and [the page about Docker](docker.md) have the commands. You run either one
-container without extra services or three Python packages. Both are built from this repository, and there is no finished
+container without extra services or the Python packages. Both are built from this repository, and there is no finished
 package or image to download yet. Drawing happens in your browser, so the container needs no access to the graphics
 card. On macOS and Windows, large imports are likely to be faster without Docker, because shared folders are slow there.
 
@@ -1003,8 +1082,8 @@ built without the page.
 
 The server listens only on your own machine, requires a token created at each start, and checks where requests come
 from, because otherwise any website open in the same browser could read your data. The page and the bundled background
-map need no internet connection. Only downloading openAIP data and a background map of your choice need one. If that map
-cannot be reached, the bundled one takes its place. `--offline` forbids downloads.
+map need no internet connection. Only downloads of flights or openAIP data, and a background map of your choice, need
+one. If that map cannot be reached, the bundled one takes its place. `--offline` forbids downloads.
 
 ## 11. Technology and repository
 
@@ -1025,7 +1104,8 @@ packages/
     .../bundled/          density map, arrivals, departures and runways: plugins that use only the public interface
     .../templates/        what `visualizair plugin new` copies
   visualizair-server/     Python: HTTP, workers, saved views, the built page
-  visualizair-testdata/   Python, optional: a made-up example day, and real days of adsb.lol
+  visualizair-testdata/   Python, optional: a made-up example day
+  visualizair-downloads/  Python, optional: a plugin with sources of recordings, adsb.lol and OpenSky
 web/
   tracks/                 the deck.gl track layer, usable on its own
   sdk/                    @visualizair/sdk: state, data access, plugin types
@@ -1066,6 +1146,8 @@ imports `app`, so plugins do not depend on the page.
 | Playback speed against the version before step 4: too uneven to compare | Measure again on a quiet computer |
 | Runways, compared with the records of an airport | The table names its evidence; use large airports and give the number without runway |
 | Limits above sea level against pressure altitude, off by up to 300 m | Say so on the card, as now; or correct them with the pressure that is already calculated for airports |
+| The three sources of OpenSky at the real service: sign-in, prices, limits, and how long queries of which size take. They were built from the documentation and only met an imitation of it | Repair the source; exports from the database, `traffic` and `pyopensky` can be imported as before |
+| adsb.lol changes the undocumented order or content of its archives | The program says that it finds no half hours; take the whole day |
 | openAIP changes its undocumented download address | The official interface with a key of the user |
 | Depth order of tracks coloured by altitude in 3D | Switch on depth testing in 3D and measure it |
 | A year at once stays below the goal: 22 fps for the whole year of Hamburg at L2, 134 in playback. Pixels are the limit, not points | Look at a density map first |
@@ -1085,5 +1167,5 @@ Each step ends with something you can use.
 | 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
 | 5. Release | Docker image, export, documentation, test-data package | **done**. The source is on GitHub, without a release so far: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. With Python, the commands also worked on computers of GitHub with Windows and macOS (section 12) |
 
-Procedures came after these steps (section 8). Comparing days, live data (new chunks appended as they arrive) and maps
-inside notebooks come later.
+Procedures (section 8) and downloads of recordings (section 3) came after these steps. Comparing days, live data (new
+chunks appended as they arrive) and maps inside notebooks come later.

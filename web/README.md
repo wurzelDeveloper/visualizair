@@ -62,6 +62,13 @@ interface to `types/`.
 Charts are drawn with Vega-Lite, whose library is larger than the rest of the page and is therefore only loaded with the
 first chart. It runs without `eval`, and what a chart wants to load from an address is refused.
 
+## Downloads of recordings
+
+The folder `app/src/downloads` has the form for downloads, whose sources, options and texts all come from the server
+(`GET /api/sources`), so a new source needs no change here. A key that somebody types goes into the request that saves
+it and nowhere else, not even into the state of React, and the address of a sign-in is only shown as a link. The running
+downloads are jobs of the server, which the page finds again after a reload.
+
 ## Airspaces, airports and attributes
 
 `viewer.aero` of the SDK loads and draws the aeronautical data, and the key `aero` of the state says what of it is
@@ -92,8 +99,9 @@ The end-to-end tests run in Chromium, unless `E2E_BROWSER` names `webkit`, which
 Get both with `npx playwright install webkit firefox`. On Linux without a screen, Firefox needs one that is made up, as
 in `xvfb-run npm run test:e2e`.
 
-The end-to-end tests never use the internet: `e2e/downloads.ts` plays the address of openAIP, and the files in
-`e2e/files` are made up. To run two of the test files alone, use `npm run test:e2e -- airspace filters`.
+The end-to-end tests never use the internet: `e2e/downloads.ts` plays the address of openAIP, the recordings of
+`e2e/download.spec.ts` come from two invented sources in `packages/visualizair-server/tests/download_plugins`, and the
+files in `e2e/files` are made up. To run two of the test files alone, use `npm run test:e2e -- airspace filters`.
 
 The types of the server's answers are generated, so after a change there, run
 `uv run --project packages/visualizair-server packages/visualizair-server/scripts/api_types.py`.

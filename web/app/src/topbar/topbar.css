@@ -91,11 +91,14 @@
   padding: 5px 8px;
 }
 .dataset-menu .import-more {
+  display: flex;
   justify-content: flex-start;
   width: 100%;
   height: 32px;
-  margin-top: 4px;
   text-decoration: none;
+}
+.dataset-menu > ul + .import-more {
+  margin-top: 4px;
 }
 .dataset-menu .title,
 .views .title {

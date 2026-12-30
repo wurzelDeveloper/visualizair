@@ -26,7 +26,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.14 /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/opt/visualizair UV_PYTHON=/usr/local/bin/python UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1 UV_LINK_MODE=copy
 WORKDIR /src
 # First what others wrote, exactly as in the lock file. It changes rarely, so this step is usually there already.
-# The two other packages need nothing that the server does not need too; `uv pip check` below makes sure of it.
+# The three other packages need nothing that the server does not need too; `uv pip check` below makes sure of it.
 COPY packages/visualizair-server/pyproject.toml packages/visualizair-server/uv.lock packages/visualizair-server/
 # Arrow's clients for cloud storage and network, which nothing here uses, are a sixth of the image: it works without.
 RUN uv sync --project packages/visualizair-server --frozen --no-dev --no-install-project --no-install-package visualizair \
@@ -35,7 +35,7 @@ RUN uv sync --project packages/visualizair-server --frozen --no-dev --no-install
         libarrow_flight.* libarrow_python_flight.* libarrow_s3.* libarrow_gcs.* libarrow_azure.*
 COPY packages packages
 COPY --from=page /src/packages/visualizair-server/src/visualizair_server/static packages/visualizair-server/src/visualizair_server/static
-RUN for package in visualizair visualizair-server visualizair-testdata; do \
+RUN for package in visualizair visualizair-server visualizair-testdata visualizair-downloads; do \
         uv build --wheel --out-dir /wheels packages/$package || exit 1; \
     done \
     && uv pip install --python /opt/visualizair --no-deps /wheels/*.whl \

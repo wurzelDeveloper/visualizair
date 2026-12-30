@@ -7,7 +7,7 @@ you should see, and what to do if you do not.
 2. [With Docker](#2-with-docker) or [with Python](#3-with-python)
 3. [Look around](#4-look-around)
 4. [Your own OpenSky files](#5-your-own-opensky-files)
-5. [A real day from adsb.lol](#6-a-real-day-from-adsblol)
+5. [Real flights without files of your own](#6-real-flights-without-files-of-your-own)
 6. [Airspaces](#7-airspaces)
 7. [In a notebook](#8-in-a-notebook)
 8. [If something goes wrong](#if-something-goes-wrong)
@@ -157,10 +157,11 @@ python3 -m venv "${HOME}/visualizair-env"
 ```
 
 On Windows the second line is `& "$HOME\visualizair-env\Scripts\Activate.ps1"`. Your prompt now begins with
-`(visualizair-env)`, and you can install the three packages:
+`(visualizair-env)`, and you can install the packages. The last two are optional: one makes the example day, and the
+other [downloads flights](downloads.md) if you ask for it.
 
 ```sh
-pip install ./packages/visualizair ./packages/visualizair-server ./packages/visualizair-testdata
+pip install ./packages/visualizair ./packages/visualizair-server ./packages/visualizair-testdata ./packages/visualizair-downloads
 visualizair --version
 ```
 
@@ -231,8 +232,11 @@ recordings
 
 All files of a folder become **one** dataset, so keep different areas apart, and start with a few days or one month.
 
-If you have no files yet but an account with access to the history of OpenSky, the library
-[traffic](https://traffic-viz.github.io) downloads them. It needs its own environment, with an older pandas:
+If you have no files yet but an account with access to the history of OpenSky, visualizAIR can download them for you,
+for example [some days around an airport](downloads.md#days-around-an-airport), and then you need nothing of what
+follows here. This is new and was only tested against an imitation of OpenSky so far. The library
+[traffic](https://traffic-viz.github.io) does the same with more possibilities. It needs its own environment, with an
+older pandas:
 
 ```sh
 python3 -m venv "${HOME}/traffic-env"
@@ -315,29 +319,44 @@ If a table is not recognised,
 [describe it in a small text file](../packages/visualizair/README.md#write-a-profile-for-your-own-tables). All options
 of the import are in the [README of the engine](../packages/visualizair/README.md#options-that-matter).
 
-## 6. A real day from adsb.lol
+## 6. Real flights without files of your own
 
-[adsb.lol](https://www.adsb.lol) publishes each day of the world. This command finds one, downloads it and cuts out an
-area, whose edges you give in the order west, south, east, north:
+[adsb.lol](https://www.adsb.lol) publishes each day of the world, and visualizAIR can get some hours of it for you,
+without an account or a key. In the page, click the name of the dataset at the top, then **Download flights…**, and
+choose *adsb.lol, a few hours*. With the area 5.5, 47, 15.5, 55.5 you get Germany. In a terminal, the same is one
+command:
 
 ```sh
-visualizair testdata adsblol 2023-07-23 --area 5.5,47,15.5,55.5 --out germany
+visualizair download adsblol-hours --set date=2026-12-29 --set start=09:00 --area 5.5,47,15.5,55.5 --out germany-hour
 ```
 
 With Docker, it is:
 
 ```sh
-docker run --rm -v vz-data:/data visualizair testdata adsblol 2023-07-23 --area 5.5,47,15.5,55.5 --out germany
+docker run --rm -it -v vz-data:/data visualizair download adsblol-hours --set date=2026-12-29 --set start=09:00 --area 5.5,47,15.5,55.5 --out germany-hour
 ```
 
-First **you see** the size of the download, here 1.2 GB, while newer days have up to 5 GB. After the download, the
-import takes about a minute and ends with `12,755 flights, 1,903,922 points, 92 MB`. If the download breaks, or you stop
-it, the same command goes on where it stopped.
+First **you see** what will be downloaded, about 27 MB. After about half a minute the new dataset is there, with
+`1,363 flights` and `136,264` points. These hours have one position every 10 to 20 seconds, which is enough for a first
+look, but [not for counting landings and take-offs](downloads.md#adsblol).
+
+A whole day has every position and its exact time, but you have to download the complete archive, which is 1 to 5 GB.
+For this day of 2023 it is about 1.3 GB:
+
+```sh
+visualizair download adsblol-day --set date=2023-07-23 --area 5.5,47,15.5,55.5 --out germany
+```
+
+After the download, the import takes about a minute and ends with 12,755 flights, 1,903,922 points and 92 MB. If a
+download breaks, or you stop it, the same command goes on where it stopped.
 
 ![A real day over Germany](images/germany.webp)
 
 *Contains information from the [adsb.lol](https://github.com/adsblol) globe_history database, available under the
 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) (ODbL) 1.0.*
+
+[Download flights](downloads.md) describes all sources, among them the historical database of OpenSky for those who have
+access to it.
 
 ## 7. Airspaces
 

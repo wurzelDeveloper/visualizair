@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
 
-def archive(day_start: int, aircraft: int = 3) -> bytes:
+def archive(day_start: int, aircraft: int = 3, source: str = "adsb_icao") -> bytes:
     """A day as readsb writes it: invented aircraft that fly eastwards from 10 degrees east, 1 degree apart."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as tar:
@@ -29,7 +29,7 @@ def archive(day_start: int, aircraft: int = 3) -> bytes:
                     0,
                     0,
                     None,
-                    "adsb_icao",
+                    source,
                     30_500,
                 ]
                 + [None, None, None]
@@ -100,7 +100,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         server, path = self.server, self.path.removeprefix("/")
-        first = int((self.headers["Range"] or "bytes=0-").removeprefix("bytes=").removesuffix("-"))
+        begin, _, end = (self.headers["Range"] or "bytes=0-").removeprefix("bytes=").partition("-")
+        first, part = int(begin), "Range" in self.headers
         server.asked.append((path, first))
         server.agents.add(self.headers["User-Agent"])
         if server.limited:
@@ -120,9 +121,10 @@ class _Handler(BaseHTTPRequestHandler):
         kind, value = server.faults.pop(0) if server.faults else ("", 0)
         if kind == "status":
             return self._send(value, b"")
-        if first and server.continues:
-            headers = {"Content-Range": f"bytes {first}-{len(data) - 1}/{len(data)}"} | server.headers
-            return self._send(206, data[first:], headers, value if kind == "break" else None)
+        if part and server.continues:
+            last = min(int(end), len(data) - 1) if end else len(data) - 1
+            headers = {"Content-Range": f"bytes {first}-{last}/{len(data)}"} | server.headers
+            return self._send(206, data[first : last + 1], headers, value if kind == "break" else None)
         self._send(200, data, {}, value if kind == "break" else None)
 
     def _send(self, status: int, data: bytes, headers: dict | None = None, broken: int | None = None) -> None:

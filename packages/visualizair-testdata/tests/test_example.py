@@ -12,6 +12,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 import visualizair as vz
+from visualizair.cli import main
 
 import visualizair_testdata.example_day as package
 from visualizair_testdata import example
@@ -272,3 +273,8 @@ def test_nothing_is_left_after_a_failure(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="No space"):
         example(tmp_path / "day")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_download_of_real_days_has_moved(capsys):
+    assert main(["testdata", "adsblol", "2023-07-23", "--area", "5.5,47,15.5,55.5"]) == 2
+    assert "This moved: visualizair download adsblol-day" in capsys.readouterr().err

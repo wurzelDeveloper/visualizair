@@ -30,11 +30,13 @@ from .aeronautics import Aeronautics
 from .basemap import Basemap
 from .catalog import Catalog
 from .container import example_command, in_container
+from .download_api import download_routes
+from .downloads import Downloads
 from .events import Events, watch
 from .export_api import export_routes
 from .exports import ExportFiles, Exports
-from .guard import Guard
-from .imports import Imports, Refused
+from .guard import Guard, is_only_here
+from .imports import Imports, Refused, WrongChoice
 from .jobs import Jobs
 from .last import Last
 from .library import Entry, Library
@@ -125,6 +127,10 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     catalog = Catalog(folders, workers, events.send)
     jobs = Jobs(library, workers, catalog, results, imports, settings.style, events.send)
     exports = Exports(library, jobs, workers, settings.exports)
+    downloads = Downloads(
+        *(jobs, workers, catalog, imports, not settings.offline, is_only_here(settings.host)),
+        settings.plugins,
+    )
     aeronautics = Aeronautics(jobs, workers, catalog, imports, not settings.offline, events.send)
 
     @asynccontextmanager
@@ -351,6 +357,7 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     api.include_router(plugin_routes(library, catalog, jobs, results, imports, events.send))
     api.include_router(export_routes(exports))
     api.include_router(aero_routes(aeronautics))
+    api.include_router(download_routes(downloads))
     api.add_api_websocket_route("/api/events", events.listen)
     api.add_route("/basemap/{path:path}", Basemap().answer, include_in_schema=False)
     api.mount("/", page or Page())
@@ -399,7 +406,8 @@ def _explain_errors(api: FastAPI) -> None:
 
     @api.exception_handler(Refused)
     async def refused(_: Request, error: Refused) -> JSONResponse:
-        return JSONResponse({"detail": str(error)}, error.status)
+        field = {"field": error.field} if isinstance(error, WrongChoice) else {}
+        return JSONResponse({"detail": str(error), **field}, error.status)
 
     @api.exception_handler(duckdb.IOException)
     async def unreadable(_: Request, error: duckdb.IOException) -> JSONResponse:

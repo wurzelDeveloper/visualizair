@@ -6,13 +6,25 @@ import errno
 import hashlib
 import socket
 import ssl
+import threading
+import traceback
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from visualizair_testdata import download
-from visualizair_testdata.download import DownloadError, NotThere, RemoteFile, ask, fetch
+from visualizair_downloads import transport
+from visualizair_downloads.adsblol.releases import GITHUB
+from visualizair_downloads.transport import (
+    DownloadError,
+    NotThere,
+    Refused,
+    RemoteFile,
+    Transport,
+)
+
+ask, fetch = GITHUB.ask, GITHUB.fetch
 
 DATA = bytes(range(256)) * 20_000  # 5 MB, so that it comes in several pieces
 PATH = "github.com/adsblol/x/releases/download/v1/day.tar"
@@ -36,7 +48,7 @@ def test_download(github, day, tmp_path):
     assert [file.name for file in tmp_path.iterdir()] == ["day.tar"]
     assert [fraction for fraction, _ in steps] == sorted(fraction for fraction, _ in steps)
     assert steps[-1] == (1.0, "Checking day.tar")
-    assert github.agents == {"visualizair"}
+    assert github.agents == {"visualizair/0.1.0"}
     # What is there is not downloaded again.
     fetch(day, tmp_path, quiet)
     assert github.downloads() == [0]
@@ -53,9 +65,7 @@ def test_broken_connection_is_continued(github, day, tmp_path):
 
 def test_continued_by_the_next_call(github, day, tmp_path):
     github.faults = [("break", 1_000_000)] + [("break", 0)] * 9
-    with pytest.raises(
-        DownloadError, match=r"1 of 5 MB of day.tar are downloaded. Run the same command again"
-    ):
+    with pytest.raises(DownloadError, match=r"1 of 5 MB of day.tar are downloaded"):
         fetch(day, tmp_path, quiet)
     assert (tmp_path / "day.tar.part").stat().st_size == 1_000_000
     assert not (tmp_path / "day.tar").exists()
@@ -146,7 +156,7 @@ def test_disk_full(github, day, tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "open", opened)
     with pytest.raises(
-        DownloadError, match="is full. 0.0 GB more are needed. Make room and run the same command"
+        DownloadError, match="is full. 0.0 GB more are needed. Make room and start the download again"
     ):
         fetch(day, tmp_path, quiet)
     assert (tmp_path / "day.tar.part").read_bytes() == DATA[:1000]
@@ -200,7 +210,7 @@ def test_a_certificate_that_the_system_does_not_trust(day, tmp_path, monkeypatch
         asked.append(1)
         raise urllib.error.URLError(ssl.SSLCertVerificationError("expired"))
 
-    monkeypatch.setattr(download._OPENER, "open", refuse)
+    monkeypatch.setattr(GITHUB._opener, "open", refuse)
     for call in (lambda: ask("https://api.github.com/x"), lambda: fetch(day, tmp_path, quiet)):
         with pytest.raises(DownloadError, match=r"does not trust the certificate of GitHub \(expired\)"):
             call()
@@ -215,9 +225,144 @@ def test_answer_without_sense(github):
 
 def test_silent_server(github, day, tmp_path, monkeypatch):
     """A connection that stays open and sends nothing counts as broken."""
-    monkeypatch.setattr(download, "SILENCE_S", 0.2)
-    monkeypatch.setattr(download, "PAUSES_S", ())
+    monkeypatch.setattr(transport, "SILENCE_S", 0.2)
+    monkeypatch.setattr(transport, "PAUSES_S", ())
     with socket.create_server(("127.0.0.1", 0)) as silent:
         monkeypatch.setenv("VISUALIZAIR_TEST_DOWNLOADS", f"http://127.0.0.1:{silent.getsockname()[1]}")
         with pytest.raises(DownloadError, match="no answer"):
             fetch(day, tmp_path, quiet)
+
+
+# Answers and parts
+
+
+@pytest.fixture
+def owner() -> Transport:
+    """A service with two servers, which both are the one on this computer."""
+
+    def explain(status, headers):
+        return f"Wait {headers['X-Wait']} s." if status == 429 else None
+
+    return Transport("Office", ("a.example.org", "b.example.org"), explain)
+
+
+@pytest.fixture
+def office(monkeypatch):
+    """What it answers, one after the other: (status, headers, body). ``asked`` has path, headers and body of each request."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = self.rfile.read(int(self.headers["Content-Length"] or 0))
+            self.server.asked.append((self.command, self.path, dict(self.headers), body))
+            status, headers, answer = self.server.answers.pop(0)
+            self.send_response(status)
+            for name, value in {"Content-Length": str(len(answer)), **headers}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(answer)
+
+        do_POST = do_GET
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.asked, server.answers = [], []
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+    monkeypatch.setenv("VISUALIZAIR_TEST_DOWNLOADS", f"http://127.0.0.1:{server.server_port}")
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+KEY = {"Authorization": "Bearer top-secret-token"}
+
+
+def test_a_form_and_its_answer(office, owner):
+    office.answers = [(200, {"X-Left": "17"}, b'{"a": 1}')]
+    answer = owner.request("https://a.example.org/token", data={"id": "me", "secret": "a b&c"})
+    assert answer.json() == {"a": 1} and answer.headers.get("x-left") == "17"
+    ((method, path, headers, body),) = office.asked
+    assert (method, path, body) == ("POST", "/a.example.org/token", b"id=me&secret=a+b%26c")
+    assert headers["User-Agent"] == "visualizair/0.1.0"
+
+
+@pytest.mark.parametrize("host, sent", [("a", True), ("b", False)])
+def test_a_key_does_not_follow_to_another_server(office, owner, host, sent):
+    office.answers = [
+        (302, {"Location": f"https://{host}.example.org/there?signed=x"}, b""),
+        (200, {}, b"[]"),
+    ]
+    owner.ask("https://a.example.org/here", KEY)
+    first, second = office.asked
+    assert first[2]["Authorization"] == KEY["Authorization"]
+    assert second[1] == f"/{host}.example.org/there?signed=x"
+    assert ("Authorization" in second[2]) is sent
+
+
+def test_answers_that_are_errors(office, owner):
+    office.answers = [(429, {"X-Wait": "30"}, b"private"), (401, {}, b"private"), (404, {}, b"private")]
+    with pytest.raises(Refused, match="^Wait 30 s.$") as caught:
+        owner.ask("https://a.example.org/x?key=top-secret", KEY)
+    assert caught.value.status == 429 and caught.value.headers.get("x-wait") == "30"
+    with pytest.raises(Refused, match="^Office refuses the download .answer 401.. Try again later.$"):
+        owner.ask("https://a.example.org/x?key=top-secret", KEY)
+    with pytest.raises(NotThere, match="^Office does not have this file.$"):
+        owner.ask("https://a.example.org/x?key=top-secret", KEY)
+
+
+def test_no_error_shows_an_address_or_a_header(office, owner):
+    """Neither the message nor the errors behind it."""
+    url = "https://a.example.org/x?key=top-secret-key"
+    office.answers = [
+        (500, {}, b"top-secret-key"),
+        (302, {"Location": "https://evil.example.com/?key=top-secret-key"}, b""),
+        (200, {}, b"<top-secret-key>"),
+        *[(302, {"Location": url}, b"")] * 12,
+    ]
+    for address in (url, url, url, url, "https://a.example.org/x y?key=top-secret-key"):
+        with pytest.raises(DownloadError) as caught:
+            owner.ask(address, KEY)
+        text = "".join(traceback.format_exception(caught.value))
+        assert "top-secret-" not in text, text
+
+
+def test_a_busy_server_is_asked_again(office, owner):
+    office.answers = [(503, {}, b""), (503, {}, b""), (200, {}, b"[]")]
+    assert owner.request("https://a.example.org/", again=True).json() == []
+    office.answers = [(503, {}, b""), (200, {}, b"[]")]
+    with pytest.raises(Refused):
+        owner.request("https://a.example.org/")
+    office.answers = [(400, {}, b""), (200, {}, b"[]")]
+    with pytest.raises(Refused):
+        owner.request("https://a.example.org/", again=True)
+
+
+def test_an_answer_that_breaks_off(office, owner):
+    office.answers = [(200, {"Content-Length": "20"}, b'{"a": 1}'), (200, {}, b'{"a": 2}')]
+    assert owner.request("https://a.example.org/", again=True).json() == {"a": 2}
+    office.answers = [(200, {"Content-Length": "20"}, b'{"a": 1}')]
+    with pytest.raises(DownloadError, match="cannot be reached .it ended too early"):
+        owner.request("https://a.example.org/")
+
+
+def test_some_bytes_of_a_file(github, day):
+    assert GITHUB.read(day.url, 1000, 512) == DATA[1000:1512]
+    github.faults = [("break", 100), ("status", 502)]
+    assert GITHUB.read(day.url, 0, 512) == DATA[:512]
+    with pytest.raises(DownloadError, match="ended too early"):
+        GITHUB.read(day.url, len(DATA) - 5, 10)
+    github.continues = False  # it sends everything instead
+    with pytest.raises(DownloadError, match="another part"):
+        GITHUB.read(day.url, 1000, 512)
+
+
+def test_a_part_of_a_file_is_continued(github, day, tmp_path):
+    part = RemoteFile("half.bin", day.url, 3_000_000, hashlib.sha256(DATA[7:3_000_007]).hexdigest(), first=7)
+    github.faults = [("break", 1_000_000)]
+    assert GITHUB.fetch(part, tmp_path, quiet).read_bytes() == DATA[7:3_000_007]
+    assert github.downloads() == [7, 1_000_007]
+    github.continues = False
+    with pytest.raises(DownloadError, match="another part"):
+        GITHUB.fetch(replace(part, name="other.bin", first=0), tmp_path, quiet)

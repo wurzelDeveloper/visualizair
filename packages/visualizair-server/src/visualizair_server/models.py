@@ -306,6 +306,11 @@ class JobError(Model):
     detail: str | None
 
 
+class SignIn(Model):
+    url: str = Field(description="for this user and a short time: only for a link, never to be kept")
+    text: str
+
+
 class Job(Model):
     id: str
     kind: Literal["analysis", "import", "attributes", "aero", "export"]
@@ -315,6 +320,8 @@ class Job(Model):
     text: str
     result: str | None
     error: JobError | None
+    source: str | None = Field(description="title of the source that a recording is downloaded from")
+    sign_in: SignIn | None = Field(description="the source waits until the user has signed in there")
 
 
 class ResultScope(ScopeLimits):
@@ -566,6 +573,83 @@ class ImportSettings(Model):
     example: str | None = Field(description="command that makes a recording to try the page with")
 
 
+# --- Recordings from sources ------------------------------------------------------------------------------------
+
+
+class KeyDescription(Model):
+    variable: str = Field(description="the name of the key, and of the environment variable that can hold it")
+    title: str
+    hint: str
+    secret: bool = Field(description="false: the page may show what is typed")
+
+
+class KeyInfo(KeyDescription):
+    state: Literal["environment", "file"] | None = Field(description="where the key is; null: it is not set")
+
+
+class SourceLicence(Model):
+    name: str
+    attribution: str | None
+    url: str | None
+
+
+class SourceDescription(Model):
+    """What a plugin says about its source of recordings."""
+
+    id: str
+    title: str
+    note: str
+    licence: SourceLicence
+    url: str
+    hosts: list[str]
+    area: Literal["required", "optional", "none"]
+    terms: str = Field(description="what the user has to agree to before each download; empty: nothing")
+    keys: list[KeyDescription]
+    keys_url: str = Field(description="where the user gets the keys; empty: not known")
+    schema_: dict[str, Any] = Field(
+        alias="schema", description="JSON schema of the options, whose properties have defaults"
+    )
+    plugin: str
+
+
+class RecordingSource(SourceDescription):
+    keys: list[KeyInfo]
+
+
+class SourcesAnswer(Model):
+    online: bool = Field(description="false if the server was started with --offline")
+    enabled: bool = Field(description="whether a download can be started")
+    reason: str | None = Field(description="why not")
+    keys_here: bool = Field(description="whether this page may save and forget keys")
+    key_command: str = Field(description="to be typed where keys_here is false, with VARIABLE for the key")
+    keys_problem: str | None = Field(description="why the keys that were saved cannot be read")
+    sources: list[RecordingSource]
+
+
+class SourceArea(Model):
+    west: float
+    south: float
+    east: float
+    north: float
+
+
+class EstimateRequest(Model):
+    options: dict[str, Any] = Field(description="by the names in the schema of the source")
+    area: SourceArea | None
+
+
+class SourceEstimate(Model):
+    text: str
+    size: int | None = Field(description="bytes on the disk during the download; null: not known")
+    name: str = Field(description="proposed for the recording")
+
+
+class DownloadRequest(EstimateRequest):
+    name: str
+    overwrite: bool
+    terms: bool = Field(description="the user agrees to the terms of the source")
+
+
 # --- Aeronautical data ------------------------------------------------------------------------------------------
 
 
@@ -760,3 +844,9 @@ class ServerConfig(Model):
 
 class Problem(Model):
     detail: str
+
+
+class WrongChoice(Problem):
+    field: str | None = Field(
+        description='the option that is wrong, or "area", "name" or "terms"; null: none of them alone'
+    )

@@ -1,6 +1,6 @@
 # visualizair-testdata
 
-This package gives you recordings to try [visualizAIR](../../README.md) with. It adds the command
+This package gives you a recording to try [visualizAIR](../../README.md) with. It adds the command
 `visualizair testdata`, which `visualizair` itself does not need. [Getting started](../../docs/getting-started.md)
 shows how to install all packages, or how to use them with Docker.
 
@@ -24,43 +24,20 @@ registration can belong to a real aircraft: the addresses begin with `d`, in a b
 country, the registrations begin with `Q-`, and the airlines have codes of four letters instead of three. The day is
 the same every time. Because it is free of rights (CC0 1.0), you can show it, change it and pass it on as you like.
 
-## A real day
-
-```
-visualizair testdata adsblol 2023-07-23 --area 5.5,47,15.5,55.5 --out germany
-```
-
-This looks up the day in the public releases of [adsb.lol](https://github.com/adsblol), says how large it is,
-downloads it and imports the area (west, south, east, north). A day holds the whole world and has 1 to 5 GB, and the
-first one is 2023-02-16.
-
-If the download breaks or you stop it with Ctrl+C, the same command continues it. It asks GitHub again first, and
-begins anew if the files of the day were replaced there meanwhile. Only one download can use a folder at a time. The
-archive waits beside the new dataset, or in the folder that you name with `--download-to`, and is deleted afterwards
-unless you add `--keep`, for example to import another area of the same day.
-
-GitHub answers 60 questions per hour without an account, of which a download needs a few.
-
-The data has the licence ODbL 1.0, so you may pass it on if you name the source and keep the licence. visualizAIR
-stores both in the dataset and shows them in the page.
-
 ## From Python
 
 ```python
-from visualizair_testdata import adsblol, example
+from visualizair_testdata import example
 
 dataset = example("example-day")
-dataset = adsblol("2023-07-23", "germany", area=(5.5, 47, 15.5, 55.5))
 ```
 
-Both functions return the same as `visualizair.open`.
+The function returns the same as `visualizair.open`.
 
-## OpenSky
+## Real days
 
-There is no command for OpenSky, because its public samples are no longer available (looked up on 28 December 2026)
-and everything else needs an account of your own.
-[Getting started](../../docs/getting-started.md#5-your-own-opensky-files) says how to download with the library
-`traffic` and import the files.
+The download of real days from adsb.lol, which was a part of this package, is now in
+[`visualizair-downloads`](../visualizair-downloads/README.md), because it can be used in the page as well.
 
 ## Develop
 
@@ -71,4 +48,4 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-The tests use small invented archives and a server of their own, so they need no internet.
+The tests need no internet.

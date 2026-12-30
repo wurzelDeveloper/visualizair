@@ -18,6 +18,7 @@ npm run build
 uv sync --project packages/visualizair
 uv sync --project packages/visualizair-server
 uv sync --project packages/visualizair-testdata
+uv sync --project packages/visualizair-downloads
 ```
 
 Every Python package has an environment of its own in its folder, and the packages are installed so that your changes
@@ -36,7 +37,8 @@ If you want to work on the page without building it each time, [`web/README.md`]
 |---|---|
 | [`packages/visualizair`](packages/visualizair/README.md) | the engine: import, queries, plugins, export, command line |
 | [`packages/visualizair-server`](packages/visualizair-server/README.md) | the server, with the built page |
-| [`packages/visualizair-testdata`](packages/visualizair-testdata/README.md) | the example day, and downloads of real days |
+| [`packages/visualizair-testdata`](packages/visualizair-testdata/README.md) | the example day |
+| [`packages/visualizair-downloads`](packages/visualizair-downloads/README.md) | sources from which recordings can be downloaded, as a plugin |
 | [`web`](web/README.md) | the page: track layer, SDK, user interface |
 | `docker`, `scripts`, `.github` | the image, the packages, the checks on GitHub |
 | `spike` | the measurements that led to deck.gl, not part of the program |
@@ -45,7 +47,7 @@ If you want to work on the page without building it each time, [`web/README.md`]
 
 | Command | Where | What |
 |---|---|---|
-| `uv run pytest` | in each of the three packages | everything in Python; the engine takes some minutes |
+| `uv run pytest` | in each of the four packages | everything in Python; the engine takes some minutes |
 | `uv run ruff check`, `uv run ruff format --check` | the same | style |
 | `npm test` | root | logic of the page |
 | `npm run typecheck`, `npm run format:check` | root | types and format |
@@ -67,7 +69,8 @@ Fast 2D comes before everything else, so if you change how the map draws, measur
 - **No recordings and no aeronautical files belong in the repository**, not even small ones, because most may not be
   passed on and they name aircraft. Tests make their own data, and for pictures you use the example day.
 - **Tests do not use the internet**, and every test fails if what it tests breaks.
-- **The core never downloads traffic**, because that belongs in `visualizair-testdata`.
+- **The core knows no source of traffic and has no address of one.** Sources are plugins in packages of their own, such as
+  `visualizair-downloads`, and nothing is downloaded unless the user starts it. A test checks that none is bundled.
 - **Readers only read.** Cleaning and splitting happen in the engine, the same way for every source.
 - **The bundled analyses use only the public interface of plugins**, which a test checks. If they need more, plugins do
   as well.
@@ -80,7 +83,7 @@ With your contribution you agree that it is under the licence of the project, [A
 
 ## Make a release
 
-1. Set the version in `__version__` of the three `__init__.py`, and in `web/tracks`, `web/sdk`, `web/app` and
+1. Set the version in `__version__` of the four `__init__.py`, and in `web/tracks`, `web/sdk`, `web/app` and
    `package-lock.json`. If you have missed one, `uv run --no-project scripts/check_versions.py` says which.
 2. Say in [`CHANGELOG.md`](CHANGELOG.md) what is new.
 3. Run `uv run --no-project scripts/build_wheels.py`, which builds the page and all packages into `dist` and checks what

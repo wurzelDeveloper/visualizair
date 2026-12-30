@@ -79,6 +79,7 @@ const isSame = (a: Basis | null, b: Basis | null): boolean =>
 /** A job that the server does not know yet. */
 const soon = (title: string, text = ''): Job => ({
   ...{ id: '', kind: 'analysis', title, state: 'waiting', progress: 0, text, result: null, error: null },
+  ...{ source: null, signIn: null },
 });
 
 /**

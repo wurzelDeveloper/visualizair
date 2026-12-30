@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { InspectionAnswer } from '@visualizair/sdk';
 import { count, plural } from '../format';
-import { NumberField } from '../ui/NumberField';
+import { AreaField } from './AreaField';
 import {
   areaMistake,
   nameMistake,
@@ -31,8 +31,6 @@ interface ImportFormProps {
   onBack: () => void;
   onImport: (overwrite: boolean) => void;
 }
-
-const SIDES = ['West', 'South', 'East', 'North'];
 
 /** What was found in the files, what is unclear, and what the dataset shall be called. */
 export function ImportForm(props: ImportFormProps) {
@@ -127,21 +125,7 @@ export function ImportForm(props: ImportFormProps) {
               />
             </div>
           )}
-          <div className="line area" role="group" aria-labelledby={`${id}area`}>
-            <span id={`${id}area`}>Only this area</span>
-            {/* Enter ends the typing here. It must not import before the number is taken over. */}
-            <div onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}>
-              {SIDES.map((side, i) => (
-                <NumberField
-                  key={side}
-                  label={`${side} in degrees`}
-                  placeholder={side}
-                  value={answers.area[i] ?? null}
-                  onChange={(value) => set({ area: answers.area.with(i, value) })}
-                />
-              ))}
-            </div>
-          </div>
+          <AreaField label="Only this area" area={answers.area} onChange={(area) => set({ area })} />
           {wrongArea ? (
             tried && <p className="mistake">{wrongArea}</p>
           ) : (

@@ -480,6 +480,11 @@ export interface ViewerApi {
   detail(flightId: number): Promise<FlightDetail>;
   /** The place in the middle of what the panels leave free of the map; null while an area is drawn. */
   middle(): [longitude: number, latitude: number] | null;
+  /**
+   * What can be seen of the map, as west, south, east, north in degrees; west > east if it lies across 180 degrees. Null
+   * before there is a map, and while an area is drawn.
+   */
+  visibleBox(): [west: number, south: number, east: number, north: number] | null;
   flyToFlight(flightId: number): void;
   /** Shows all of the recording; without one all aeronautical data that is switched on, if there is any. */
   fitDataset(): void;

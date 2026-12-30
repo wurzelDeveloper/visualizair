@@ -12,6 +12,9 @@ and reads from the standard output:
     {"type": "ready", "plugins": {...}}             or {"type": "broken", "message", "detail"}
     {"type": "progress", "id": 3, "fraction", "text"}
     {"type": "folder", "id": 3, "path"}             the unfinished files of an import
+    {"type": "sign-in", "id": 3, "url", "text"}     a download waits for the user; without an address no longer
+    {"type": "secret", "id": 3, "text"}             what a source got for a key, to be masked in what is printed
+    {"type": "finishing", "id": 3}                  the recording takes its place, and a cancel comes too late
     {"type": "done", "id": 3, "answer": {...}, "reusable": true}
     {"type": "failed", "id": 3, "message", "detail", "reusable"}   or {"type": "cancelled", "id": 3, "reusable"}
 
@@ -65,6 +68,8 @@ class Connection:
         self._tasks: queue.SimpleQueue[dict[str, Any] | None] = queue.SimpleQueue()
         self._current: int | None = None
         self._cancelled: int | None = None
+        #: The task that a cancel does not interrupt any more.
+        self._finishing: int | None = None
         #: Called besides the interruption, by another thread.
         self.on_cancel: Callable[[], None] = lambda: None
         self._latest: tuple[int, float, str] | None = None
@@ -88,6 +93,20 @@ class Connection:
     def tell_folder(self, path: Path) -> None:
         self.send({"type": "folder", "id": self._current, "path": str(path)})
 
+    def tell_sign_in(self, url: str | None, text: str) -> None:
+        self.send({"type": "sign-in", "id": self._current, "url": url, "text": text[:200]})
+
+    def tell_secret(self, text: str) -> None:
+        self.send({"type": "secret", "id": self._current, "text": text})
+
+    def finish(self) -> None:
+        """From now on the task cannot be cancelled, because its result is about to be where the user sees it."""
+        self._finishing = self._current
+        if self._current is not None and self._current == self._cancelled:  # just before
+            self._finishing = None
+            self._check()
+        self.send({"type": "finishing", "id": self._current})
+
     def run(self, tasks: dict[str, Callable[[dict[str, Any], Connection], Any]]) -> None:
         """Does one task after the other until the server ends."""
         from visualizair.plugins import Cancelled
@@ -96,7 +115,7 @@ class Connection:
             self._check()
 
         def check() -> None:
-            if self._current is not None and self._current == self._cancelled:
+            if self._current is not None and self._cancelled == self._current != self._finishing:
                 raise Cancelled
 
         self._check = check
@@ -116,7 +135,7 @@ class Connection:
             except BaseException as error:  # also sys.exit()
                 self._current = None
                 # DuckDB makes another error of the interruption, and so may a plugin.
-                cancelled = id == self._cancelled
+                cancelled = id == self._cancelled != self._finishing
                 answer = {"type": "cancelled"} if cancelled else {"type": "failed", **explain(error)}
             gc.collect()  # closes the files and frees the memory of the dataset
             self._end_text()

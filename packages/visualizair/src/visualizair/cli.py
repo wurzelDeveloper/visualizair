@@ -1,4 +1,5 @@
-"""Command line: ``visualizair inspect | import | info | run | attributes | export | plugin | aero``, and commands that other packages add.
+"""Command line: ``visualizair inspect | import | download | keys | info | run | attributes | export | plugin | aero``, and commands
+that other packages add.
 
 A package adds a command with an entry point in the group ``visualizair.commands``: the name of the command, and a
 function that gets its parser, adds the arguments and sets ``run``. It is loaded only when the command is used.
@@ -18,13 +19,16 @@ from typing import Any, get_args
 
 import visualizair as vz
 
-from . import plugins, shell
+from . import keys, plugins, shell
 from .aero import commands as aero_commands
 from .exports import command as export_command
 from .exports.terms import sources_of
+from .ingest.inputs import make_options
+from .ingest.run import import_from
 from .plugins import commands as plugin_commands
+from .sources import commands as source_commands
 from .sources.base import ImportOptions, Question, ReaderError
-from .terminal import LiveLine, prepare_output
+from .terminal import LiveLine, finishing, prepare_output
 
 #: Options that need another form on the command line than one value.
 _SPECIAL = ("columns", "units", "area")
@@ -38,15 +42,17 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser = _parser(given[0] if given else "")
     args, unknown = parser.parse_known_args(given)
     if unknown and args.run is not _not_installed:
-        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
+        # One of them can be a key, which must not get into the log of a script.
+        advice = getattr(args, "unknown", None)
+        parser.error(advice or f"unrecognized arguments: {' '.join(unknown)}")
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # so that a killed import also cleans up
-    warnings.showwarning = lambda message, *_: print(f"Note: {message}", file=sys.stderr)
+    warnings.showwarning = lambda message, *_: print(keys.mask(f"Note: {message}"), file=sys.stderr)
     try:
         return args.run(args)
     except vz.OpenQuestions as error:
         _print_questions(error.questions, sys.stderr)
     except (ReaderError, plugins.PluginError, plugins.ParameterError, OSError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(keys.mask(f"Error: {error}"), file=sys.stderr)
     except (KeyboardInterrupt, RuntimeError) as error:
         # DuckDB turns Ctrl+C during a query into a RuntimeError.
         if isinstance(error, RuntimeError) and "interrupted" not in str(error):
@@ -79,6 +85,13 @@ def _parser(wanted: str = "") -> argparse.ArgumentParser:
     for command in (inspect, load):
         command.add_argument("paths", nargs="+", metavar="PATH", help="file, folder or wildcard")
         plugin_commands.add_folder_option(command)
+    source_commands.add_download(
+        commands.add_parser(
+            "download", help="download a recording from a source, and import it", add_help=False
+        ),
+        *(_ProgressLine, _area, _print_dataset),
+    )
+    source_commands.add_keys(commands.add_parser("keys", help="your keys for sources that need one"))
     info = commands.add_parser("info", help="show what is in a dataset")
     info.add_argument("dataset", metavar="DATASET")
     info.set_defaults(run=_info)
@@ -114,7 +127,9 @@ def _add_commands(commands: Any, wanted: str) -> None:
 
 def _not_installed(args: argparse.Namespace) -> int:
     print(
-        f"Error: 'visualizair {args.command}' needs one more package: pip install {args.package}",
+        # Not the name alone behind "pip install": it is not on PyPI, where somebody else could take it.
+        f"Error: 'visualizair {args.command}' needs one more package. To install it, type this in the folder of"
+        f" visualizAIR: pip install ./packages/{args.package}",
         file=sys.stderr,
     )
     return 2
@@ -214,9 +229,15 @@ def _import(args: argparse.Namespace) -> int:
     plugin_commands.use_folders(args)
     progress = _ProgressLine()
     try:
-        dataset = vz.import_tracks(
-            args.paths, args.out, overwrite=args.overwrite, progress=progress, **_options(args)
-        )
+        with finishing() as begin:
+            dataset = import_from(
+                args.paths,
+                args.out,
+                make_options(_options(args)),
+                overwrite=args.overwrite,
+                progress=progress,
+                finishing=begin,
+            )
     finally:
         progress.close()
     _print_dataset(dataset)
@@ -235,13 +256,15 @@ class _ProgressLine:
         self._start = time.monotonic()
         self._live = LiveLine() if sys.stderr.isatty() else None
         self._last = ""
+        self._next = 0.0
 
     def __call__(self, fraction: float, text: str) -> None:
         if self._live:
             seconds = time.monotonic() - self._start
             self._live.show(f"{fraction:4.0%} {seconds:5.0f} s  {text[:100]}")
-        elif (step := text.split()[0]) != self._last:
+        elif (step := text.split()[0]) != self._last or time.monotonic() > self._next:
             self._last = step
+            self._next = time.monotonic() + 30  # in a log, long work still shows that it is alive
             print(f"{fraction:4.0%}  {text}", file=sys.stderr, flush=True)
 
     def close(self) -> None:
@@ -306,6 +329,13 @@ def _print_dataset(dataset: vz.Dataset) -> None:
         ],
         indent="  ",
     )
+    if download := manifest.get("download"):
+        print(f"\nDownloaded from {download['title']} on {download['time'][:16].replace('T', ' ')} UTC")
+        chosen = [(name, str(value)) for name, value in download["options"].items()]
+        if download["area"]:
+            chosen.append(("area", ", ".join(f"{degrees:g}" for degrees in download["area"].values())))
+        if chosen:
+            _print_table(chosen, indent="  ")
     print("\nSources")
     for source in manifest["sources"]:
         for origin in sources_of({"sources": [source]}):
@@ -315,7 +345,11 @@ def _print_dataset(dataset: vz.Dataset) -> None:
             )
             if origin["licence"] and origin["licence"]["attribution"]:
                 print(f"    Attribution: {origin['licence']['attribution']}")
-    for note in dict.fromkeys(note for source in manifest["sources"] for note in source["notes"]):
+    notes = [
+        *(download or {}).get("notes", ()),
+        *(note for source in manifest["sources"] for note in source["notes"]),
+    ]
+    for note in dict.fromkeys(notes):
         print(f"\nNote: {note}")
 
 

@@ -9,6 +9,7 @@ Docker Desktop yet, which is what you use on Windows and macOS.
 - [Commands](#commands)
 - [Another port](#another-port)
 - [Who can reach the page](#who-can-reach-the-page)
+- [Keys for downloads](#keys-for-downloads)
 - [Plugins and style](#plugins-and-style)
 - [Compose](#compose)
 - [Memory and processors](#memory-and-processors)
@@ -22,7 +23,7 @@ Docker Desktop yet, which is what you use on Windows and macOS.
 
 | In the container | What it is | How you give it |
 |---|---|---|
-| `/data` | everything that is kept: datasets, saved views, airspaces, results of analyses, and what was open last with its filters | `-v vz-data:/data` |
+| `/data` | everything that is kept: datasets, saved views, airspaces, results of analyses, keys for downloads, and what was open last with its filters | `-v vz-data:/data` |
 | `/import` | your recordings. The page offers this folder for imports | `-v "${HOME}/recordings:/import:ro"` |
 | `/plugins` | your plugins | `-v "${HOME}/visualizair-plugins:/plugins"` |
 
@@ -93,6 +94,25 @@ characters, and treat it like a password:
 docker run --rm --name visualizair -p 127.0.0.1:8765:8765 -v vz-data:/data -e VISUALIZAIR_TOKEN=change-this-to-your-own visualizair
 ```
 
+## Keys for downloads
+
+The image can [download flights](downloads.md) from adsb.lol and OpenSky. Two of the sources of OpenSky need a key of
+yours. In a container, the page does not take keys, so type this while it runs, and the program asks you for the two
+parts of the key:
+
+```sh
+docker exec -it visualizair visualizair keys set opensky-area
+```
+
+The key lies in the volume, so it survives a new version of the image. It is not encrypted, and whoever can read the
+volume can read it. If you would rather pass it at every start, add `-e OPENSKY_CLIENT_ID -e OPENSKY_CLIENT_SECRET` to
+the command, which takes the values from the variables of your terminal, or write them into the file `.env` for
+[Compose](#compose). Both can be seen with `docker inspect` as long as the container exists.
+
+For downloads in the terminal, use `docker run --rm -it`, because without `-it` the program cannot ask you whether you
+agree to the terms of a source. If it asks you to sign in, as for [OpenSky's past days](downloads.md#sign-in), open the
+address that it prints in the browser of your computer.
+
 ## Plugins and style
 
 All commands find plugins in `/plugins`. The first of these two writes an example into a new volume, and the second
@@ -153,6 +173,9 @@ VISUALIZAIR_PORT=9000
 VISUALIZAIR_TOKEN=change-this-to-your-own
 ```
 
+[Keys for downloads](#keys-for-downloads) from OpenSky can be in this file, too, as `OPENSKY_CLIENT_ID` and
+`OPENSKY_CLIENT_SECRET`. Git ignores it, but do not pass it on.
+
 **On Fedora, RHEL and others with [SELinux](#selinux)**, the container cannot read the two folders until you change one
 line in `compose.yaml`:
 
@@ -184,8 +207,8 @@ by default. This command takes them away:
 docker run --rm --name visualizair -p 127.0.0.1:8765:8765 -v vz-data:/data --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges visualizair
 ```
 
-The program contacts the internet only if you download airspaces or a day of adsb.lol. With `serve --offline`, the page
-cannot even download airspaces.
+The program contacts the internet only if you download airspaces or flights. With `serve --offline`, the page cannot
+download either of them.
 
 ## Your own folder instead of a volume
 

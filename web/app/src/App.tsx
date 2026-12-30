@@ -28,7 +28,11 @@ import {
 } from './hooks';
 import { ExportDialog } from './exports/ExportDialog';
 import { useExport } from './exports/useExport';
-import { ImportDialog } from './imports/ImportDialog';
+import { SignIn } from './downloads/Running';
+import { originOf } from './downloads/request';
+import { useDownload } from './downloads/useDownload';
+import { SourcesContext, useSources } from './downloads/useSources';
+import { ImportDialog, isDownloading, type Way } from './imports/ImportDialog';
 import { useImport } from './imports/useImport';
 import { arrivalOf, usePlaces } from './remember/usePlaces';
 import type { Services } from './services';
@@ -47,6 +51,8 @@ import './styles/base.css';
 import './styles/layout.css';
 
 type Connect = (map: HTMLElement) => Promise<Services>;
+
+const ABOUT_DOWNLOAD = 'about download';
 
 /** The frame around the map. The map element is created first, because the viewer needs it. */
 export function App({ connect }: { connect: Connect }) {
@@ -138,22 +144,64 @@ function Page({ map }: { map: HTMLElement }) {
     setLarge(null);
   });
 
-  const imported = (id: string) => {
-    const wasWatching = importing || viewer.place === null;
-    setImporting(false);
-    if (wasWatching) open(id);
+  const sources = useSources();
+  const { settings } = services.imports;
+  const [way, setWay] = useState<Way>('files');
+  const add = (next: Way) => {
+    setWay(next);
+    setImporting(true);
+  };
+  const arrived = (what: Way, id: string) => {
+    const wasWatching = (importing && way === what) || viewer.place === null;
+    if (wasWatching) {
+      setImporting(false);
+      open(id);
+    }
     // Whoever closed the dialog works on something else by now.
     else
       notify({
         kind: 'info',
-        text: `The import of “${id}” is done.`,
+        text: `The ${what === 'files' ? 'import' : 'download'} of “${id}” is done.`,
         topic: arrivalOf(id),
         action: { label: 'Open it', run: () => open(id) },
       });
   };
-  const process = useImport(imported);
-  const { settings } = services.imports;
-  const onImport = settings.enabled ? () => setImporting(true) : null;
+  const process = useImport((id) => arrived('files', id));
+  const onImport = settings.enabled ? () => add('files') : null;
+
+  /** Downloaded while this page was there, and not opened yet. */
+  const unread = useRef(new Set<string>());
+  const download = useDownload({
+    onDone: (id) => {
+      unread.current.add(id);
+      arrived('download', id);
+    },
+    onFailed: (text) => {
+      if (importing && way === 'download') return;
+      const action = { label: 'Show the download', run: () => add('download') };
+      notify({ kind: 'error', text, action });
+    },
+    onCancelled: (text) => {
+      if (!(importing && way === 'download')) notify({ kind: 'error', text });
+    },
+    onRefused: () => void sources.refresh(),
+  });
+  // What was missing at the source is said once. Later it stands beside the licence.
+  useViewerEvent('dataset', (opened) => {
+    // What was said about another recording is not to be taken for this one.
+    notices.dismiss(ABOUT_DOWNLOAD);
+    if (!opened || !unread.current.delete(opened.detail.id)) return;
+    const notes = originOf(opened.detail.manifest)?.notes ?? [];
+    if (notes.length > 0)
+      notify({
+        ...{ kind: 'info', stays: true, topic: ABOUT_DOWNLOAD },
+        text: `About the download of “${opened.detail.title}”: ${notes.join(' ')}`,
+        detail: 'You find this again with a click on the source, at the lower edge of the map.',
+      });
+  });
+  const onDownload = sources.all.length > 0 || download.state.jobs.length > 0 ? () => add('download') : null;
+  const waiting = download.state.jobs.find((job) => job.signIn !== null);
+  const seesDownload = importing && way === 'download' && isDownloading(download);
 
   // ---------------------------------------------------------------- export
 
@@ -180,11 +228,11 @@ function Page({ map }: { map: HTMLElement }) {
       notify({ kind: 'error', text: job.error?.message ?? 'The data could not be loaded.' });
     else inform('The aeronautical data is ready.');
   });
-  const add = useAeroAdd(() => setAdding(false));
+  const addAero = useAeroAdd(() => setAdding(false));
   const onAddAero =
     settings.folders.length > 0
       ? (replace?: AeroSetInfo) => {
-          add.prepare(replace ?? null);
+          addAero.prepare(replace ?? null);
           setAdding(true);
         }
       : null;
@@ -287,95 +335,125 @@ function Page({ map }: { map: HTMLElement }) {
   );
   return (
     <LookContext value={look.count}>
-      <LargeViewContext value={largeView}>
-        <TopBar
-          datasets={recordings}
-          current={current}
-          hasMenu={place !== null || places.problem !== null}
-          sidebar={sidebar && !bare}
-          onSidebar={() => {
-            setSidebar(!sidebar || bare);
-            setBare(false);
-          }}
-          onOpen={open}
-          onExplore={places.explore}
-          onHelp={() => setHelp(true)}
-          onNotice={inform}
-          onImport={onImport}
-          importing={process.state.job?.progress ?? null}
-          onExport={() => setExporting(true)}
-          exporting={exported.state.step === 'running' ? exported.state.job!.progress : null}
-        />
-        {current && sidebar && !bare && (
-          <Sidebar
+      <SourcesContext value={sources.all}>
+        <LargeViewContext value={largeView}>
+          <TopBar
+            datasets={recordings}
             current={current}
-            tab={tab}
-            onTab={setTab}
-            search={search}
-            onDraw={() => void draw()}
+            hasMenu={place !== null || places.problem !== null}
+            sidebar={sidebar && !bare}
+            onSidebar={() => {
+              setSidebar(!sidebar || bare);
+              setBare(false);
+            }}
+            onOpen={open}
+            onExplore={places.explore}
+            onHelp={() => setHelp(true)}
+            onNotice={inform}
+            onImport={onImport}
+            importing={process.state.job?.progress ?? null}
+            onDownload={onDownload}
+            downloads={download.state.jobs}
             onExport={() => setExporting(true)}
-            aeroWork={aeroWork}
-            onAddAero={onAddAero}
+            exporting={exported.state.step === 'running' ? exported.state.job!.progress : null}
           />
-        )}
-        {place === 'airspace' && sidebar && !bare && (
-          <AirspaceSidebar work={aeroWork} onAddFile={onAddAero} />
-        )}
-        <main className="stage" data-details={hasSelection && !bare}>
-          {place && !bare && !drawing && <HoverLabel current={current} map={map} />}
-          {current && !bare && !drawing && <ResultLabel map={map} />}
-          <div className="notices">
-            {drawing && (
-              <NoticeBox kind="info">
-                {tooFew
-                  ? 'An area needs at least three corners. Click the next one.'
-                  : 'Click the corners of the area. A double click or Enter closes it.'}{' '}
-                <button type="button" className="quiet" onClick={() => viewer.cancelDrawing()}>
-                  Cancel
-                </button>
-              </NoticeBox>
+          {current && sidebar && !bare && (
+            <Sidebar
+              current={current}
+              tab={tab}
+              onTab={setTab}
+              search={search}
+              onDraw={() => void draw()}
+              onExport={() => setExporting(true)}
+              aeroWork={aeroWork}
+              onAddAero={onAddAero}
+            />
+          )}
+          {place === 'airspace' && sidebar && !bare && (
+            <AirspaceSidebar work={aeroWork} onAddFile={onAddAero} />
+          )}
+          <main className="stage" data-details={hasSelection && !bare}>
+            {place && !bare && !drawing && <HoverLabel current={current} map={map} />}
+            {current && !bare && !drawing && <ResultLabel map={map} />}
+            <div className="notices">
+              {drawing && (
+                <NoticeBox kind="info">
+                  {tooFew
+                    ? 'An area needs at least three corners. Click the next one.'
+                    : 'Click the corners of the area. A double click or Enter closes it.'}{' '}
+                  <button type="button" className="quiet" onClick={() => viewer.cancelDrawing()}>
+                    Cancel
+                  </button>
+                </NoticeBox>
+              )}
+              {waiting && !seesDownload && (
+                <NoticeBox kind="note">
+                  <SignIn {...waiting.signIn!} />{' '}
+                  <button type="button" className="quiet" onClick={() => download.cancel(waiting.id)}>
+                    Cancel the download
+                  </button>
+                </NoticeBox>
+              )}
+              {look.answer && <StyleProblems answer={look.answer} flights={current?.flights ?? null} />}
+              <NoticeList notices={notices} />
+            </div>
+            <Foot current={current} bare={bare} drawing={drawing} look={look} hasCard={hasCard} />
+            {hasCard && (
+              <MapCard
+                click={clicked}
+                onShow={(shows) => setClicked(clicked && { ...clicked, shows })}
+                onClose={closeCard}
+              />
             )}
-            {look.answer && <StyleProblems answer={look.answer} flights={current?.flights ?? null} />}
-            <NoticeList notices={notices} />
-          </div>
-          <Foot current={current} bare={bare} drawing={drawing} look={look} hasCard={hasCard} />
-          {hasCard && (
-            <MapCard
-              click={clicked}
-              onShow={(shows) => setClicked(clicked && { ...clicked, shows })}
-              onClose={closeCard}
-            />
-          )}
-          {current && hasSelection && !bare && <Details current={current} onNotice={inform} />}
-          {current && !bare && <Drawer />}
-          {place === 'airspace' && !bare && !hasCard && (roomy || !sidebar) && (
-            <NoAirspaces
-              work={aeroWork}
-              canAddFile={onAddAero !== null}
-              onOpenPanel={sidebar ? null : () => setSidebar(true)}
-            />
-          )}
-          {!place && <Start places={places} settings={settings} onImport={() => setImporting(true)} />}
-        </main>
-        {current && !bare && <Timeline />}
-        {opening && <Reserved opening={opening} />}
-        <Help place={place} open={help} onClose={() => setHelp(false)} />
-        <AddDialog open={adding} onClose={() => setAdding(false)} add={add} />
-        {current && (
-          <ExportDialog
-            current={current}
-            open={exporting}
-            onClose={() => setExporting(false)}
-            process={exported}
+            {current && hasSelection && !bare && <Details current={current} onNotice={inform} />}
+            {current && !bare && <Drawer />}
+            {place === 'airspace' && !bare && !hasCard && (roomy || !sidebar) && (
+              <NoAirspaces
+                work={aeroWork}
+                canAddFile={onAddAero !== null}
+                onOpenPanel={sidebar ? null : () => setSidebar(true)}
+              />
+            )}
+            {!place && (
+              <Start
+                places={places}
+                settings={settings}
+                onImport={() => add('files')}
+                onDownload={onDownload}
+              />
+            )}
+          </main>
+          {current && !bare && <Timeline />}
+          {opening && <Reserved opening={opening} />}
+          <Help
+            place={place}
+            canImport={onImport !== null}
+            canDownload={sources.all.length > 0}
+            open={help}
+            onClose={() => setHelp(false)}
           />
-        )}
-        <ImportDialog
-          open={importing}
-          onClose={() => setImporting(false)}
-          process={process}
-          datasets={recordings.map(({ id }) => id)}
-        />
-      </LargeViewContext>
+          <AddDialog open={adding} onClose={() => setAdding(false)} add={addAero} />
+          {current && (
+            <ExportDialog
+              current={current}
+              open={exporting}
+              onClose={() => setExporting(false)}
+              process={exported}
+            />
+          )}
+          <ImportDialog
+            open={importing}
+            onClose={() => setImporting(false)}
+            way={way}
+            onWay={setWay}
+            process={process}
+            noFiles={settings.enabled ? null : (settings.reason ?? 'This server cannot import files.')}
+            download={download}
+            sources={sources}
+            datasets={recordings.map(({ id }) => id)}
+          />
+        </LargeViewContext>
+      </SourcesContext>
     </LookContext>
   );
 }

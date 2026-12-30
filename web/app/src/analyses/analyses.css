@@ -117,6 +117,14 @@
   flex: 1;
   min-width: 0;
 }
+.more-options > summary {
+  width: fit-content;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.more-options > .param-form {
+  margin-top: 10px;
+}
 .form-actions {
   display: flex;
   align-items: center;

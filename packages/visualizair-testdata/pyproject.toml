@@ -1,7 +1,7 @@
 [project]
 name = "visualizair-testdata"
 dynamic = ["version"]
-description = "Recordings to try visualizAIR with: a made-up example day, and real days of adsb.lol"
+description = "A recording to try visualizAIR with: a made-up example day"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

@@ -35,6 +35,12 @@ NEEDED = {
         "visualizair_testdata/command.py",
         "visualizair_testdata/example_day/example-day.toml",
     ],
+    "visualizair_downloads": [
+        "visualizair_downloads/plugin.py",
+        "visualizair_downloads/transport.py",
+        "visualizair_downloads/adsblol/day.py",
+        "visualizair_downloads/opensky/__init__.py",
+    ],
 }
 #: What a computer leaves behind, and sources of the page.
 UNWANTED = ("node_modules/", "__pycache__/", ".venv/", ".map")
@@ -62,6 +68,7 @@ KNOWN = {
         "scripts/tsconfig.json",
     ],
     "visualizair_testdata": [],
+    "visualizair_downloads": [],
 }
 #: Beside the code in a source package, and what the build adds to a wheel.
 AROUND = ("README.md", "LICENSE", "PKG-INFO", "pyproject.toml", "uv.lock", "hatch_build.py", ".gitignore")

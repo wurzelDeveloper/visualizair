@@ -16,16 +16,19 @@ export function Welcome({ title, children }: { title: string; children: ReactNod
 interface NoDatasetsProps {
   settings: ImportSettings;
   onImport: () => void;
+  /** Null where there is nobody to download from. */
+  onDownload: (() => void) | null;
   onExplore: () => void;
 }
 
-export function NoDatasets({ settings, onImport, onExplore }: NoDatasetsProps) {
+export function NoDatasets({ settings, onImport, onDownload, onExplore }: NoDatasetsProps) {
   const { enabled, reason, container } = settings;
   return (
     <Welcome title="No recording here yet">
       <p>
         Import your files once. They are cleaned, split into flights and stored in a folder. OpenSky tables
         (CSV, Parquet) and adsb.lol archives work directly.
+        {onDownload && ' If you have no files yet, download flights of an area and a time that you choose.'}
       </p>
       <div className="ways">
         {enabled && (
@@ -33,12 +36,17 @@ export function NoDatasets({ settings, onImport, onExplore }: NoDatasetsProps) {
             Choose files…
           </button>
         )}
+        {onDownload && (
+          <button type="button" className={enabled ? undefined : 'primary'} onClick={onDownload}>
+            Download flights…
+          </button>
+        )}
         <button type="button" onClick={onExplore}>
           Explore airspaces
         </button>
       </div>
       <p className="hint">Airspaces, airports and procedures can be explored without any flights.</p>
-      {!enabled && reason && <p>Importing from this page is off: {reason}</p>}
+      {!enabled && reason && <p>Importing files from this page is off: {reason}</p>}
       {container && (
         <p>
           The page finds them in <code>/import</code>: start the container with the folder of your recordings

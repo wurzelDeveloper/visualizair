@@ -20,8 +20,9 @@ that you mount at [`/plugins`](docker.md#plugins-and-style).
 10. [Long calculations](#long-calculations)
 11. [Colours and settings](#colours-and-settings)
 12. [Read other files](#read-other-files)
-13. [Mistakes and what they look like](#mistakes-and-what-they-look-like)
-14. [Your own layers and panels, in JavaScript or TypeScript](#your-own-layers-and-panels-in-javascript-or-typescript)
+13. [Download flights from another source](#download-flights-from-another-source)
+14. [Mistakes and what they look like](#mistakes-and-what-they-look-like)
+15. [Your own layers and panels, in JavaScript or TypeScript](#your-own-layers-and-panels-in-javascript-or-typescript)
 
 ## Your first plugin
 
@@ -768,6 +769,11 @@ The type of a parameter decides what the form shows:
 | `bool` | a box to tick |
 | `Literal["a", "b"]` | a choice |
 | `str` | a text |
+| `datetime.date` | a day, with the calendar of the browser |
+
+If few people need a parameter, add `json_schema_extra={"advanced": True}` to its `Field`. The page then folds it away
+under **More options**, together with others of this kind. A text that can be longer than 60 characters, by its
+`max_length`, gets the whole width of the form.
 
 Names of tables and columns cannot be SQL parameters, so take them from a fixed list, as `view` above, and never from a
 text that somebody typed.
@@ -1025,6 +1031,110 @@ airspaces are in `aero.KINDS`, those of procedures in `aero.PROCEDURE_KINDS`, an
 `visualizair/aero/model.py`. There you also find `AeroSource` with `countries()` and `fetch(ctx, country)`, in which
 `ctx.get(address)` downloads a file. The page offers only what `countries()` returns, while the command line takes any
 country, in case your list is old.
+
+## Download flights from another source
+
+A source brings recordings from a server into visualizAIR, so that people can choose them in the page or with
+`visualizair download` instead of collecting files themselves. [Those for adsb.lol and OpenSky](downloads.md) are
+written this way. You write a class that says what there is, what it will cost, and how to get the files. The form, the
+keys, the check for free space, the import and the note where a recording is from are the work of the program.
+
+This source gets one CSV file per day from the server of a lab, for people who have a key:
+
+```python
+# lab-server/plugin.py
+import datetime as dt
+from urllib.request import Request, urlopen
+
+import visualizair as vz
+from pydantic import BaseModel, Field
+
+plugin = vz.Plugin(id="lab-server", api=1, title="Server of my lab")
+
+
+class Options(BaseModel):
+    date: dt.date = Field(dt.date(2026, 5, 1), title="Day (UTC)", description="From 2020 on")
+
+
+@plugin.trajectory_source
+class LabDays:
+    id = "lab-days"
+    title = "Radar of my lab, whole days"
+    note = "One position every five seconds, up to 100 km around the lab."
+    licence = vz.Licence("Only for members of the lab", "Radar of my lab", redistributable=False)
+    url = "https://radar.example.org"
+    hosts = ("radar.example.org",)  # the servers that are asked; the user sees their names
+    area = "optional"  # or "required", or "none" if an area makes no sense
+    Options = Options
+    keys = (vz.Key("LAB_API_KEY", "API key", "Ends in -lab."),)
+    keys_url = "https://radar.example.org/account"
+
+    def estimate(self, options, area):
+        """Answers at once, without the network. The page asks after every change of the form."""
+        if options.date >= dt.datetime.now(dt.UTC).date():
+            raise vz.DownloadError("This day is not over yet. Choose an earlier one.", "date")
+        return vz.Estimate("About 5 MB.", size=5_000_000, name=f"lab-{options.date}")
+
+    def fetch(self, ctx, options):
+        """Puts files into ctx.folder and says which ones."""
+        file = ctx.folder / f"{options.date}.csv"
+        if not file.exists():  # an earlier try may have brought it
+            request = Request(f"{self.url}/days/{file.name}")
+            # Unredirected: if the server sends us on to another one, the key does not go along.
+            request.add_unredirected_header("Authorization", f"Bearer {ctx.key('LAB_API_KEY')}")
+            part = file.with_suffix(".part")
+            with urlopen(request, timeout=60) as answer, part.open("wb") as out:
+                size = int(answer.headers["Content-Length"])
+                while data := answer.read(1 << 20):
+                    out.write(data)
+                    ctx.progress(out.tell() / size, f"{out.tell() / 1e6:.0f} of {size / 1e6:.0f} MB")
+            if part.stat().st_size < size:
+                raise vz.DownloadError("The connection to the lab broke. Start the download again.")
+            part.replace(file)
+        return vz.Download([file], {"units": {"altitude": "ft"}}, ["The radar does not see below 500 ft."])
+```
+
+Try it as a user would. The check downloads nothing and only asks for the estimate, `--help` lists your options, and the
+third command asks for the key without showing it:
+
+```sh
+visualizair plugin check lab-server
+visualizair download lab-days --help --plugins lab-server
+visualizair keys --plugins lab-server set LAB_API_KEY
+visualizair download lab-days --set date=2026-05-01 --out lab-day --plugins lab-server
+```
+
+The options follow the rules of [parameters](#parameters), so each of them needs a default. Keep in mind how the parts
+work together:
+
+- **`fetch` should continue what is there.** After a break, the same choices find `ctx.folder` as it was. Give a file
+  its final name only when it is complete, as above, and the next try does not download it again.
+- **What it returns goes into the normal import**: the files, then the options of the import, such as `units`, `profile`
+  or `max_gap_s`, and last the notes. Files that visualizAIR does not know need [a profile or a
+  reader](#read-other-files) in the same plugin. The area is cut out in any case, but a source that can ask for
+  `ctx.area` alone saves time.
+- **The notes** are for whatever the user has to know, such as an hour that is missing at the source. They stay with the
+  recording and appear when it is opened for the first time.
+- **`ctx.progress`** is also the place where a cancel arrives, so call it often.
+- **`vz.DownloadError`** stops the download with a sentence for the user. The name of an option as its second argument,
+  or `"area"`, puts the sentence beside this field. The program adds that the same download continues with what has
+  arrived. If that would be wrong or harmful, for example because the server refuses this request for good, add
+  `continues=False`.
+
+A key belongs into `keys` and never into the options, because options are written into the recording. `ctx.key` finds it
+in the environment or in the private file, and the only place for it is the request to its owner. The program replaces
+keys with `***` in progress, messages and tracebacks, and does the same with a token that you name with
+`ctx.hide(token)`, but it cannot catch everything. If the key comes in a file, a function `keys_from_file(self, text)`
+that returns a dict with the variables makes `visualizair keys set lab-days --from-file FILE` work.
+
+If people have to sign in in the browser instead, call `ctx.sign_in(address, "The lab asks you to sign in.")`, which
+shows them the address and returns at once. Then ask your server again and again whether it has happened, with
+`ctx.progress` in between, and end with `ctx.sign_in(None)`. The address has to begin with `https://` and lie at one of
+the `hosts`. If people have to apply for access first, write the address for that into `keys_url` and leave `keys` out.
+The page then marks the source with *needs access*.
+
+If the source has terms that somebody has to accept, write them into `terms`, and they are asked for before every
+download. Read the terms of a source before you write one, because some do not allow their data to be kept.
 
 ## Mistakes and what they look like
 

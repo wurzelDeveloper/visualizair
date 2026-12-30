@@ -3,6 +3,8 @@ import type {
   AeroInspection,
   AeroInspectRequest,
   DatasetSummary,
+  DownloadRequest,
+  EstimateRequest,
   ExportPreview,
   ExportRequest,
   FolderAnswer,
@@ -13,6 +15,8 @@ import type {
   LastOpened,
   LastView,
   SavedView,
+  SourceEstimate,
+  SourcesAnswer,
   ViewerApi,
   ViewerState,
 } from '@visualizair/sdk';
@@ -24,6 +28,7 @@ export interface Services {
   views: SavedViews;
   last: LastViews;
   imports: Imports;
+  sources: Sources;
   exports: Exports;
   aero: AeroFiles;
   downloads: Downloads;
@@ -37,6 +42,18 @@ export interface Imports {
   inspect(request: ImportRequest, signal: AbortSignal): Promise<InspectionAnswer>;
   start(request: ImportRequest): Promise<Job>;
   cancel(job: string): Promise<void>;
+}
+
+/** Recordings that the server downloads from others, by means of plugins. */
+export interface Sources {
+  list(signal: AbortSignal): Promise<SourcesAnswer>;
+  estimate(source: string, request: EstimateRequest, signal?: AbortSignal): Promise<SourceEstimate>;
+  start(source: string, request: DownloadRequest): Promise<Job>;
+  /** All jobs of the server: a download goes on while the page is loaded again. */
+  jobs(): Promise<Job[]>;
+  cancel(job: string): Promise<void>;
+  /** By variable. Null forgets the key. */
+  saveKeys(keys: Record<string, string | null>): Promise<void>;
 }
 
 /** Flights and positions as files for other programs. */

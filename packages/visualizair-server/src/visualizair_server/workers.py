@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
+from visualizair import keys
+
 from .worker import END_OF_TEXT, LOAD_SECONDS
 
 if TYPE_CHECKING:
@@ -31,6 +33,11 @@ if TYPE_CHECKING:
 MAX_TEXT = 20_000_000
 LAST_LINES = 100
 MAX_LINE = 1000
+#: Bytes of an unfinished line that are kept until it is masked, and the length up to which a key can be written.
+KEPT_LINE = 200_000
+LONGEST_SECRET = 12 * keys.MAX_LENGTH
+#: In front of a line whose beginning is lost.
+_LOST = "\0"
 #: After so much idle time a process gives its memory back. A new one is ready within about a second.
 IDLE_SECONDS = 600
 #: More idle processes are not kept.
@@ -44,6 +51,8 @@ _WINDOWS_CRASHES = {
     0xC0000374: "heap corruption",
     0xC0000409: "abort",
 }
+#: Gets the address at which the user has to sign in, and a sentence about it. None: that is over.
+SignIn = Callable[[str | None, str], None]
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -86,9 +95,12 @@ class Worker:
         self._waiting: asyncio.Future[dict[str, Any]] | None = None
         self._id = 0
         self._progress: Callable[[float, str], None] = lambda fraction, text: None
+        self._sign_in: SignIn = lambda url, text: None
         self._text = Text()
         self._sending = threading.Lock()
         self._cancelled = False
+        #: The task has reached the point from which on it cannot be cancelled.
+        self._finishing = False
         self._reason = ""
         self._process: subprocess.Popen[bytes] | None = None
         #: Only on Windows, with the number of processes in it as long as no plugin starts one.
@@ -112,16 +124,23 @@ class Worker:
         deadline.cancel()
         if answer["type"] != "ready":
             self.end()
-            failure = StartFailure(answer["message"], with_text(answer.get("detail"), self._text.last()))
+            text = await asyncio.to_thread(self._text.last)
+            failure = StartFailure(answer["message"], with_text(answer.get("detail"), text))
             failure.during = self._during
             raise failure
         self.plugins = answer["plugins"]
         self._usual = self._job.count() if self._job else 0
-        print_text("plugins", self._text.last())
+        print_text("plugins", await asyncio.to_thread(self._text.last))
 
-    async def run(self, task: dict[str, Any], progress: Callable[[float, str], None]) -> Outcome:
+    async def run(
+        self,
+        task: dict[str, Any],
+        progress: Callable[[float, str], None],
+        sign_in: SignIn = lambda url, text: None,
+    ) -> Outcome:
         self._id += 1
-        self._progress, self._cancelled = progress, False
+        self._progress, self._sign_in = progress, sign_in
+        self._cancelled = self._finishing = False
         self._text.clear()
         self._waiting = self._loop.create_future()
         # Not here: a list of flights is larger than what fits into the pipe at once.
@@ -130,18 +149,25 @@ class Worker:
         self.reusable = self.reusable and answer.get("reusable", False)
         if self._job and self._job.count() > self._usual:  # elsewhere the process sees by itself what is left
             self.reusable = False
-        kind = "cancelled" if self._cancelled and answer["type"] != "done" else answer["type"]
-        return Outcome(
-            kind, answer.get("answer"), answer.get("message", ""), answer.get("detail"), self._text.last()
-        )
+        # What goes wrong after a cancel that came too late has to be told.
+        stopped = self._cancelled and not self._finishing and answer["type"] != "done"
+        kind = "cancelled" if stopped else answer["type"]
+        text = await asyncio.to_thread(self._text.last)
+        return Outcome(kind, answer.get("answer"), answer.get("message", ""), answer.get("detail"), text)
 
     def cancel(self, seconds: float) -> None:
-        """Interrupts the task. If it has not stopped after so many seconds, the process is ended."""
+        """Interrupts the task. If it has not stopped after so many seconds, the process is ended, unless it is putting a
+        finished recording into its place."""
         self._cancelled = True
         id = self._id
         # Not here either: the task itself may still be on its way.
         self._loop.run_in_executor(None, self._send, {"cancel": id})
-        self._loop.call_later(seconds, lambda: self._id == id and self._waiting and self.end())
+
+        def give_up() -> None:
+            if self._id == id and self._waiting and not self._finishing:
+                self.end()
+
+        self._loop.call_later(seconds, give_up)
 
     def end(self, reason: str = "") -> None:
         """Ends the process and all that it has started."""
@@ -213,7 +239,10 @@ class Worker:
         with contextlib.suppress(OSError, ValueError):
             for line in self._process.stdout:
                 message = json.loads(line)
-                if message["type"] not in ("loading", "progress", "folder"):
+                if message["type"] == "secret":  # here, so that it is known before anything is shown
+                    keys.hide(message["text"])
+                    continue
+                if message["type"] not in ("loading", "progress", "folder", "sign-in", "finishing"):
                     self._text.wait()
                 self._tell(message)
 
@@ -261,8 +290,12 @@ class Worker:
             self._during = message["plugin"], message["version"]
         elif message["type"] == "progress":
             self._progress(message["fraction"], message["text"])
+        elif message["type"] == "sign-in":
+            self._sign_in(message["url"], message["text"])
         elif message["type"] == "folder":
             self.unfinished = message["path"]
+        elif message["type"] == "finishing":
+            self._finishing = True
         else:
             self._waiting.set_result(message)
 
@@ -284,7 +317,11 @@ def _why(code: int) -> str:
 
 
 class Text:
-    """The last lines of what a process prints. Filled by one thread, read by another."""
+    """The last lines of what a process prints. Filled by one thread, read by another.
+
+    Nothing is cut before it is masked: nobody recognises half a key. The process masks what Python prints, but not what comes
+    from other programs or from libraries written in C.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -293,8 +330,10 @@ class Text:
 
     def clear(self) -> None:
         with self._lock:
-            self._lines: deque[bytes] = deque(maxlen=LAST_LINES)
-            self._rest = b""
+            # More than are shown, because a key can be broken into several lines.
+            self._lines: deque[tuple[bytes, bool]] = deque(maxlen=2 * LAST_LINES)
+            #: The line that has no end yet, and whether its beginning is lost.
+            self._rest, self._lost = b"", False
             self._bytes = 0
             self._ended.clear()
 
@@ -304,13 +343,15 @@ class Text:
             self._bytes += len(data)
             *lines, rest = (self._rest + data).split(b"\n")
             for line in lines:
+                lost, self._lost = self._lost, False
                 if line.endswith(END_OF_TEXT):
                     line = line.removesuffix(END_OF_TEXT)
                     self._ended.set()
                     if not line:
                         continue
-                self._lines.append(line[:MAX_LINE])
-            self._rest = rest[-MAX_LINE:]
+                self._lines.append((line, lost))
+            self._lost = self._lost or len(rest) > KEPT_LINE
+            self._rest = rest[-KEPT_LINE:]
             return self._bytes
 
     def end(self) -> None:
@@ -322,8 +363,17 @@ class Text:
 
     def last(self) -> str:
         with self._lock:
-            lines = [*self._lines, self._rest] if self._rest else self._lines
-            return "\n".join(_CONTROL.sub("", line.decode("utf-8", "replace")) for line in lines)
+            lines = [*self._lines, (self._rest, self._lost)] if self._rest else [*self._lines]
+            has_end = not self._rest
+        text = "\n".join(
+            _LOST * lost + _CONTROL.sub("", line.decode("utf-8", "replace")) for line, lost in lines
+        )
+        shown = keys.mask(text).split("\n")
+        # What is left of a key at the lost beginning is not recognised, so as much as the longest one goes, too.
+        shown = [line[LONGEST_SECRET + 1 :] if line.startswith(_LOST) else line for line in shown]
+        # Of a line without an end, such as one that shows the progress, the latest part says more.
+        end = shown[-1][:MAX_LINE] if has_end else shown[-1][-MAX_LINE:]
+        return "\n".join([*(line[:MAX_LINE] for line in shown[:-1]), end][-LAST_LINES:])
 
 
 class Workers:

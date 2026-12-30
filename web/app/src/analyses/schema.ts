@@ -16,7 +16,14 @@ export type Field = Common &
       }
     | { kind: 'choice'; choices: { value: unknown; label: string }[] }
     | { kind: 'switch' }
-    | { kind: 'text'; shortest: number; longest: number | null; pattern: string | null; example: string }
+    | {
+        kind: 'text';
+        shortest: number;
+        longest: number | null;
+        pattern: string | null;
+        example: string;
+        isDate: boolean;
+      }
     | { kind: 'unsupported'; what: string }
   );
 
@@ -28,6 +35,8 @@ interface Common {
   initial: unknown;
   /** Empty is allowed and means null. */
   optional: boolean;
+  /** Few people need it: `json_schema_extra={"advanced": True}`. */
+  advanced: boolean;
 }
 
 /** What stands in a field: text for numbers and texts, a position in the list for choices. */
@@ -56,6 +65,7 @@ function fieldOf(name: string, property: unknown, root: Json): Field {
     description: textOf(own.description) || textOf(schema.description),
     initial: 'default' in own ? own.default : (schema.default ?? null),
     optional,
+    advanced: own.advanced === true,
   };
   return { ...common, ...typePart(schema, unit) } as Field;
 }
@@ -131,6 +141,7 @@ function typePart(schema: Json, unit: string): object {
         longest: numberOf(schema.maxLength),
         pattern: typeof schema.pattern === 'string' ? schema.pattern : null,
         example: EXAMPLES[textOf(schema.format)] ?? '',
+        isDate: schema.format === 'date',
       };
   }
   const what =
@@ -185,6 +196,8 @@ export function readDraft(field: Field, draft: Draft): Reading {
     case 'text': {
       const text = String(draft);
       if (text === '' && field.optional) return { value: null };
+      // The browser also gives nothing for a day that is only half typed.
+      if (text === '' && field.isDate) return { mistake: 'Choose a day.' };
       if (text.length < field.shortest)
         return {
           mistake: field.shortest === 1 ? 'Enter a text.' : `Needs ${field.shortest} characters or more.`,

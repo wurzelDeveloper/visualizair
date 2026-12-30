@@ -1022,6 +1022,13 @@ export class Viewer implements ViewerApi {
     return this.stage?.placeAt((width - right) / 2, (top + height - bottom) / 2) ?? null;
   }
 
+  visibleBox(): Box | null {
+    if (!this.placeNow) return null;
+    const [width, height] = this.size();
+    const { top, right, bottom } = this.insets;
+    return this.stage?.boxOf([0, top, width - right, height - bottom]) ?? null;
+  }
+
   // ---------------------------------------------------------------- camera
 
   flyToFlight(flightId: number): void {

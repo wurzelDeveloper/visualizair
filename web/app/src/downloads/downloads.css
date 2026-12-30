@@ -1,0 +1,180 @@
+.dialog.import > .segments {
+  align-self: flex-start;
+}
+.dialog.import > .downloads {
+  flex: 0 1 auto;
+  display: grid;
+  gap: 18px;
+  min-height: 0;
+}
+.importing > h3 .hint {
+  margin-left: 6px;
+  font-weight: 400;
+}
+.also-running {
+  padding: 5px 10px;
+  background: var(--field);
+  border-radius: var(--radius);
+}
+
+.sign-in {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+}
+.notice .button {
+  height: 24px;
+  margin-top: 5px;
+}
+
+/* ---------------------------------------------------------------- form */
+.download-form fieldset {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.download-form > :not(.scroll) {
+  flex: none;
+}
+.download-form fieldset:disabled {
+  color: var(--text-muted);
+}
+.download-form .why-not {
+  padding: 8px 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+}
+.download-form .source-list {
+  gap: 6px;
+}
+.source-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  cursor: pointer;
+}
+.source-list input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.source-list .name {
+  min-width: 0;
+}
+.source-list .hint {
+  text-wrap: pretty;
+}
+.source-list label .hint {
+  white-space: nowrap;
+}
+
+/* One column for all names, and one for what is set. */
+.download-form :is(.param, .line) {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 12px;
+}
+.download-form .param > * {
+  grid-column: 2;
+}
+.download-form .param > .name {
+  grid-column: 1;
+}
+.download-form .param :is(.value, select) {
+  width: 190px;
+  max-width: 100%;
+}
+.download-form .param.long .value {
+  width: 100%;
+}
+.download-form .more-options {
+  margin-top: 4px;
+}
+.download-form .line:not(.area) ~ :is(.hint, .mistake, .check),
+.download-form .area-choice > :is(.hint, .mistake) {
+  margin-left: 162px;
+}
+.download-form .area-choice {
+  display: grid;
+  gap: 4px;
+}
+.download-form .area-choice button.quiet {
+  height: 20px;
+}
+.download-form .line.terms {
+  align-items: start;
+}
+.download-form .terms > div {
+  display: grid;
+  gap: 6px;
+}
+.download-form .line > span {
+  overflow-wrap: anywhere;
+}
+.cost {
+  display: grid;
+  gap: 6px;
+  max-height: 30vh;
+  overflow: auto;
+}
+.cost:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- keys */
+.import-form .keys {
+  gap: 6px;
+}
+.import-form .keys.missing {
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+}
+.key-fields {
+  display: grid;
+  gap: 6px;
+}
+.key-fields .line > .hint {
+  grid-column: 2;
+}
+.key-actions {
+  display: flex;
+  gap: 6px;
+}
+.key-fields .key-actions {
+  margin-left: 162px;
+}
+.keys:not(.missing) > .key-actions {
+  margin-left: 157px;
+}
+.dialog .command {
+  gap: 10px;
+  margin: 0;
+}
+.dialog .command code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .download-form :is(.param, .line) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .download-form .param > *,
+  .key-fields .line > .hint {
+    grid-column: 1;
+  }
+  .download-form .line:not(.area) ~ :is(.hint, .mistake, .check),
+  .download-form .area-choice > :is(.hint, .mistake),
+  .key-actions,
+  .key-fields .key-actions {
+    margin-left: 0;
+  }
+}

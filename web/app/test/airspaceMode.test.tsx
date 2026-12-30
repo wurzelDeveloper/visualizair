@@ -86,6 +86,7 @@ const bar = (change: Partial<Parameters<typeof TopBar>[0]> = {}) => {
     <TopBar
       {...{ datasets: [], current: null, hasMenu: true, sidebar: true, importing: null, exporting: null }}
       {...{ onSidebar: none, onHelp: none, onNotice: none, onImport: none, onExport: none, ...calls }}
+      {...{ onDownload: null, downloads: [] }}
       {...change}
     />
   );
@@ -124,7 +125,9 @@ it('offers no saved views without a recording, but a fresh start', async () => {
 });
 
 it('explains only the keys that work', async () => {
-  const { element } = await show(<Help place="airspace" open onClose={() => undefined} />);
+  const { element } = await show(
+    <Help place="airspace" canImport canDownload={false} open onClose={() => undefined} />,
+  );
   expect([...element.querySelectorAll('kbd')].map(({ textContent }) => textContent)).toEqual(
     ['F', '2', '3', 'A', 'H', 'Esc', '?'], // prettier-ignore
   );

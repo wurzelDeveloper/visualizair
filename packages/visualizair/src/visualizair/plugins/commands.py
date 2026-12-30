@@ -262,6 +262,9 @@ def _explained(field: dict[str, Any]) -> str:
 def _other_parts(plugin: Plugin) -> list[str]:
     parts = [f"reader {id}: {reader.title}" for id, reader in plugin.readers.items()]
     parts += [
+        f"source of recordings {id}: {source.title}" for id, source in plugin.trajectory_sources.items()
+    ]
+    parts += [
         f"source of aeronautical data {id}: {source.title}" for id, source in plugin.aero_sources.items()
     ]
     parts += [

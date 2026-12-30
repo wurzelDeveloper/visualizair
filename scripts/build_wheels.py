@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-PACKAGES = ("visualizair", "visualizair-server", "visualizair-testdata")
+PACKAGES = ("visualizair", "visualizair-server", "visualizair-testdata", "visualizair-downloads")
 
 
 def main(arguments: list[str]) -> int:

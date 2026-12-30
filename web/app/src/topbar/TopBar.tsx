@@ -1,4 +1,4 @@
-import type { DatasetSummary, OpenDataset } from '@visualizair/sdk';
+import type { DatasetSummary, Job, OpenDataset } from '@visualizair/sdk';
 import { AIRSPACE_ONLY } from '../airspace/words';
 import { count } from '../format';
 import { usePlace, useSelect, useStateKey, useViewer } from '../hooks';
@@ -26,6 +26,10 @@ interface TopBarProps {
   onImport: (() => void) | null;
   /** 0 to 1 while an import runs. */
   importing: number | null;
+  /** Null where there is nobody to download from. */
+  onDownload: (() => void) | null;
+  /** Those that run or wait. */
+  downloads: readonly Job[];
   onExport: () => void;
   /** 0 to 1 while an export runs. */
   exporting: number | null;
@@ -33,7 +37,7 @@ interface TopBarProps {
 
 export function TopBar(props: TopBarProps) {
   const { datasets, current, hasMenu, sidebar, onSidebar, onOpen, onExplore, onHelp, onNotice } = props;
-  const { onImport, importing, onExport, exporting } = props;
+  const { onImport, importing, onDownload, downloads, onExport, exporting } = props;
   const viewer = useViewer();
   const place = usePlace();
   return (
@@ -42,12 +46,13 @@ export function TopBar(props: TopBarProps) {
       <h1>
         visualiz<span>AIR</span>
       </h1>
-      {hasMenu && <DatasetMenu {...{ datasets, current, onOpen, onExplore, onImport }} />}
+      {hasMenu && <DatasetMenu {...{ datasets, current, onOpen, onExplore, onImport, onDownload }} />}
       {importing !== null && (
         <button type="button" className="quiet" onClick={onImport ?? undefined}>
           Importing {Math.floor(importing * 100)} %
         </button>
       )}
+      {downloads.length > 0 && <DownloadButton jobs={downloads} onClick={onDownload ?? undefined} />}
       {current && exporting !== null && (
         <button type="button" className="quiet" onClick={onExport}>
           Exporting {Math.floor(exporting * 100)} %
@@ -77,10 +82,40 @@ export function TopBar(props: TopBarProps) {
   );
 }
 
-type DatasetMenuProps = Pick<TopBarProps, 'datasets' | 'current' | 'onOpen' | 'onExplore' | 'onImport'>;
+/** The first one speaks for all, unless one of them needs the user. A small window has no room for all words. */
+function DownloadButton({ jobs, onClick }: { jobs: readonly Job[]; onClick: (() => void) | undefined }) {
+  const { state, progress } = jobs.find((job) => job.state === 'running') ?? jobs[0]!;
+  const others = jobs.length > 1 ? `, ${jobs.length - 1} more` : '';
+  const [before, text, after] = jobs.some(({ signIn }) => signIn !== null)
+    ? ['', 'Sign in', ' to download']
+    : state === 'waiting' && progress === 0
+      ? ['Download ', 'waits', others]
+      : ['Downloading ', `${Math.floor(progress * 100)} %`, others];
+  return (
+    <button
+      type="button"
+      className="quiet"
+      title="Show the download"
+      aria-label={before + text + after}
+      onClick={onClick}
+    >
+      <span>
+        <span className="wide-only">{before}</span>
+        {text}
+        <span className="wide-only">{after}</span>
+      </span>
+    </button>
+  );
+}
+
+type DatasetMenuProps = Pick<
+  TopBarProps,
+  'datasets' | 'current' | 'onOpen' | 'onExplore' | 'onImport' | 'onDownload'
+>;
 
 /** What is open, and everything else that can be. */
-function DatasetMenu({ datasets, current, onOpen, onExplore, onImport }: DatasetMenuProps) {
+function DatasetMenu(props: DatasetMenuProps) {
+  const { datasets, current, onOpen, onExplore, onImport, onDownload } = props;
   const isAlone = usePlace() === 'airspace';
   const { id, title, start, end } = current?.detail ?? {};
   return (
@@ -90,7 +125,13 @@ function DatasetMenu({ datasets, current, onOpen, onExplore, onImport }: Dataset
           ? `Dataset: ${title}. Open another one`
           : `${isAlone ? AIRSPACE_ONLY : 'Nothing is open'}. Open a recording`
       }
-      title={onImport ? 'Open or import a dataset' : 'Open another dataset'}
+      title={
+        onDownload
+          ? 'Open, import or download a dataset'
+          : onImport
+            ? 'Open or import a dataset'
+            : 'Open another dataset'
+      }
       buttonClass="dataset quiet"
       button={
         <>
@@ -147,6 +188,19 @@ function DatasetMenu({ datasets, current, onOpen, onExplore, onImport }: Dataset
             >
               <Icon name="plus" />
               Import files…
+            </button>
+          )}
+          {onDownload && (
+            <button
+              type="button"
+              className="quiet import-more"
+              onClick={() => {
+                close();
+                onDownload();
+              }}
+            >
+              <Icon name="download" />
+              Download flights…
             </button>
           )}
         </>

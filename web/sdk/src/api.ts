@@ -9,6 +9,8 @@ import type {
 } from './aero/types.ts';
 import type {
   AnalysisRequest,
+  DownloadRequest,
+  EstimateRequest,
   ExportPreview,
   ExportRequest,
   FolderAnswer,
@@ -18,6 +20,8 @@ import type {
   Job,
   PluginsAnswer,
   ResultInfo,
+  SourceEstimate,
+  SourcesAnswer,
 } from './plugin/types.ts';
 import type {
   Airborne,
@@ -69,11 +73,14 @@ export type ServerEvent =
 /** An answer that is not a success. `message` is a sentence for the user. */
 export class ApiError extends Error {
   readonly status: number;
+  /** What the user has to change, if it is one thing: an option of a download, "area", "name" or "terms". */
+  readonly field: string | null;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, field: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -222,6 +229,26 @@ export class Api {
     return this.json('/api/imports', { ...send('POST', request), signal });
   }
 
+  /** From where recordings can be downloaded, and which keys are set. */
+  sources(signal?: AbortSignal): Promise<SourcesAnswer> {
+    return this.json('/api/sources', { signal });
+  }
+
+  /** What a download would cost. The server asks nobody for that. */
+  estimateDownload(source: string, request: EstimateRequest, signal?: AbortSignal): Promise<SourceEstimate> {
+    const path = `/api/sources/${encodeURIComponent(source)}/estimate`;
+    return this.json(path, { ...send('POST', request), signal });
+  }
+
+  startDownload(source: string, request: DownloadRequest): Promise<Job> {
+    return this.json(`/api/sources/${encodeURIComponent(source)}/download`, send('POST', request));
+  }
+
+  /** Saves keys on the computer of the server, or forgets those that are null. There is no way to read them. */
+  async saveKeys(keys: Record<string, string | null>): Promise<void> {
+    await this.request('/api/keys', send('PUT', keys));
+  }
+
   aero(signal?: AbortSignal): Promise<AeroAnswer> {
     return this.json('/api/aero', { signal });
   }
@@ -348,7 +375,10 @@ export class Api {
       if (isAbort(error)) throw error;
       throw new ApiError('The server does not answer. Is "visualizair serve" still running?', 0);
     }
-    if (!response.ok) throw new ApiError(await explain(response), response.status);
+    if (!response.ok) {
+      const { text, field } = await explain(response);
+      throw new ApiError(text, response.status, field);
+    }
     return response;
   }
 }
@@ -369,10 +399,15 @@ function send(method: string, body: object): RequestInit {
   return { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
 }
 
-async function explain(response: Response): Promise<string> {
-  const answer = (await response.json().catch(() => null)) as { detail?: unknown } | null;
-  if (typeof answer?.detail === 'string') return answer.detail;
-  return `The server answered with an error (${response.status}).`;
+async function explain(response: Response): Promise<{ text: string; field: string | null }> {
+  const answer = (await response.json().catch(() => null)) as { detail?: unknown; field?: unknown } | null;
+  return {
+    text:
+      typeof answer?.detail === 'string'
+        ? answer.detail
+        : `The server answered with an error (${response.status}).`,
+    field: typeof answer?.field === 'string' ? answer.field : null,
+  };
 }
 
 function parse(data: unknown): ServerEvent | null {

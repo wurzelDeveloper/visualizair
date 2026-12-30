@@ -36,6 +36,10 @@ _NO_FOLDERS = (
     "Other computers can reach this server, so it needs to know which files may be imported: "
     "start it with --import-from FOLDER"
 )
+_NO_TARGET = (
+    "The server shows single datasets and has no folder for new ones. Start it with a folder that contains datasets: "
+    "visualizair serve FOLDER"
+)
 _ANOTHER_FOLDER = "The option --import-from of visualizair serve allows another folder."
 _MOUNT = "Mount the folder with your files at /import when you start the container."
 #: The fields of ``ImportOptions`` that the page may set. The others decide how much of the computer an import takes.
@@ -56,11 +60,20 @@ class Refused(Exception):
         self.status = status
 
 
+class WrongChoice(Refused):
+    """``field`` names what the user has to change: an option of the source, "area", "name" or "terms"."""
+
+    def __init__(self, message: str, field: str | None = None):
+        super().__init__(422, message)
+        self.field = field
+
+
 @dataclass(frozen=True)
 class Imports:
     """``folders`` are those from which files may be chosen, for recordings and for aeronautical data.
 
-    ``target`` is None if no recording can be imported; ``reason`` says why. Aeronautical data needs no such folder.
+    ``target`` is None if there is no place for new recordings. ``reason`` says why none can be imported, which is either
+    that or that there are no ``folders``. Downloads need only a target, and aeronautical data only folders.
     """
 
     target: Path | None
@@ -80,15 +93,19 @@ class Imports:
         if not folders and only_here:
             folders = [*_home(), *(folder.resolve() for folder in served)]
         if target is None:
-            reason = (
-                "The server shows single datasets and has no folder for new ones. Start it with a folder that contains "
-                "datasets: visualizair serve FOLDER"
-            )
+            reason = _NO_TARGET
         elif not can_write(target):
             reason = f"The folder for new datasets, {target}, cannot be written to."
+        if reason:
+            target = None
         elif not folders:
             reason = _NO_FOLDERS
-        return cls(None if reason else target, tuple(dict.fromkeys(folders)), reason)
+        return cls(target, tuple(dict.fromkeys(folders)), reason)
+
+    @property
+    def no_target_reason(self) -> str | None:
+        """Why nothing can be downloaded either."""
+        return self.reason if self.target is None else None
 
     def check_enabled(self) -> None:
         if self.reason:
@@ -205,7 +222,8 @@ class Imports:
 
     def folder_of(self, name: str, overwrite: bool) -> Path:
         """Where a dataset with this name goes."""
-        self.check_enabled()
+        if self.target is None:
+            raise Refused(403, self.reason or _NO_TARGET)
         folder = self.target / _checked(name)
         if is_link(folder):
             raise Refused(422, f"{folder.name} is a link to another folder. Choose another name.")
