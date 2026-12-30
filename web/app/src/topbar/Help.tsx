@@ -12,13 +12,14 @@ const PLAY: Line[] = [
 const WHOLE: Line = ['F', 'Show the whole area'];
 const FLIGHT: Line = ['G', 'Go to the selected flight'];
 const VIEW: Line = ['2 and 3', 'Flat map or 3D'];
+const LABELS: Line = ['L', 'Label the selected flight. Once more, back to where you were'];
 const TRACKS: Line = ['T', 'Hide or show the tracks'];
 const MIDDLE: Line = ['A', 'What airspaces are in the middle of the map'];
 const PANELS: Line = ['H', 'Hide or show all panels'];
 const HELP: Line = ['?', 'This help'];
 
 const KEYS: Line[] = [
-  ...[...PLAY, WHOLE, FLIGHT, VIEW, TRACKS, MIDDLE, PANELS],
+  ...[...PLAY, WHOLE, FLIGHT, LABELS, VIEW, TRACKS, MIDDLE, PANELS],
   ['Esc', 'Clear the selection, or cancel drawing'],
   HELP,
 ];

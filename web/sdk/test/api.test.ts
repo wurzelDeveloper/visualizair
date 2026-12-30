@@ -25,7 +25,7 @@ describe('Api', () => {
     await api.aeroTable(SET, 'airspaces', 'a b');
     await api.aeroPlaces('runways');
     expect(asked.map(({ method, path }) => `${method} ${path}`)).toEqual([
-      'POST http://server/api/attributes/airports/runways',
+      'POST http://server/api/attributes',
       'GET http://server/api/aero',
       'POST http://server/api/aero/fetch',
       `DELETE http://server/api/aero/sets/${SET}`,
@@ -33,7 +33,7 @@ describe('Api', () => {
       `GET http://server/api/aero/sets/${SET}/airspaces.arrow?v=a%20b`,
       'GET http://server/api/aero/runways.arrow',
     ]);
-    expect(asked[0]!.body).toEqual({ dataset: 'my day' });
+    expect(asked[0]!.body).toEqual({ dataset: 'my day', name: 'airports.runways' });
     expect(asked[2]!.body).toEqual({ source: 'openaip', countries: ['DE', 'AT'] });
   });
 

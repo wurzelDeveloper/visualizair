@@ -3,6 +3,7 @@ import type { Box } from '../state.ts';
 import { equal } from '../store.ts';
 import type { FlightFilter, Moments, OpenDataset, ResolvedStyle, Store, ViewerState } from '../types.ts';
 import { type CustomDrawer, defaultOpacity, resultLayer, type ResultLayerView } from './layers.ts';
+import { readsLabels } from './readsLabels.ts';
 import { LoadedResult } from './result.ts';
 import { AnalysisError, runAnalysis, type ServerAnswers } from './run.ts';
 import { hasScope, Scopes } from './scope.ts';
@@ -31,6 +32,8 @@ export interface AnalysesParts extends ServerAnswers {
   attributes?(name: string): AttributeTable | null;
   /** The time limits for events, see `ViewerApi.moments`. */
   moments?(): Moments | null;
+  /** The versions of all label sets as one text; null until they are known. */
+  labels?(): string | null;
   plugins(): readonly PluginInfo[];
   custom: CustomDrawer;
   /** Why the layer of a plugin is not on the map, or null. */
@@ -66,15 +69,18 @@ interface Basis {
   request: string;
   /** Null until the list of plugins has arrived. */
   version: string | null;
+  /** Of the labels, if the analysis can read them. Null: not known, or it cannot. */
+  labels: string | null;
   /** For people: the request has only the flights that pass it. */
   filter: FlightFilter | null;
 }
 
 /** Of a result that a notebook made with its own filters. No filters of the page give the same. */
-const ELSEWHERE: Basis = { request: 'made elsewhere', version: null, filter: null };
+const ELSEWHERE: Basis = { request: 'made elsewhere', version: null, labels: null, filter: null };
 
 const isSame = (a: Basis | null, b: Basis | null): boolean =>
-  a?.request === b?.request && (a?.version === b?.version || !a?.version || !b?.version);
+  a?.request === b?.request &&
+  (['version', 'labels'] as const).every((key) => a?.[key] === b?.[key] || !a?.[key] || !b?.[key]);
 
 /** A job that the server does not know yet. */
 const soon = (title: string, text = ''): Job => ({
@@ -456,9 +462,15 @@ export class Analyses implements AnalysesApi {
     return {
       request: JSON.stringify([this.paramsOf(entry), scope]),
       version: plugin?.version ?? null,
+      labels: this.readsLabels(analysis) ? (this.parts.labels?.() ?? null) : null,
       // The analysis from whose table flights were chosen goes on counting all of them.
       filter: filter.flights?.from === analysis ? { ...filter, flights: null } : filter,
     };
+  }
+
+  private readsLabels(analysis: string): boolean {
+    const [plugin, name] = analysis.split('.');
+    return readsLabels(this.parts.plugins(), plugin!, name);
   }
 
   private infoOf(analysis: string): AnalysisInfo | undefined {

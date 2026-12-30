@@ -1,5 +1,5 @@
 import { flightAlpha } from '@visualizair/tracks';
-import type { FlightTable, ResolvedStyle, StyleOverrides, TrackColor } from '../types.ts';
+import type { FlightPaint, FlightTable, ResolvedStyle, StyleOverrides, TrackColor } from '../types.ts';
 import { isMissing } from './categories.ts';
 import { packedColor } from './color.ts';
 import { columnPaint, scaleIndex } from './columnPaint.ts';
@@ -26,10 +26,12 @@ export function flightColors(
   visible: Uint8Array,
   /** Flight indices. */
   selection: number[],
+  /** Takes the place of the colour of the style. Its rules apply all the same. */
+  paint: FlightPaint | null = null,
 ): Uint8Array {
   const n = flights.length;
   const look = trackLook(style, overrides);
-  const colors = baseColors(style, look.color, flights);
+  const colors = paint ? paint.colors.slice() : baseColors(style, look.color, flights);
   /** From a rule; NaN without one. */
   const opacities = new Float64Array(n).fill(NaN);
   const hidden = new Uint8Array(n);

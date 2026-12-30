@@ -10,11 +10,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import visualizair as vz
-from visualizair import aero, exports, keys, limits, patient, plugins, style
+from visualizair import aero, exports, keys, labels, limits, patient, plugins, style
 from visualizair.ingest.download import Fetched, fetch_files, import_fetched
 from visualizair.ingest.download import estimate as estimate_download
 from visualizair.ingest.inputs import make_options
 from visualizair.ingest.run import Progress, import_from
+from visualizair.plugins.names import split_name
 from visualizair.sources.base import Inspection
 from visualizair.sources.download import source_answer
 from visualizair.sql import is_disk_full
@@ -94,8 +95,9 @@ class Failure(Exception):
     """``args``: a message that names the place in the plugin, and the traceback."""
 
 
-def calculate(task: dict[str, Any], connection: Connection) -> None:
-    """An analysis, or attributes of flights. Writes the result into ``task["folder"]``."""
+def calculate(task: dict[str, Any], connection: Connection) -> dict[str, Any]:
+    """An analysis, or attributes of flights. Writes the result into ``task["folder"]``, and returns which version of the
+    labels it has read, None if none."""
     cancel = plugins.Cancel()
     connection.on_cancel = cancel.cancel
     dataset = _open(task)
@@ -105,14 +107,19 @@ def calculate(task: dict[str, Any], connection: Connection) -> None:
         "cancel": cancel,
     }
     if task["task"] == "attributes":
-        found = _loaded.attributes(task["name"])
+        of_points = split_name(task["name"])[0] == "points"
+        found = (
+            plugins.find_attributes(task["name"], dataset) if of_points else _loaded.attributes(task["name"])
+        )
         work = partial(plugins.execute_attributes, found, dataset, **surroundings)
     else:
         found = _loaded.analysis(task["name"])
         scope = plugins.Scope.from_page(dataset, task["scope"])
         work = partial(plugins.execute, found, dataset, task["params"], scope, **surroundings)
     try:
-        work().save(task["folder"], task["meta"])
+        result = work()
+        result.save(task["folder"], task["meta"])
+        return {"labels": result.labels}
     except (plugins.Cancelled, plugins.ParameterError):
         raise
     except BaseException as error:  # also sys.exit()
@@ -288,6 +295,9 @@ def export_preview(task: dict[str, Any], connection: Connection) -> dict[str, An
         "rows": found.rows,
         "bytes": int(found.bytes / TEXT_SHRINKS.get(task["format"], 1)),
         "unpacked": found.bytes,
+        "withoutLabels": found.without_labels,
+        "labelColumns": found.label_columns
+        and [{"column": one["column"], "withoutValue": one["without_value"]} for one in found.label_columns],
         "redistributable": terms.redistributable is True,
         "licence": terms.sentences,
     }
@@ -332,8 +342,19 @@ def _remove(folder: Path) -> None:
 
 def _export_choice(task: dict[str, Any]) -> tuple[vz.Dataset, dict[str, Any]]:
     """The recording, and what of it is wanted."""
-    dataset = _open(task)
+    dataset, gold = _open(task), task["gold"]
+    if gold:
+        # By name only: what comes from the page must not become a folder.
+        found = labels.named(gold["set"])
+        if found is None:
+            raise vz.ReaderError(f'The label set "{gold["set"]}" is no longer there.')
+        gold = {
+            "labels": found,
+            "label_columns": gold["columns"],
+            **{name: gold[name] for name in ("checked", "carried", "anonymous")},
+        }
     return dataset, {
+        **(gold or {}),
         "scope": plugins.Scope.from_page(dataset, task["scope"]),
         "format": task["format"],
         "level": task["level"],

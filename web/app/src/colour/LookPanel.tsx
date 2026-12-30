@@ -1,9 +1,11 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { OpenDataset, StyleOverrides, TrackColor, TrackOpacity } from '@visualizair/sdk';
-import { trackLook } from '@visualizair/sdk';
+import { labelsName, labelsPart, trackLook } from '@visualizair/sdk';
 import { availableColumns } from '../flights/columns';
 import { columnLabel } from '../format';
 import { useStateKey, useViewer } from '../hooks';
+import { useLabels } from '../labels/useLabels';
+import { canColour } from '../labels/words';
 import { Slider } from '../ui/controls';
 
 const VARIABLES = {
@@ -35,10 +37,25 @@ export function LookPanel({ current }: { current: OpenDataset }) {
     () => availableColumns(flights).filter((key) => !USELESS.includes(key) && !(key in VARIABLES)),
     [flights],
   );
+  const { sets, set } = useLabels();
   const { style } = viewer;
   if (!style) return null;
   const look = trackLook(style[viewer.mode], overrides);
   const by = typeof look.color === 'string' ? '' : look.color.by;
+
+  // Those of the set that this page works with, and the one that a saved view brought.
+  const labels = sets.flatMap((other) =>
+    other.columns
+      .filter(canColour)
+      .map(({ id: column, title, hidden }) => ({
+        name: labelsName({ set: other.name, column }),
+        title: other === set ? title : `${title} (${other.title})`,
+        isOffered: other === set && !hidden,
+      }))
+      .filter(({ name, isOffered }) => isOffered || name === by),
+  );
+  const isKnown =
+    by === '' || by in VARIABLES || columns.includes(by) || labels.some(({ name }) => name === by);
 
   const change = (patch: StyleOverrides) => viewer.store.set({ style: { ...overrides, ...patch } });
   const chooseColor = (choice: string) => {
@@ -71,8 +88,17 @@ export function LookPanel({ current }: { current: OpenDataset }) {
                 {columnLabel(key)}
               </option>
             ))}
-            {by !== '' && !(by in VARIABLES) && !columns.includes(by) && <option value={by}>{by}</option>}
+            {!isKnown && <option value={by}>{labelsPart(by) ? 'Labels that are not here' : by}</option>}
           </optgroup>
+          {labels.length > 0 && (
+            <optgroup label="Labels">
+              {labels.map(({ name, title }) => (
+                <option key={name} value={name}>
+                  {title}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         {typeof look.color === 'string' && (
           <input

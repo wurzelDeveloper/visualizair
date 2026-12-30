@@ -26,6 +26,7 @@ from visualizair.sql import is_disk_full
 from . import models
 from .imports import Refused
 from .jobs import Job, Jobs
+from .labels import Labels
 from .library import Entry, Library, version_of
 from .packing import disk_is_full_text
 from .workers import Workers
@@ -127,11 +128,12 @@ def _is_left_over(folder: Path) -> bool:
 
 
 class Exports:
-    def __init__(self, library: Library, jobs: Jobs, workers: Workers, files: ExportFiles):
+    def __init__(self, library: Library, jobs: Jobs, workers: Workers, files: ExportFiles, labels: Labels):
         self._library = library
         self._jobs = jobs
         self._workers = workers
         self._files = files
+        self._labels = labels
         self._one_export = asyncio.Semaphore(1)
         self._one_preview = asyncio.Semaphore(1)
 
@@ -140,12 +142,14 @@ class Exports:
     ) -> models.ExportPreview:
         """What the export would contain, as long as somebody waits for the answer."""
         found = self._entry(dataset, request)
+        await self._check_labels(request)
         task = {"task": "export-preview", **_question(found, request)}
         answer = await self._jobs.ask(task, is_given_up, self._one_preview)
         return models.ExportPreview(**answer)
 
     async def start(self, dataset: str, request: models.ExportRequest) -> Job:
         found = self._entry(dataset, request)
+        await self._check_labels(request)
         job = Job("export", f"Export {found.summary.title}")
         self._jobs.start(job, lambda: self._export(job, dataset, request))
         return job
@@ -196,6 +200,10 @@ class Exports:
             )
         return found
 
+    async def _check_labels(self, request: models.ExportRequest) -> None:
+        if wish := request.labels:
+            await asyncio.to_thread(self._labels.check, wish.set, wish.columns)
+
     async def watch(self) -> None:
         """Runs until it is cancelled."""
         while True:
@@ -215,4 +223,5 @@ def _question(found: Entry, request: models.ExportRequest) -> dict[str, Any]:
         "points": request.points,
         "wholeFlights": request.whole_flights,
         "filters": request.filters,
+        "gold": request.labels and request.labels.model_dump(),
     }

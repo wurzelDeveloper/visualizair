@@ -13,6 +13,8 @@ from typing import Any
 from ..sources.base import Area, Licence, Origin
 
 ABOUT, README = "about.json", "README.txt"
+#: Only in exports with labels: a folder with a label set, and the checksums of all files.
+LABELS, SUMS = "labels", "SHA256SUMS"
 FORMAT, FORMAT_VERSION = "visualizair-export", 1
 #: An ``about.json`` can come from anywhere, and is read before anybody has looked at it.
 _MAX_BYTES = 5_000_000
@@ -70,6 +72,10 @@ def _readme(about: Mapping[str, Any], files: Sequence[File], notes: Sequence[str
         *_wrapped(f"Filters: {about['filters_in_words'] or 'none, this is the whole recording'}."),
         *(line for note in notes for line in _wrapped(note, "- ")),
     ]
+    if labels := about.get("labels"):
+        from ..labels.gold import in_words
+
+        parts += [*_heading("Labels"), *(line for text in in_words(labels) for line in _wrapped(text, "- "))]
     for file in files:
         parts += _heading(f"{file.name}: {file.rows:,} rows")
         parts += _wrapped(file.title)
@@ -127,6 +133,8 @@ def files_of(about: Mapping[str, Any]) -> set[str]:
     """Names of what the export has written."""
     names = (entry.get("name") for entry in _list(about.get("files")) if isinstance(entry, dict))
     written = {name for name in names if isinstance(name, str)}
+    if about.get("labels"):
+        written |= {LABELS, SUMS}
     return {ABOUT, README, *written}
 
 

@@ -29,6 +29,9 @@
 .export-form .amount {
   font-weight: 600;
 }
+.export-form footer p {
+  margin: 0;
+}
 .terms {
   overflow-wrap: anywhere;
 }

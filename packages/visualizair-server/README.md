@@ -26,6 +26,7 @@ itself.
 | `--style FILE` | style file; default: `visualizair/style.toml` in your configuration folder (`~/.config`, on Windows `%APPDATA%`) |
 | `--basemap URL-or-FILE` | a MapLibre style instead of the bundled map |
 | `--plugins FOLDER` | a plugin or a folder with several, in addition to your own plugin folder; can be given more than once |
+| `--labels-from FOLDER` | a label set or a folder with several, in addition to those in your data folder; can be given more than once. New sets go into the first one that is no set itself |
 | `--import-from FOLDER` | only files in this folder can be imported from the page; can be given more than once. Default: your home folder and the served folders, without hidden files |
 | `--offline` | never download flights or airspaces, whatever the page asks for. Files can still be added |
 | `--fresh` | begin without the recording, filters and map position of last time, and without a path in the current folder |
@@ -38,6 +39,9 @@ that you name with `--basemap` cannot be reached, the page says so and shows the
 **Saved views** are JSON files in `visualizair/views` in your data folder (`~/.local/share`, on Windows
 `%LOCALAPPDATA%`), with one folder per dataset and place. They survive a new import, but not a move of the dataset to
 another folder.
+
+An older version of the server opens a view without the filters that it does not know, which are those by labels and by
+a searched text.
 
 **What was open last** is in `visualizair/last` in the same data folder: `start.json` with the place, the served folders
 and the settings that all recordings share, and one file for each recording and for the airspaces alone. Nothing is
@@ -67,6 +71,17 @@ gets the complete table and filters by itself.
 Results are kept in `~/.cache/visualizair/results`, on Windows in `%LOCALAPPDATA%\visualizair\cache\results`, so that
 the same analysis with the same filters is there at once the next time. They take up to 2 GB, and beyond that the
 longest unused go first. You can delete the folder at any time.
+
+## Labels
+
+Label sets are folders in `visualizair/labels` in your data folder, in the folders of `--labels-from` and in those of
+the variable `VISUALIZAIR_LABELS`. [Label flights](../../docs/labels.md) is the guide, and [the
+architecture](../../docs/architecture.md#labels) explains the files. A label is answered only after it is on the disk.
+Every two seconds the server looks for changes from outside, such as those that a merge or a shared drive brings, and
+tells the open pages. A set that cannot be read is listed with the reason, and all others go on.
+
+The short name comes from the page and is not checked. If you open the server to others, everybody with the token can
+add labels under any name.
 
 ## Recordings from sources
 
@@ -163,6 +178,19 @@ newest = api.get("/aero").json()["sets"][0]["id"]
 mornings = {"days": [0, 1, 2, 3, 4], "from": 6 * 3600, "to": 9 * 3600, "zone": "Europe/Berlin"}
 search = {"airspace": {"set": newest, "uid": "..."}, "recurring": mornings}
 api.post("/datasets/germany/flights/search", json=search).json()["flights"]
+```
+
+A label is given with the `version` of the recording, the `setId` of the label set and the short name of the person. If
+the recording or the set was replaced in the meantime, the answer is 409 and nothing is written. This gives a label to
+the first of the flights above, in a set `flight-rules` with a column `rules`:
+
+```python
+detail = api.get("/datasets/germany").json()
+rules = next(entry for entry in api.get("/labels").json()["sets"] if entry["name"] == "flight-rules")
+first = int(flights["flight_id"][0].as_py())
+label = {"version": detail["version"], "setId": rules["id"], "flights": [first]}
+label |= {"column": "rules", "value": "vfr", "by": "ab", "seen": []}
+api.post("/datasets/germany/labels/flight-rules", json=label).raise_for_status()
 ```
 
 A download, an import, an export or a calculation answers with a job. `GET /api/jobs/{id}` says how far it is,

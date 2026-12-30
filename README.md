@@ -13,6 +13,8 @@ runs on your own computer and shows the map in your browser, and nothing is uplo
   every column of your data.
 - **Analyses** give you density maps, arrivals and departures, and the runway of each landing, and you can write your
   own in Python and SQL.
+- You can **label flights** in columns of your own, such as VFR or IFR, let others check the labels, and export [data
+  sets for machine learning](docs/labels.md).
 - **Airspaces** are read from openAIP, AIXM 5.1 or GeoJSON, and you can see which flights went through them, or
   look at the airspaces alone, without any recording.
 - **Departures, arrivals and approaches** are read from AIXM 5.1 and drawn in 2D and 3D. VFR routes and reporting points
@@ -72,6 +74,8 @@ This is version 0.1.0, and it has limits that you should know:
   counted separately. Some landings and take-offs have no clear runway, on a real day over Germany about one in four.
 - **Altitudes are pressure altitudes**, as aircraft send them, and they are compared with airspace limits without a
   correction.
+- **Labelling is new.** It was tried with invented labels, on Linux and in Chromium, but not yet by a team ([what else
+  is open](docs/labels.md#limits)).
 - **Downloads from OpenSky are new.** They were only tested against an imitation of the service, not against OpenSky
   itself.
 - visualizAIR is **not for navigation**.
@@ -97,6 +101,7 @@ them with each recording and writes them into pictures and exports.
 |---|---|
 | [Getting started](docs/getting-started.md) | from nothing to the example day, then your own files |
 | [Guide to the page](docs/guide.md) | filters, playback, 3D, analyses, pictures, export |
+| [Label flights](docs/labels.md) | your own columns, checking each other, gold sets for machine learning |
 | [Download flights](docs/downloads.md) | from adsb.lol and OpenSky: which source for what, keys, terms |
 | [Docker](docs/docker.md) | folders, ports, safety, Podman, Compose |
 | [Airspaces and procedures](docs/airspaces.md) | where they come from, what their heights mean, and how to draw your own |

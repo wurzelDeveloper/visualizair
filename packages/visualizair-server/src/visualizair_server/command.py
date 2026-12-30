@@ -78,6 +78,13 @@ def serve(parser: argparse.ArgumentParser) -> None:
         help="a plugin, or a folder of plugins, besides those in your configuration folder; can be repeated",
     )
     parser.add_argument(
+        "--labels-from",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="a label set, or a folder of label sets, besides those in your data folder; new ones go there; can be repeated",
+    )
+    parser.add_argument(
         "--import-from",
         action="append",
         default=[],
@@ -136,6 +143,7 @@ def run(args: argparse.Namespace) -> int:
         basemap=basemap,
         hosts=hosts,
         plugins=plugins,
+        labels=tuple(_folder_for_labels(folder) for folder in args.labels_from),
         imports=imports,
         offline=args.offline,
     )
@@ -184,6 +192,17 @@ def _folder(option: str, given: str) -> Path:
     folder = Path(given).expanduser().absolute()
     if not folder.is_dir():
         raise ReaderError(f"{option}: {no_folder(folder)}")
+    return folder
+
+
+def _folder_for_labels(given: str) -> Path:
+    """It may come later, for example with a cloud drive that is not connected yet."""
+    folder = Path(given).expanduser().absolute()
+    if not folder.is_dir():
+        print(
+            f"Note: --labels-from: {no_folder(folder)}. Label sets are found there as soon as it is one.",
+            file=sys.stderr,
+        )
     return folder
 
 

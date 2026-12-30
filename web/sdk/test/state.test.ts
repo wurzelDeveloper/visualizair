@@ -6,9 +6,20 @@ import {
   datasetDefaults,
   initialState,
   isInSight,
+  isSameFlight,
   leavesOut,
 } from '../src/state.ts';
 import type { ViewerState } from '../src/types.ts';
+import { flightsOf } from './table.ts';
+
+it('knows a flight again after other files have come, and not another one with its number', () => {
+  const files = (callsign: string[], start: number[]) =>
+    flightsOf({ flight_id: [1, 2], icao24: ['3c0001', '3c0002'], callsign, start, end: [50, 60] });
+  const before = files(['ACR1', 'LOW2'], [10, 20]);
+  const now = files(['ACR1', 'LOW2'], [10, 30]);
+  expect([1, 2].map((id) => isSameFlight(id, before, now))).toEqual([true, false]);
+  expect(isSameFlight(1, before, files(['HOP3', 'LOW2'], [10, 20]))).toBe(false);
+});
 
 describe('a box around others', () => {
   it('is the smallest one, also across 180 degrees', () => {

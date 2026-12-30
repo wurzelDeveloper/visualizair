@@ -1,8 +1,16 @@
 import type { AttributesApi, AttributeTable, FlightFilter, OpenDataset } from '@visualizair/sdk';
 import { describe, expect, it } from 'vitest';
 import { altitudeLevels, topOf } from '../src/filters/altitudeLevels';
-import { columnIndex, countValues, endsLow, filterColumns, toggleValue } from '../src/filters/columnIndex';
+import {
+  columnIndex,
+  countValues,
+  endsLow,
+  filterColumns,
+  formOf,
+  toggleValue,
+} from '../src/filters/columnIndex';
 import { asksForTime, chips, passingWithout, passingWithoutBand } from '../src/filters/filterState';
+import { valueText } from '../src/filters/values';
 import { flightTable } from './table';
 
 const none: FlightFilter = { text: '', columns: {}, area: null, flights: null, attributes: {} };
@@ -57,12 +65,21 @@ describe('filterColumns', () => {
       noise: Float32Array.from({ length: many }, (_, i) => i),
       group: Float32Array.from({ length: many }, (_, i) => i % 3),
       altitude_max_m: new Float32Array(many),
+      notes: Array.from({ length: many }, () => ''),
     });
-    const found = filterColumns(flights, ['rules', 'remark', 'noise', 'group']);
+    const found = filterColumns(flights, ['rules', 'remark', 'noise', 'group', 'notes']);
     expect(found).toEqual({
       categories: ['typecode', 'rules', 'group'],
       ranges: ['altitude_max_m', 'noise'],
+      others: ['kind', 'remark'],
+      empty: ['notes'],
     });
+    expect(['remark', 'kind', 'group', 'noise'].map((column) => formOf(flights, column))).toEqual([
+      'search',
+      'values',
+      'values',
+      'range',
+    ]);
   });
 });
 
@@ -127,6 +144,7 @@ it('puts every active filter into words', () => {
     columns: {
       kind: { in: ['ground'] },
       typecode: { in: ['A', 'B', 'C', 'D', null] },
+      callsign: { match: 'dlh*' },
       duration_s: { min: 1800 },
       altitude_max_m: { min: 304.8, max: 3048 },
       first_seen: { min: 1789689600 },
@@ -156,6 +174,7 @@ it('puts every active filter into words', () => {
     'Runway use: landing',
     'Kind: Never airborne',
     'Type: A, B and 3 more',
+    'Callsign: “dlh*”',
     'Duration from 30 min',
     'Highest 1,000 to 10,000 ft',
     'first_seen from 2026-09-18',
@@ -175,6 +194,17 @@ describe('the words for attributes', () => {
       'Runway use: No value, Waiting from 5 min, Time from 2026-09-18 00:00:00',
     );
   });
+  it('name a text that values have in common, and values by the names that people gave them', () => {
+    expect(text({ airport: { match: 'ED' }, movement: { in: ['landing'] } })).toBe(
+      'Runway use: landing, “ED”',
+    );
+    const values = [{ id: 'vfr', title: 'Visual', color: null, retired: false }];
+    const named = attributes({
+      columns: [{ name: 'value', title: 'Rules', unit: '', kind: 'text', values }],
+    } as never);
+    const filter = { attributes: { 'airports.runways': { columns: { value: { in: ['vfr', 'other'] } } } } };
+    expect(inWords(filter, named)[0]!.text).toBe('Runway use: Visual or other');
+  });
   it('say when a filter hides nothing', () => {
     const none = { attributes: { 'airports.runways': { none: true as const } } };
     expect(inWords(none)[0]).toMatchObject({ text: 'Runway use: none', idle: undefined });
@@ -187,6 +217,14 @@ describe('the words for attributes', () => {
     const known = { attributes: { 'airports.runways': { columns: { airport: { in: ['EDDH'] } } } } };
     expect(inWords(known)[0]!.idle).toBeUndefined();
   });
+  it('say when the recording does not have a column, or a table is calculated again', () => {
+    const operator = { columns: { operator: { in: ['a'] } } };
+    expect(inWords(operator)[0]!.idle).toContain('no column “operator”, so it hides nothing');
+    expect(inWords({ columns: { flight_id: { min: 1 } } })[0]!.idle).toBeUndefined();
+    const none = { attributes: { 'airports.runways': { none: true as const } } };
+    const again = attributes(loaded.state('airports.runways').table, 'loading');
+    expect(inWords(none, again)[0]!.idle).toContain('It is being calculated again');
+  });
   it('say when nobody knows which flights are in the area', () => {
     const area = { airspace: { set: 's', uid: 'u', name: 'CTR Hamburg' } };
     expect(inWords({ area })[0]!.idle).toBeUndefined();
@@ -196,6 +234,21 @@ describe('the words for attributes', () => {
     const area = { airspace: { set: 's', uid: 'u', name: 'CTR Hamburg' } };
     expect(inWords({ area })[0]!.text).toBe('Through CTR Hamburg');
   });
+});
+
+it('shows each kind of value of a table in words', () => {
+  const column = (kind: string, values?: object[]) => ({ kind, values }) as never;
+  const rules = [{ id: 'ifr', title: 'Instrument', color: '#123456', retired: true }];
+  expect(valueText(column('text', rules), 'ifr')).toBe('Instrument');
+  expect(valueText(column('text', rules), 'ifr2')).toBe('ifr2');
+  expect(valueText(column('number'), 7000)).toBe('7,000');
+  expect(valueText(column('time'), 1789689600)).toBe('2026-09-18 00:00:00');
+  expect([true, false, null].map((value) => valueText(column('boolean'), value))).toEqual([
+    'Yes',
+    'No',
+    'No value',
+  ]);
+  expect(valueText(null, '7000')).toBe('7000');
 });
 
 it('counts flights in every step of altitude between their lowest and highest point', () => {

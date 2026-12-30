@@ -16,6 +16,7 @@ import pytest
 import visualizair as vz
 from visualizair import disk
 from visualizair.model import AIRCRAFT_SCHEMA, POINT_SCHEMA, SOURCE_FLIGHT_SCHEMA
+from visualizair.plugins import sample_dataset
 from visualizair.sources.base import InputColumn, Inspection, Licence, Question, TrackData, register
 
 T0 = dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)
@@ -29,6 +30,12 @@ def nothing_of_the_user(tmp_path_factory, monkeypatch):
     home = tmp_path_factory.getbasetemp() / "home"
     for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"):
         monkeypatch.setenv(name, str(home / name.lower()))
+
+
+@pytest.fixture(scope="session")
+def sample_path(tmp_path_factory):
+    """The invented recording of the plugin guide."""
+    return sample_dataset(tmp_path_factory.mktemp("sample") / "made").path
 
 
 @register

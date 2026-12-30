@@ -164,7 +164,8 @@ You ask for data in SQL, with `ctx.sql(...)` in an analysis and with `ds.sql(...
 | `kind` | `flight`, or `ground` and `vehicle` for what never flew |
 | `start_reason`, `end_reason` | `ground`, or why the track begins or ends in the air: `area_edge`, `altitude_limit` and `time_edge` mean that your data ends there; `air` means that reception did |
 | `origin`, `destination` | airports if your source knows them, otherwise null |
-| `source_flight`, `split_by` | the flight number of the source, and why the track was split here |
+| `source_flight` | the flight number of the source |
+| `split_by` | why the flight begins here: `start` of the track, `gap` or `max_gap` after a pause, `stop` after a stop on the ground, `source_flight` or `source_break` because the source says so |
 
 `points`, `points_5s` and `points_30s` have these columns:
 
@@ -321,11 +322,11 @@ landings = vz.run(longest, ds, scope=vz.Scope(attributes={"airports.runways": "m
 - `recurring` counts only these hours on these days. The hours are those of the clock in `zone`, also in summer, and
   `start` belongs to them while `end` does not. A span over midnight belongs to the day on which it begins, so
   `days="Fri", start="22:00", end="06:00"` goes into Saturday morning.
-- `attributes` are conditions on what plugins know about flights, see
-  [below](#attributes-of-flights-something-new-to-filter-by). One row of the flight has to meet the whole condition. If
-  the rows are events with a time, such as landings, only those within the time limits count: with `start="06:00"`
-  above, the landing itself was after six. With `None` instead of a condition, you get the flights without any row that
-  counts.
+- `attributes` are conditions on what plugins know about flights, on [labels, and on the columns of the
+  points](#labels-and-the-columns-of-the-points), see [below](#attributes-of-flights-something-new-to-filter-by). One
+  row of the flight has to meet the whole condition. If the rows are events with a time, such as landings, only those
+  within the time limits count: with `start="06:00"` above, the landing itself was after six. With `None` instead of a
+  condition, you get the flights without any row that counts.
 
 All other times are in UTC. You can set the same filters in the shell:
 
@@ -570,6 +571,51 @@ When you write attributes of your own, you should know the following:
   received it. Leave out what is unsure and say how much that is, by returning `vz.Result(tables=[table], notes=[...])`
   with exactly one table.
 - Attributes can use others with `ctx.attributes`, but not in a circle.
+
+### Labels and the columns of the points
+
+Two kinds of attributes exist without any plugin. `points.` with the name of a column says what a flight had in it, for
+columns of `points` that no other filter has, such as `points.squawk` and `points.callsign`, and further ones that your
+files bring. Texts, yes or no, and whole numbers with at most 500 different values give one row per `value` with its
+`share` of the flight in percent. Other numbers and times give `lowest`, `highest`, `first` and `last`.
+
+`labels.SET.COLUMN` is a column of a [label set](labels.md), with one row per flight and with `value`, `agreement`,
+`people`, `carried` and more. An analysis that reads labels says so with `labels=True`, so that it is calculated again
+after somebody has labelled:
+
+```python
+vz.labels.set_me("ab")  # your short name, which is kept
+rules = vz.labels.create("My flights")
+rules.add_column("Flight rules", "choice", ["VFR", "IFR"])
+some = ds.sql("SELECT flight_id FROM flights ORDER BY start LIMIT 3").fetchall()
+rules.set(ds, [number for (number,) in some], "flight-rules", "vfr", seen=[])
+
+
+@plugin.analysis(id="heights", title="How high do VFR flights fly?", labels=True)
+def heights(ctx: vz.Context) -> vz.Result:
+    """Hours per 1,000 ft, for each value of the label."""
+    ctx.attributes("labels.my-flights.flight-rules", name="rules")
+    hours = ctx.table(
+        "hours",
+        """
+        SELECT value AS rules, floor(altitude_ft / 1000) * 1000 AS altitude_ft, sum(dt_s) / 3600 AS hours
+        FROM scoped_points_5s JOIN rules USING (flight_id)
+        WHERE value IS NOT NULL GROUP BY ALL ORDER BY ALL""",
+    )
+    return vz.Result(tables=[hours])
+
+
+result = vz.run(heights, ds)
+often = vz.run(longest, ds, scope=vz.Scope(attributes={"points.callsign": "share > 50"}))
+```
+
+`value` is empty where people differ. Look at `agreement` if you want more than the opinion of one person, and at
+`carried`, which says that the label was given for a longer or shorter flight. `plugin check` has no labels on its
+made-up recording, so it gives your analysis an empty table and says so. Without `labels=True`, `ctx.attributes` stops
+with a message that asks for it. `@plugin.flight_attributes` takes `labels=True` as well.
+
+Because of these names, `labels` and `points` cannot be the id of a plugin. If yours has one of them, the message
+proposes another, such as `my-labels`.
 
 ## Layers on the map
 
@@ -1327,7 +1373,7 @@ result = vz.run(rings, ds)
 | `host.run(analysis, params)` | run an analysis with the filters of the page and get its result |
 | `host.show(analysis, params)` | show an analysis as if the user had started it |
 | `host.data` | the open dataset, details of a flight, and `onChange` |
-| `host.state` | time window, filters, selection, camera: read, change, subscribe |
+| `host.state` | time window, filters, selection, camera: read, change, subscribe. A filter by text is `{ match: 'dlh*' }` in the place of `{ in: [...] }` |
 | `host.select(ids)`, `host.filterFlights({ ids, label })` | mark flights, or show only these |
 | `host.tracks.style({ colors, hidden })` | give the tracks other colours |
 | `host.map` | own layers, move the map, take a picture |

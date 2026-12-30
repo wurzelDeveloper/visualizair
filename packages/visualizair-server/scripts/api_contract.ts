@@ -3,6 +3,7 @@
  */
 import type { components } from '../../../web/sdk/src/api.gen.ts';
 import type * as aero from '../../../web/sdk/src/aero/types.ts';
+import type * as labels from '../../../web/sdk/src/flightLabels/types.ts';
 import type * as plugins from '../../../web/sdk/src/plugin/types.ts';
 import type * as page from '../../../web/sdk/src/types.ts';
 
@@ -61,3 +62,16 @@ same<Same<Server['AeroInspectRequest'], aero.AeroInspectRequest>>();
 same<Same<Server['AeroInspection'], aero.AeroInspection>>();
 same<Same<Server['AeroSetFields'], aero.AeroSetFields>>();
 same<Same<Server['AeroImportRequest'], aero.AeroImportRequest>>();
+
+same<Same<Server['LabelsAnswer'], labels.LabelsAnswer>>();
+same<Same<Server['LabelSetInfo'], labels.LabelSetInfo>>();
+same<Same<Server['LabelColumnInfo'], labels.LabelColumnInfo>>();
+same<Same<Server['LabelValueInfo'], labels.LabelValueInfo>>();
+same<Same<Server['NewLabelColumn'], labels.NewLabelColumn>>();
+same<Same<Server['ChangedLabelColumn'], labels.ChangedLabelColumn>>();
+same<Same<Server['NewLabel'], labels.NewLabel>>();
+same<Same<Server['LabelRow'], labels.LabelRow>>();
+same<Same<Server['LabelChange'], labels.LabelChange>>();
+same<Same<Server['LabelEntry'], labels.LabelEntry>>();
+same<Same<Server['FlightLabels'], labels.LabelsOfFlight>>();
+same<Same<Server['LabelSummary'], labels.LabelSummary>>();

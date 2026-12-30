@@ -44,6 +44,8 @@ export interface AnalysisInfo {
   description: string;
   /** JSON schema of the parameters: an object with `properties`, each with a default. */
   parameters: Record<string, unknown>;
+  /** It can read labels of flights, so a new label puts its result out of date. */
+  labels: boolean;
 }
 
 /** A calculation that gives values to flights, for filtering. Always for the whole recording. */
@@ -51,6 +53,8 @@ export interface AttributesInfo {
   id: string;
   title: string;
   description: string;
+  /** As for analyses. */
+  labels: boolean;
 }
 
 export interface PluginProblem {
@@ -135,6 +139,14 @@ export interface TableInfo {
   flights: { table: string; on: string; flight: string } | null;
 }
 
+/** A column of the attributes of flights. */
+export type AttributeColumn = ColumnInfo & {
+  /** The values that people have defined for it, in their order, with their names. Others are shown as they are. */
+  values?: { id: string; title: string; color: string | null; retired: boolean }[];
+  /** What a row without a value means, in words, if it says more than "No value". */
+  empty?: string;
+};
+
 export interface ColumnInfo {
   name: string;
   title: string;
@@ -205,8 +217,11 @@ export type LayerSpec =
 // ---------------------------------------------------------------- attributes of flights
 
 export interface AttributesApi {
-  /** All that the plugins offer. */
-  readonly list: readonly (AttributesInfo & { name: string; plugin: string })[];
+  /**
+   * All that can be calculated: what the plugins offer ("airports.runways"), the columns of the open recording whose values
+   * change during a flight ("points.squawk", with "points" as `plugin`), and what other sources have, such as labels.
+   */
+  readonly list: readonly ListedAttributes[];
   /** The same object until something changes. */
   state(name: string): AttributesState;
   /** Takes the stored table or has it calculated. A filter that needs one loads it by itself. */
@@ -216,30 +231,40 @@ export interface AttributesApi {
   onChange(listener: () => void): () => void;
 }
 
+export type ListedAttributes = AttributesInfo & { name: string; plugin: string };
+
 export interface AttributesState {
   status: 'off' | 'loading' | 'ready' | 'failed';
   progress: number;
   text: string;
   error: { message: string; detail: string | null } | null;
-  /** While a new version of the plugin calculates, the table from before. */
+  /** While it is calculated again, for a new version of the plugin or new labels, the table from before. */
   table: AttributeTable | null;
 }
 
 /** One row per event, for example a landing. A flight has no row, one, or several. */
 export interface AttributeTable {
-  readonly info: ResultInfo;
+  readonly title: string;
+  /** What the author says about it. */
+  readonly notes: readonly string[];
+  /** How a plugin has calculated it; null for what people have entered. */
+  readonly info: ResultInfo | null;
   readonly rows: number;
+  /** How many flights have a row. */
+  readonly flights: number;
   /** Without the column of the flight. */
-  readonly columns: ColumnInfo[];
+  readonly columns: AttributeColumn[];
   /** Flight index of each row, ascending. */
   readonly flight: Int32Array;
   /** Texts and truth values as numbers into `values`; numbers and times as they are. */
   column(
     name: string,
   ): { values: (string | boolean | null)[]; codes: Int32Array } | { numbers: Float64Array };
+  /** The different values of any column, also of numbers and times, and the number of its value for each row. */
+  coded(name: string): { values: (string | number | boolean | null)[]; codes: Int32Array };
   /**
-   * How many flights of `passing` (all if null) have each value, by code, counting only rows that meet `conditions` and,
-   * with `moments`, that happened then. A flight with two landings on one runway counts once. Empty for numbers and times.
+   * How many flights of `passing` (all if null) have each value, by the codes of `coded`, counting only rows that meet
+   * `conditions` and, with `moments`, that happened then. A flight with two landings on one runway counts once.
    */
   counts(
     column: string,
@@ -249,8 +274,8 @@ export interface AttributeTable {
   ): Uint32Array;
   /** Whether a column says when each row happened, see `ColumnInfo.event`. */
   readonly hasMoments: boolean;
-  /** 1 for each flight with a row that happened then; without `moments`, with any row. */
-  flightsWithRow(moments?: Moments | null): Uint8Array;
+  /** 1 for each flight with a row that happened then and meets all `conditions`; without them, with any row. */
+  flightsWithRow(moments?: Moments | null, conditions?: Record<string, ColumnCondition>): Uint8Array;
 }
 
 // ---------------------------------------------------------------- export
@@ -268,6 +293,20 @@ export interface ExportRequest {
   wholeFlights: boolean;
   /** Why these flights were chosen, in words, for whoever reads the files. */
   filters: string[];
+  /** Only flights with a value in all these label columns, and the values as columns of the files. */
+  labels?: ExportedLabels;
+}
+
+export interface ExportedLabels {
+  /** Name of the label set, and ids of its columns; null for all that are not hidden. */
+  set: string;
+  columns: string[] | null;
+  /** Only values on which two people or a decision agree. */
+  checked: boolean;
+  /** Also values from a label for a longer or shorter flight. */
+  carried: boolean;
+  /** Without the names of the people. */
+  anonymous: boolean;
 }
 
 export interface ExportPreview {
@@ -281,6 +320,15 @@ export interface ExportPreview {
   redistributable: boolean;
   /** Sources, licences and what follows from them. The first one says whether the data may be passed on. */
   licence: string[];
+  /** Flights that pass the filters and are left out for their labels; null without labels. */
+  withoutLabels: number | null;
+  /**
+   * For each label column of the export, how many of the flights that pass the filters have no value that counts, by reason:
+   * `none` (nobody has given a label), `rule` (only a rule has), `differ`, `unclear`, `carried` (it is about a longer or
+   * shorter flight), `one` (only one person), `together` (several agree, but at most one of them has labelled exactly this
+   * flight) and `other` (a value here, but not in another column). Null without labels.
+   */
+  labelColumns: { column: string; withoutValue: Record<string, number> }[] | null;
 }
 
 // ---------------------------------------------------------------- import from the page

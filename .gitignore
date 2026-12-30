@@ -12,4 +12,5 @@ packages/visualizair-server/src/visualizair_server/static/
 # Folders of compose.yaml
 /recordings/
 /plugins/
+/labels/
 .env

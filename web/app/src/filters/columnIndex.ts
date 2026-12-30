@@ -51,28 +51,73 @@ export function countValues(index: ColumnIndex, mask: Uint8Array | null): Uint32
 
 /** Columns of the engine that make sense as a list of values to tick. */
 const CATEGORIES = ['kind', 'typecode', 'start_reason', 'end_reason', 'origin', 'destination'];
-/** Columns of the engine with a range to type in. */
+/** Columns of the engine with a range to type in, that are always there. */
 const RANGES = ['altitude_min_m', 'altitude_max_m', 'duration_s', 'distance_km'];
-/** More different values than this in a column of the source are names or notes, not categories. */
-const MOST_VALUES = 500;
+/**
+ * More different values than this in a column of the source are names or notes, not categories. As in the engine
+ * (plugins/points.py).
+ */
+export const MOST_VALUES = 500;
+/** More different numbers than this are measurements and not kinds of something. */
+export const MOST_NUMBERS = 12;
 
 export interface FilterColumns {
   categories: string[];
   ranges: string[];
+  /** All others that hold a value. They are filters as well, for those who ask for them. */
+  others: string[];
+  /** Without any value in the whole recording. */
+  empty: string[];
 }
 
-/** Which columns are offered as filters. Columns with a single value or none are left out: they filter nothing. */
+/** What people look for first in the long list of others. After them come the columns of the source, then the rest. */
+const FIRST = ['callsign', 'icao24', 'registration', ...CATEGORIES];
+
+/** Which columns are offered as filters from the start: those that can filter something, and have few values or a range. */
 export function filterColumns(flights: FlightTable, extras: string[]): FilterColumns {
   const categories = CATEGORIES.filter((column) => (columnIndex(flights, column)?.values.length ?? 0) > 1);
   const ranges = RANGES.filter((column) => flights.column(column) !== null);
   for (const column of extras) {
-    const index = columnIndex(flights, column);
-    if (!index || index.values.length < 2) continue;
-    const numeric = ArrayBuffer.isView(flights.column(column));
-    if (numeric && index.values.length > 12) ranges.push(column);
-    else if (index.values.length <= MOST_VALUES) categories.push(column);
+    if (differentValues(flights, column, 1) < 2) continue;
+    const form = formOf(flights, column);
+    if (form === 'range') ranges.push(column);
+    else if (form === 'values') categories.push(column);
   }
-  return { categories, ranges };
+  const offered = new Set([...categories, ...ranges]);
+  const left = [...new Set([...FIRST, ...extras, ...flights.columns])].filter(
+    (column) => !offered.has(column) && flights.column(column) !== null,
+  );
+  const others = left.filter((column) => hasValue(flights, column));
+  return { categories, ranges, others, empty: left.filter((column) => !others.includes(column)) };
+}
+
+/** How a column is filtered: values to tick, a field to search in very many of them, or a range of numbers or times. */
+export type Form = 'values' | 'search' | 'range';
+
+export function formOf(flights: FlightTable, column: string): Form {
+  if (ArrayBuffer.isView(flights.column(column)))
+    return differentValues(flights, column, MOST_NUMBERS) > MOST_NUMBERS ? 'range' : 'values';
+  return differentValues(flights, column, MOST_VALUES) > MOST_VALUES ? 'search' : 'values';
+}
+
+/** How many different values there are, missing ones as one; `most` + 1 for more than `most`. It stops there. */
+function differentValues(flights: FlightTable, column: string, most: number): number {
+  const data = flights.column(column);
+  const found = new Set<Value>();
+  for (let i = 0; data && i < flights.length && found.size <= most; i++) {
+    const value = data[i] ?? null;
+    found.add(value !== value || value === '' ? null : value);
+  }
+  return found.size;
+}
+
+function hasValue(flights: FlightTable, column: string): boolean {
+  const data = flights.column(column);
+  for (let i = 0; data && i < flights.length; i++) {
+    const value = data[i] ?? null;
+    if (value === value && value !== null && value !== '') return true;
+  }
+  return false;
 }
 
 /** Adds or removes one value; returns null when nothing is ticked any more, which means "no condition". */

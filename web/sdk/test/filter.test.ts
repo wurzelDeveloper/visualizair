@@ -18,6 +18,8 @@ const all: FlightFilter = { text: '', columns: {}, attributes: {}, area: null, f
 const passing = (filter: Partial<FlightFilter>, ids: number[] | null = null): number[] =>
   [...visibleFlights(flights, { ...all, ...filter }, ids)].flatMap((flag, i) => (flag ? [i] : []));
 
+const indices = (flags: Uint8Array): number[] => [...flags].flatMap((flag, i) => (flag ? [i] : []));
+
 describe('visibleFlights', () => {
   it('passes everything without conditions', () => expect(passing({})).toEqual([0, 1, 2, 3]));
 
@@ -51,6 +53,38 @@ describe('visibleFlights', () => {
     expect(passing({ columns: { typecode: { in: [] } } })).toEqual([]);
   });
 
+  it('matches a text in one column by the same rules, with its spaces, and never "no value"', () => {
+    const texts = ['DLH 12', 'dlh 1', 'x DLH 12', '', null, 'a\nb', '*'];
+    const table = flightsOf({ note: texts, heavy: texts.map((_, i) => i > 2), n: texts.map((_, i) => i) });
+    const matching = (match: string, column = 'note') =>
+      indices(visibleFlights(table, { ...all, columns: { [column]: { match } } }, null));
+    expect(matching('lh 1')).toEqual([0, 1, 2]);
+    expect(matching('DLH 1*')).toEqual([0, 1]);
+    expect(matching('dlh 1')).toEqual([0, 1, 2]);
+    expect(matching('*2')).toEqual([0, 2]);
+    expect(matching('d*h*1*')).toEqual([0, 1]);
+    // Every part needs letters of its own.
+    expect(matching('dlh 1*1')).toEqual([]);
+    expect(matching('*')).toEqual([0, 1, 2, 5, 6]);
+    expect(matching('a*b')).toEqual([5]);
+    expect(matching('b*')).toEqual([]);
+    expect(matching('true', 'heavy')).toEqual([]);
+    expect(matching('1', 'n')).toEqual([]);
+  });
+
+  it('meets conditions of every form together', () => {
+    const columns = { callsign: { match: 'dlh*' }, typecode: { in: ['A320'] }, altitude_max_m: { max: 600 } };
+    expect(passing({ columns })).toEqual([3]);
+  });
+
+  it('is not kept busy by a text with many stars', () => {
+    const table = flightsOf({ note: Array.from({ length: 1000 }, () => 'a'.repeat(2000)) });
+    const begin = performance.now();
+    const columns = { note: { match: `${'*a'.repeat(140)}*b*c` } };
+    expect(indices(visibleFlights(table, { ...all, columns }, null))).toEqual([]);
+    expect(performance.now() - begin).toBeLessThan(atMost(500));
+  });
+
   it('applies ranges including their ends; a missing value is in no range', () => {
     expect(passing({ columns: { altitude_max_m: { min: 500, max: 3000 } } })).toEqual([1, 3]);
     expect(passing({ columns: { altitude_max_m: { min: 0 } } })).toEqual([0, 1, 3]);
@@ -76,9 +110,9 @@ describe('visibleFlights', () => {
     expect(range({ max: metres })).toBe('11110');
   });
 
-  it('shows nothing if a condition names a column that the dataset lacks', () => {
-    expect(passing({ columns: { unknown: { in: ['x'] } } })).toEqual([]);
-    expect(passing({ columns: { unknown: { in: [null] } } })).toEqual([0, 1, 2, 3]);
+  it('hides nothing by a column that the dataset lacks, as it is with tables', () => {
+    for (const condition of [{ in: ['x'] }, { in: [null] }, { match: 'x' }, { min: 1 }])
+      expect(passing({ columns: { unknown: condition } })).toEqual([0, 1, 2, 3]);
   });
 
   it('combines the area with the rest and ignores it until the server has answered', () => {

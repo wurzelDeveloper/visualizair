@@ -23,21 +23,23 @@ Docker Desktop yet, which is what you use on Windows and macOS.
 
 | In the container | What it is | How you give it |
 |---|---|---|
-| `/data` | everything that is kept: datasets, saved views, airspaces, results of analyses, keys for downloads, and what was open last with its filters | `-v vz-data:/data` |
+| `/data` | everything that is kept: datasets, saved views, airspaces, results of analyses, keys for downloads, what was open last with its filters, and labels unless there is a folder `/labels` | `-v vz-data:/data` |
 | `/import` | your recordings. The page offers this folder for imports | `-v "${HOME}/recordings:/import:ro"` |
 | `/plugins` | your plugins | `-v "${HOME}/visualizair-plugins:/plugins"` |
+| `/labels` | your [label sets](labels.md), if you want them outside the volume to copy, share or put into Git | `-v "${HOME}/labels:/labels"` |
 
 `vz-data` is a *volume*, a place that Docker manages. **Without `-v vz-data:/data` everything is gone when the container
 ends.**
 
-With all three folders, the command is:
+With all four folders, the command is:
 
 ```sh
-docker run --rm --name visualizair -p 127.0.0.1:8765:8765 -v vz-data:/data -v "${HOME}/recordings:/import:ro" -v "${HOME}/visualizair-plugins:/plugins" visualizair
+docker run --rm --name visualizair -p 127.0.0.1:8765:8765 -v vz-data:/data -v "${HOME}/recordings:/import:ro" -v "${HOME}/visualizair-plugins:/plugins" -v "${HOME}/labels:/labels" visualizair
 ```
 
 Create the folders on your computer before you start, because Docker on Linux would otherwise create them itself, and
-they would belong to the administrator.
+they would belong to the administrator. If the container cannot write into `/labels`, the start says so, new sets go to
+`/data`, and the sets in the folder can be seen but not changed.
 
 To take a dataset out of the volume, copy it while the page runs:
 
@@ -155,13 +157,14 @@ In that folder, `docker build -t my-visualizair .` builds the image. In the comm
 ```sh
 mkdir recordings
 mkdir plugins
+mkdir labels
 docker compose run --rm visualizair testdata example
 docker compose up
 ```
 
 **You see** the address in the lines that it prints, and Ctrl+C ends it. Compose takes the image `visualizair`, and
-builds it if there is none. It uses the same volume `vz-data` as the commands above, and the folders `recordings` and
-`plugins` in the repository, which Git ignores.
+builds it if there is none. It uses the same volume `vz-data` as the commands above, and the folders `recordings`,
+`plugins` and `labels` in the repository, which Git ignores.
 
 If you want other folders, another port or a fixed token, write them into a file `.env` beside `compose.yaml`, on
 Windows with folders such as `C:/Users/me/recordings`:
@@ -169,6 +172,7 @@ Windows with folders such as `C:/Users/me/recordings`:
 ```text
 VISUALIZAIR_RECORDINGS=/home/me/recordings
 VISUALIZAIR_PLUGINS=/home/me/visualizair-plugins
+VISUALIZAIR_LABEL_SETS=/home/me/labels
 VISUALIZAIR_PORT=9000
 VISUALIZAIR_TOKEN=change-this-to-your-own
 ```
@@ -176,7 +180,7 @@ VISUALIZAIR_TOKEN=change-this-to-your-own
 [Keys for downloads](#keys-for-downloads) from OpenSky can be in this file, too, as `OPENSKY_CLIENT_ID` and
 `OPENSKY_CLIENT_SECRET`. Git ignores it, but do not pass it on.
 
-**On Fedora, RHEL and others with [SELinux](#selinux)**, the container cannot read the two folders until you change one
+**On Fedora, RHEL and others with [SELinux](#selinux)**, the container cannot use these folders until you change one
 line in `compose.yaml`:
 
 ```yaml

@@ -83,6 +83,13 @@ class ImportOptions(BaseModel):
         "1 = every gap splits",
     )
     max_gap_s: float = Field(6 * 3600, gt=0, description="A longer gap always splits")
+    stop_s: float = Field(
+        120,
+        ge=0,
+        description="A landing splits if the aircraft then stays on the ground, or out of reception near it, for at least "
+        "this long before it departs again; 0 = never. It needs altitudes before and after the landing, and without an "
+        "on-ground flag the aircraft has to stand still or out of reception that long, because taxiing alone is no proof",
+    )
     line_gap_s: float = Field(120, gt=0, description="A longer hole inside a flight is not drawn as a line")
     include_vehicles: bool = False
     include_never_airborne: bool = True

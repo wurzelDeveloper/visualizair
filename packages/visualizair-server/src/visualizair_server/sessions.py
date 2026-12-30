@@ -10,13 +10,13 @@ import datetime as dt
 import hashlib
 import json
 import os
-import secrets
 import sys
 import unicodedata
 from pathlib import Path
 from typing import Any
 
 from visualizair import patient
+from visualizair.disk import make_private, write_beside
 from visualizair.plugins.folders import data_folder
 
 MAX_NAME = 80
@@ -90,31 +90,6 @@ def dataset_digest(dataset: Path) -> str:
 def settled(path: Path) -> Path:
     """Without "..", as a person would write it. Links stay as typed."""
     return path.resolve() if ".." in path.parts else path
-
-
-def make_private(folder: Path) -> None:
-    """What somebody looks at is nothing for the other users of the computer."""
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-
-
-def write_beside(file: Path, content: dict[str, Any]) -> None:
-    """Written beside it first, so that a full disk does not destroy the old file, and nobody reads half of the new one.
-
-    Not with ``tempfile``: on Windows it takes a missing right for a taken name, and tries thousands of others.
-    """
-    text = json.dumps(content, allow_nan=False)
-    new = file.with_name(f".{file.stem}-{secrets.token_hex(8)}.new")
-    try:
-        # Only for the user, wherever the folder is.
-        with open(
-            new, "x", encoding="ascii", opener=lambda name, flags: os.open(name, flags, 0o600)
-        ) as stream:
-            stream.write(text)
-        patient.replace(new, file)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            new.unlink(missing_ok=True)
-        raise
 
 
 def _key(dataset: Path) -> str:

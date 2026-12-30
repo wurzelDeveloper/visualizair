@@ -34,6 +34,11 @@ export function tableInfo(
   };
 }
 
+/** What a table of attributes says about itself, for rows that `resultTable` made. */
+export const aboutRows = ({ info }: ArrowResultTable, title = 'Cells') => ({
+  ...{ title, notes: [], columns: info.columns, info: null },
+});
+
 export const resultTable = (
   columns: Record<string, Values>,
   more?: Parameters<typeof tableInfo>[2],

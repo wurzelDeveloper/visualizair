@@ -12,6 +12,8 @@ import {
 } from './api.ts';
 import { Emitter } from './emitter.ts';
 import { visibleFlights } from './filter.ts';
+import { labelsPart } from './flightLabels/columns.ts';
+import { FlightLabels } from './flightLabels/flightLabels.ts';
 import { FlightLayers } from './flightLayers.ts';
 import { Hover } from './hover.ts';
 import { DEFAULT_BUDGET, Loader } from './loader.ts';
@@ -33,6 +35,7 @@ import {
   datasetDefaults,
   fitState,
   initialState,
+  isSameFlight,
   PITCH_3D,
   sameCamera,
 } from './state.ts';
@@ -42,6 +45,7 @@ import type {
   DatasetDetail,
   FlightDetail,
   FlightFilter,
+  FlightPaint,
   FlightTable,
   Moments,
   OpenDataset,
@@ -96,6 +100,7 @@ export class Viewer implements ViewerApi {
   readonly analyses: Analyses;
   readonly plugins: Plugins;
   readonly attributes: Attributes;
+  readonly flightLabels: FlightLabels;
   readonly aero: Aero;
   openWith: ViewerApi['openWith'] = null;
   insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -132,6 +137,8 @@ export class Viewer implements ViewerApi {
   private chunks: TrackChunk[] = [];
   private colors: Uint8Array = new Uint8Array();
   private ramp: TrackRamp | null = null;
+  /** What gave the tracks their colours, if that were labels. */
+  private painted: FlightPaint | null = null;
   /** The layers of results that give the tracks their colours now. */
   private tints: FlightTint[] = [];
   /** What the map shows. During playback the state follows this a few times per second. */
@@ -195,8 +202,20 @@ export class Viewer implements ViewerApi {
       // Also while a dataset opens: its filter asks for the tables at once.
       current: () => this.open,
       plugins: () => this.plugins.list,
+      labels: () => this.flightLabels.version,
       onSettled: () => this.open && this.applyFilter(),
       onError: (error, summary) => this.tell(error, summary),
+    });
+    this.flightLabels = new FlightLabels({
+      ...{ api, attributes: this.attributes },
+      current: () => this.open,
+      onChange: () => {
+        this.attributes.labelsChanged();
+        this.analyses.scopeChanged();
+      },
+    });
+    this.attributes.onChange(() => {
+      if (this.painted !== this.paint) this.color();
     });
     this.plugins = new Plugins({
       ...shared,
@@ -221,6 +240,7 @@ export class Viewer implements ViewerApi {
       style: () => this.look,
       attributes: this.attributes.table,
       moments: () => this.moments,
+      labels: () => this.flightLabels.version,
       plugins: () => this.plugins.list,
       custom: this.plugins,
       layerError: (id) => this.plugins.layerError(id),
@@ -271,11 +291,13 @@ export class Viewer implements ViewerApi {
         void this.reloadDatasets();
         void this.reloadPlugins();
         void this.aero.reload();
+        this.flightLabels.reconnected();
         if (this.open?.areaProblem) this.searchAgain();
       },
     );
     void this.reloadPlugins();
     void this.aero.reload();
+    void this.flightLabels.reload();
   }
 
   private onServer(event: ServerEvent): void {
@@ -291,6 +313,8 @@ export class Viewer implements ViewerApi {
         // Other data may have other borders under the same name.
         if (this.search && 'airspace' in this.search.area) this.searchAgain();
         return;
+      case 'labels':
+        return this.flightLabels.receive(event);
       case 'job':
         this.jobs.receive(event.job);
         return this.emitter.emit('job', event.job);
@@ -477,8 +501,12 @@ export class Viewer implements ViewerApi {
   }
 
   private showDataset(detail: DatasetDetail, flights: FlightTable, wanted: Partial<ViewerState>): void {
+    const last = this.open;
     this.closeDataset();
     const { state } = fitState(wanted, detail, flights);
+    // Other files of the same recording may number its flights in another way.
+    if (last?.detail.id === detail.id && last.detail.version !== detail.version)
+      state.selection = state.selection?.filter((id) => isSameFlight(id, last.flights, flights));
     const old = this.store.get();
     const view = state.view ?? old.view;
     const flat = view.mode === '2d';
@@ -561,6 +589,8 @@ export class Viewer implements ViewerApi {
     this.search = null;
     this.open = null;
     this.attributes.clear();
+    this.flightLabels.closed();
+    this.painted = null;
     this.spans = null;
     this.shownNow = null;
     this.onMapNow = 0;
@@ -617,7 +647,7 @@ export class Viewer implements ViewerApi {
     }
     if (changed.has('recurring')) this.followWindow();
     if (changed.has('selection')) {
-      this.paint();
+      this.color();
       this.loadDetails();
     }
     if (changed.has('style')) this.restyle();
@@ -742,12 +772,15 @@ export class Viewer implements ViewerApi {
     const { filter, altitude } = this.store.get();
     const { attributes } = this;
     const { moments } = this;
+    // Whoever filters by what others have said knows it of every flight on the map.
+    for (const [name, wanted] of Object.entries(filter.attributes))
+      if ('columns' in wanted && Object.keys(wanted.columns).length > 0) this.flightLabels.saw(name);
     this.appliedMoments = moments;
     const visible = visibleFlights(open.flights, filter, open.areaIds, altitude, attributes.table, moments);
     const visibleCount = visible.reduce((sum, flag) => sum + flag, 0);
     this.open = { ...open, visible, visibleCount, loadingAttributes: attributes.waiting() };
     if (this.hovered !== null && visible[this.hovered] === 0) this.hover.leave();
-    this.paint();
+    this.color();
     this.emitter.emit('filtered', this.open);
     this.analyses.scopeChanged();
   }
@@ -838,14 +871,24 @@ export class Viewer implements ViewerApi {
 
   private restyle(): void {
     this.ramp = trackRamp(this.look, this.store.get().style, this.open?.flights ?? null);
-    this.paint();
+    this.color();
+  }
+
+  get paint(): FlightPaint | null {
+    const { color } = trackLook(this.look, this.store.get().style);
+    const isLabel = typeof color !== 'string' && labelsPart(color.by) !== null;
+    return isLabel ? this.flightLabels.paint(color.by, this.look) : null;
   }
 
   /** One colour per flight, from style, filter and selection. */
-  private paint(): void {
+  private color(): void {
     if (this.open) {
       const { flights, visible } = this.open;
-      this.colors = flightColors(this.look, this.store.get().style, flights, visible, this.selected());
+      const { paint } = this;
+      this.painted = paint;
+      if (paint) this.flightLabels.saw(paint.by);
+      const { style } = this.store.get();
+      this.colors = flightColors(this.look, style, flights, visible, this.selected(), paint);
       this.tint(this.colors, flights);
       this.countSoon();
     }
@@ -873,7 +916,7 @@ export class Viewer implements ViewerApi {
 
   private onPlugins(what: 'list' | 'layers' | 'tracks'): void {
     if (this.destroyed) return;
-    if (what === 'tracks') return this.paint();
+    if (what === 'tracks') return this.color();
     if (what === 'list') this.attributes.pluginsChanged();
     this.analyses.refresh();
     this.redraw();
@@ -886,7 +929,7 @@ export class Viewer implements ViewerApi {
     );
     const isNew = tints.length !== this.tints.length || tints.some((tint, i) => tint !== this.tints[i]);
     this.tints = tints;
-    if (isNew) this.paint();
+    if (isNew) this.color();
     else this.redraw();
   }
 
@@ -1234,6 +1277,7 @@ export class Viewer implements ViewerApi {
     this.closeDataset();
     this.analyses.destroy();
     this.attributes.destroy();
+    this.flightLabels.destroy();
     this.aero.destroy();
     this.plugins.destroy();
     this.stage?.destroy();

@@ -28,9 +28,11 @@ class Events:
 
     def __init__(self) -> None:
         self._open: dict[WebSocket, asyncio.Queue[dict[str, Any]]] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     async def listen(self, socket: WebSocket) -> None:
         await socket.accept()
+        self._loop = asyncio.get_running_loop()
         self._open[socket] = waiting = asyncio.Queue(MAX_WAITING)
         sending = asyncio.create_task(_pass_on(waiting, socket))
         try:
@@ -53,6 +55,11 @@ class Events:
             ):  # asleep, for example in a background tab; it asks again when it wakes up
                 del self._open[socket]
 
+    def send_from_thread(self, message: dict[str, Any]) -> None:
+        if self._loop:  # else no page was ever open
+            with contextlib.suppress(RuntimeError):  # the server has just ended
+                self._loop.call_soon_threadsafe(self.send, message)
+
 
 async def _pass_on(waiting: asyncio.Queue[dict[str, Any]], socket: WebSocket) -> None:
     with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # it has just gone
@@ -66,6 +73,7 @@ async def watch(
     style_file: Callable[[], Path],
     look_at_plugins: Callable[[], Awaitable[None]],
     look_at_aero: Callable[[], Awaitable[None]],
+    look_at_labels: Callable[[], None],
 ) -> None:
     """Runs until it is cancelled."""
     style = _state(style_file())
@@ -93,6 +101,7 @@ async def watch(
         tasks.create_task(_repeat(DATASET_INTERVAL, look_at_datasets))
         tasks.create_task(_repeat(PLUGIN_INTERVAL, look_at_plugins))
         tasks.create_task(_repeat(DATASET_INTERVAL, look_at_aero))
+        tasks.create_task(_repeat(DATASET_INTERVAL, lambda: asyncio.to_thread(look_at_labels)))
 
 
 async def _repeat(interval: float, look: Callable[[], Awaitable[None]]) -> None:

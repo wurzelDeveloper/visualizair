@@ -1,5 +1,6 @@
 import { DEFAULT_AERO, POINT_KINDS, PROCEDURE_KINDS } from './aero/kinds.ts';
 import type { AeroView, AirspaceRef, ProcedureRef } from './aero/types.ts';
+import { ownerOf } from './plugin/names.ts';
 import type { ShownAnalysis } from './plugin/types.ts';
 import type {
   Camera,
@@ -209,7 +210,7 @@ function attributes(value: unknown): FlightFilter['attributes'] {
   const tables = isObject(value) ? Object.entries(value).slice(0, MAX_COLUMNS) : [];
   return Object.fromEntries(
     tables.flatMap(([name, entry]): [string, FlightFilter['attributes'][string]][] => {
-      if (!isPluginPart(name) || !isObject(entry)) return [];
+      if (ownerOf(name) === null || !isObject(entry)) return [];
       if (entry.none === true) return [[name, { none: true }]];
       const columns = conditions(entry.columns);
       // If none of its conditions can be read, the filter is a different one and better left out.
@@ -224,6 +225,9 @@ function condition(value: unknown): ColumnCondition | undefined {
   if (!isObject(value)) return undefined;
   if (Array.isArray(value.in))
     return value.in.length <= MAX_VALUES && value.in.every(isScalar) ? { in: value.in } : undefined;
+  // Cut off, a text would find something else.
+  if (typeof value.match === 'string')
+    return value.match !== '' && value.match.length <= MAX_TEXT ? { match: value.match } : undefined;
   const { min, max } = value;
   if (!isNumber(min) && !isNumber(max)) return undefined;
   return { ...(isNumber(min) && { min }), ...(isNumber(max) && { max }) };
@@ -302,7 +306,7 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 
 /** "density.map" */
 const isPluginPart = (value: unknown): value is string =>
-  typeof value === 'string' && value.length <= MAX_TEXT && /^[\w-]+\.[\w-]+$/.test(value);
+  typeof value === 'string' && ownerOf(value) === 'plugin';
 
 function analyses(value: unknown): ShownAnalysis[] | undefined {
   if (!Array.isArray(value)) return undefined;

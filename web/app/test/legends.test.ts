@@ -71,7 +71,7 @@ describe('the caption of a picture', () => {
       attributes: [],
       analyses: [
         {
-          ...{ id: 'map', title: '', description: '' },
+          ...{ id: 'map', title: '', description: '', labels: false },
           parameters: {
             properties: {
               width_km: { type: 'number', title: 'Cell width [km]', default: 5 },
@@ -92,7 +92,7 @@ describe('the caption of a picture', () => {
     }) as unknown as ShownResult['result'];
   const current = {
     detail: day as OpenDataset['detail'],
-    flights: { kind: () => null } as unknown as OpenDataset['flights'],
+    flights: { kind: () => null, column: () => [] } as unknown as OpenDataset['flights'],
     areaProblem: null,
   };
   const attributes = {

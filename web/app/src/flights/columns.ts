@@ -1,4 +1,4 @@
-import type { FlightTable } from '@visualizair/sdk';
+import type { FlightTable, LabelKind } from '@visualizair/sdk';
 import { columnLabel } from '../format';
 import { DAY } from '../time';
 import type { VirtualColumn } from '../ui/VirtualTable';
@@ -55,6 +55,21 @@ export function tableColumn(flights: FlightTable, key: string, days: boolean): V
     label: columnLabel(key),
     head: SHORT_LABELS[key],
   };
+}
+
+/** A column of labels. It is as wide as most values need, because these come only later. */
+export const labelColumn = (
+  key: string,
+  { title, kind }: { title: string; kind: LabelKind },
+): VirtualColumn => ({
+  ...{ key, label: title, numeric: kind === 'number', largestFirst: kind === 'number' },
+  width: kind === 'text' || kind === 'choices' ? 160 : 100,
+});
+
+/** Labels stand right beside the name of the flight, where they are in sight without scrolling to the side. */
+export function withLabels(columns: readonly string[], labels: readonly string[]): string[] {
+  const at = columns.indexOf('callsign') + 1;
+  return [...columns.slice(0, at), ...labels, ...columns.slice(at)];
 }
 
 const HIDDEN = ['n_points_5s', 'n_points_30s', 'track_key'];

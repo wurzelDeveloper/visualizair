@@ -5,6 +5,7 @@ import { ResultLegends } from '../analyses/ResultLegends';
 import { Legend } from '../colour/Legend';
 import type { Look } from '../colour/useLook';
 import { useShown } from '../filters/FlightCount';
+import { useAttributes } from '../filters/useAttributes';
 import { useCorner, usePlace, useServices, useStateKey, useViewerEvent } from '../hooks';
 import { Attribution } from './Attribution';
 import { EmptyMap } from './EmptyMap';
@@ -65,10 +66,13 @@ function LegendOnMap({ answer, look, current }: LegendOnMapProps) {
   const overrides = useStateKey('style');
   const { flights } = current;
   const shown = useShown();
+  // Labels come and change without any change of the look.
+  useAttributes();
+  const { paint } = viewer;
   const model = useMemo(
-    () => answer && legend(answer[viewer.mode], overrides, flights, shown),
+    () => answer && legend(answer[viewer.mode], overrides, flights, shown, paint),
     // `look` stands for the mode.
-    [answer, viewer, look, overrides, flights, shown],
+    [answer, viewer, look, overrides, flights, shown, paint],
   );
   return model && <Legend model={model} current={current} />;
 }

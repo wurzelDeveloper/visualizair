@@ -2,15 +2,22 @@ import type { Api } from '../api.ts';
 import { isAbort } from '../api.ts';
 import type { OpenDataset } from '../types.ts';
 import { LoadedAttributes } from './attributeTable.ts';
+import { attributesOfPoints } from './points.ts';
+import { readsLabels } from './readsLabels.ts';
 import { AnalysisError, type JobAnswers, runJob } from './run.ts';
-import type { AttributesApi, AttributesInfo, AttributesState, PluginInfo } from './types.ts';
+import type { AttributesApi, AttributesState, ListedAttributes, PluginInfo } from './types.ts';
+
+/** One label often follows another. What reads labels is calculated again after a rest of so long. */
+const REST_MS = 1500;
 
 export interface AttributesParts extends JobAnswers {
   api: JobAnswers['api'] & Pick<Api, 'startAttributes'>;
   /** The open dataset, or null. */
   current(): Pick<OpenDataset, 'detail' | 'flights'> | null;
   plugins(): readonly PluginInfo[];
-  /** A table that the filter uses has come, or will not come. */
+  /** The versions of all label sets as one text; null until they are known. */
+  labels?(): string | null;
+  /** A table that the filter uses has come, will not come, or is out of date. */
   onSettled(): void;
   onError(error: unknown, summary: string): void;
 }
@@ -20,9 +27,18 @@ interface Entry {
   running: { controller: AbortController; table: Promise<LoadedAttributes> } | null;
   /** Of the plugin when the calculation began; null if the list of plugins was not there yet. */
   version: string | null;
+  /** Of the labels at that moment, in the same way. */
+  labels: string | null;
 }
 
-type Listed = AttributesInfo & { name: string; plugin: string };
+/** Tables that neither a plugin nor the server calculates, such as labels. */
+export interface AttributesSource {
+  /** What stands before the first dot of the names. */
+  readonly owner: string;
+  /** For the open recording. The same array until `sourceChanged`. */
+  list(): readonly ListedAttributes[];
+  load(name: string, signal: AbortSignal): Promise<LoadedAttributes>;
+}
 
 const OFF: Entry['state'] = { status: 'off', progress: 0, text: '', error: null, table: null };
 
@@ -33,21 +49,50 @@ export class Attributes implements AttributesApi {
   private readonly listeners = new Set<() => void>();
   /** Names that the filter uses. */
   private needed: readonly string[] = [];
-  private listed: { plugins: readonly PluginInfo[]; list: readonly Listed[] } = { plugins: [], list: [] };
+  private readonly sources = new Map<string, AttributesSource>();
+  /** Until nobody has labelled for a moment. */
+  private rest: ReturnType<typeof setTimeout> | undefined;
+  /** The list, and from what it was made. */
+  private listed: { parts: readonly unknown[]; list: readonly ListedAttributes[] } = { parts: [], list: [] };
 
   constructor(parts: AttributesParts) {
     this.parts = parts;
   }
 
-  get list(): readonly Listed[] {
+  get list(): readonly ListedAttributes[] {
     const plugins = this.parts.plugins();
-    if (this.listed.plugins !== plugins) {
-      const list = plugins.flatMap((plugin) =>
+    const detail = this.parts.current()?.detail ?? null;
+    const others = [...this.sources.values()].map((source) => source.list());
+    const parts = [plugins, detail, ...others];
+    if (parts.length !== this.listed.parts.length || parts.some((part, i) => part !== this.listed.parts[i])) {
+      const ofPlugins = plugins.flatMap((plugin) =>
         plugin.attributes.map((info) => ({ ...info, name: `${plugin.id}.${info.id}`, plugin: plugin.id })),
       );
-      this.listed = { plugins, list };
+      const list = [...ofPlugins, ...(detail ? attributesOfPoints(detail) : []), ...others.flat()];
+      this.listed = { parts, list };
     }
     return this.listed.list;
+  }
+
+  addSource(source: AttributesSource): void {
+    this.sources.set(source.owner, source);
+    this.sourceChanged(source.owner);
+  }
+
+  /** Its list is another one. What the filter needs and could not be found before is looked for again. */
+  sourceChanged(owner: string): void {
+    for (const name of this.needed) {
+      const isListed = ownerPart(name) === owner && this.list.some((entry) => entry.name === name);
+      if (isListed && this.state(name).status === 'failed') this.loadForFilter(name);
+    }
+    this.publish();
+  }
+
+  /** Puts a changed table in the place of the old one, without a moment in between in which nothing is there. */
+  replace(name: string, table: LoadedAttributes): void {
+    const entry = this.entryOf(name);
+    stop(entry);
+    this.settle(name, entry, { ...OFF, status: 'ready', progress: 1, table });
   }
 
   state(name: string): Entry['state'] {
@@ -90,19 +135,17 @@ export class Attributes implements AttributesApi {
     }
   }
 
-  /** Names that the filter uses and whose first table is on its way. */
+  /** Names that the filter uses and whose table is on its way, also in the place of one that is out of date. */
   waiting(): string[] {
-    return this.needed.filter((name) => {
-      const { status, table } = this.state(name);
-      return status === 'loading' && table === null;
-    });
+    return this.needed.filter((name) => this.state(name).status === 'loading');
   }
 
   /** Another list of plugins: a new version may calculate something else. */
   pluginsChanged(): void {
     const plugins = this.parts.plugins();
+    let isWaiting = false;
     for (const [name, entry] of [...this.entries]) {
-      const version = plugins.find(({ id }) => id === pluginOf(name))?.version ?? null;
+      const version = plugins.find(({ id }) => id === ownerPart(name))?.version ?? null;
       // A plugin that has disappeared leaves the table that it made: that is still right for this recording.
       if (version === null || version === entry.version) continue;
       if (entry.version === null) {
@@ -111,14 +154,45 @@ export class Attributes implements AttributesApi {
       }
       const isWanted = entry.running !== null || this.needed.includes(name);
       stop(entry);
+      isWaiting ||= isWanted;
       if (isWanted) this.loadForFilter(name);
       else this.entries.delete(name);
     }
     this.publish();
+    // Whoever exports or calculates now has to wait for them.
+    if (isWaiting) this.parts.onSettled();
+  }
+
+  /** Somebody has labelled: tables that read labels are out of date. Until the new ones come, the filter uses the old ones. */
+  labelsChanged(): void {
+    const labels = this.parts.labels?.() ?? null;
+    if (labels === null) return;
+    const plugins = this.parts.plugins();
+    let isChanged = false;
+    for (const [name, entry] of [...this.entries]) {
+      const before = entry.labels;
+      if (before === labels || !readsLabels(plugins, ownerPart(name))) continue;
+      entry.labels = labels;
+      if (before === null) continue;
+      isChanged = true;
+      const isWanted = entry.state.status === 'loading' || this.needed.includes(name);
+      stop(entry);
+      if (isWanted) entry.state = { ...OFF, status: 'loading', table: entry.state.table };
+      else this.entries.delete(name);
+    }
+    if (!isChanged) return;
+    this.publish();
+    this.parts.onSettled();
+    clearTimeout(this.rest);
+    this.rest = setTimeout(() => {
+      for (const [name, { state, running }] of [...this.entries])
+        if (state.status === 'loading' && !running) this.loadForFilter(name);
+    }, REST_MS);
   }
 
   /** The dataset closes. The tables number the flights of that one. */
   clear(): void {
+    clearTimeout(this.rest);
     for (const entry of this.entries.values()) stop(entry);
     this.entries.clear();
     this.needed = [];
@@ -142,9 +216,9 @@ export class Attributes implements AttributesApi {
   private start(name: string): Promise<LoadedAttributes> {
     const open = this.parts.current();
     if (!open) return Promise.reject(new Error('No dataset is open'));
-    const entry = this.entries.get(name) ?? { state: OFF, running: null, version: null };
-    this.entries.set(name, entry);
-    entry.version = this.parts.plugins().find(({ id }) => id === pluginOf(name))?.version ?? null;
+    const entry = this.entryOf(name);
+    entry.labels = this.parts.labels?.() ?? null;
+    entry.version = this.parts.plugins().find(({ id }) => id === ownerPart(name))?.version ?? null;
     const controller = new AbortController();
     const running = { controller, table: this.calculate(name, entry, open, controller.signal) };
     entry.running = running;
@@ -168,6 +242,12 @@ export class Attributes implements AttributesApi {
     { detail, flights }: Pick<OpenDataset, 'detail' | 'flights'>,
     signal: AbortSignal,
   ): Promise<LoadedAttributes> {
+    const source = this.sources.get(ownerPart(name));
+    if (source) {
+      const table = await source.load(name, signal);
+      signal.throwIfAborted();
+      return table;
+    }
     const { api } = this.parts;
     const result = await runJob(
       this.parts,
@@ -184,10 +264,17 @@ export class Attributes implements AttributesApi {
     if (info.datasetVersion !== detail.version) {
       throw new AnalysisError('The recording has changed. Open it again', null);
     }
-    const source = await result.table(first.name);
+    const rows = await result.table(first.name);
     signal.throwIfAborted();
     if (first.truncated) throw new AnalysisError('The table has too many rows for the page', null);
-    return new LoadedAttributes(info, source, flights);
+    const { title, notes } = info;
+    return new LoadedAttributes({ title, notes, columns: first.columns, info }, rows, flights);
+  }
+
+  private entryOf(name: string): Entry {
+    let entry = this.entries.get(name);
+    if (!entry) this.entries.set(name, (entry = { state: OFF, running: null, version: null, labels: null }));
+    return entry;
   }
 
   private settle(name: string, entry: Entry, state: Entry['state']): void {
@@ -216,7 +303,8 @@ function stop(entry: Entry): void {
   entry.running = null;
 }
 
-const pluginOf = (name: string): string => name.split('.')[0]!;
+/** The id of the plugin, "points", or the owner of a source. */
+const ownerPart = (name: string): string => name.split('.')[0]!;
 
 function explained(error: unknown): NonNullable<AttributesState['error']> {
   const message = error instanceof Error ? error.message : String(error);

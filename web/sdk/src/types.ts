@@ -7,6 +7,7 @@
 import type { Table } from 'apache-arrow';
 import type { Level } from '@visualizair/tracks';
 import type { AeroApi, AeroView, AirspaceRef, Procedure } from './aero/types.ts';
+import type { FlightLabelsApi } from './flightLabels/types.ts';
 import type {
   AnalysesApi,
   AttributesApi,
@@ -97,7 +98,14 @@ export type Range = [min: number | null, max: number | null];
 
 export type ColumnCondition =
   /** One of these values; null stands for "no value". */
-  { in: (string | number | boolean | null)[] } | { min?: number; max?: number };
+  | { in: (string | number | boolean | null)[] }
+  /** Numbers, and moments in seconds since 1970. Both ends belong to it. */
+  | { min?: number; max?: number }
+  /**
+   * Texts that contain this one, whatever the case. With `*` it describes the whole value: "dlh*" are those that start with
+   * "dlh". Spaces belong to it. Neither numbers nor "no value" ever match.
+   */
+  | { match: string };
 
 export interface FlightFilter {
   /** Searched in callsign, registration, address, type. Words are combined with "and"; `*` stands for any text. */
@@ -106,7 +114,8 @@ export interface FlightFilter {
   /** Flights that cross this area. A closed ring is not repeated: the last corner connects to the first. */
   area: { polygon: [lon: number, lat: number][] } | { airspace: AirspaceRef } | null;
   /**
-   * By name of the attributes ("airports.runways"). A flight passes if one of its rows meets all conditions: "landing"
+   * By name of the table: "airports.runways" of a plugin, "points.squawk" of the positions, "labels.<set>.<column>". A
+   * flight passes if one of its rows meets all conditions: "landing"
    * and "25L" have to belong to the same movement. `none`: flights without any row.
    */
   attributes: Record<string, { columns: Record<string, ColumnCondition> } | { none: true }>;
@@ -241,6 +250,47 @@ export interface ResolvedScale {
   missing: string;
 }
 
+/** What the legend has to show. All texts are plain text; never insert them as HTML. */
+export interface LegendModel {
+  /** The variable or column that gives the colour; null if all tracks have one colour. */
+  by: string | null;
+  title: string;
+  /** Unit of the tick labels; empty if there is none. */
+  unit: string;
+  /** A bar of 256 colours, for numbers. */
+  ramp: { colors: string[]; ticks: LegendTick[] } | null;
+  /** One line per colour, for values of a column or a single colour. */
+  entries: LegendEntry[];
+  /** For flights or points without a value. */
+  missing: LegendEntry | null;
+  /** The rules that apply to at least one flight of the recording, in the order of the file. */
+  rules: LegendEntry[];
+}
+
+/** Colours that come from something else than the flights themselves, such as labels. */
+export interface FlightPaint {
+  /** What `StyleOverrides` name as the source of the colour. */
+  by: string;
+  /** 0xrrggbb by flight index. */
+  colors: Int32Array;
+  legend(visible: Uint8Array | null): Omit<LegendModel, 'rules'>;
+}
+
+export interface LegendEntry {
+  label: string;
+  /** Null if a rule changes only the opacity or hides flights. */
+  color: string | null;
+  /** Of the flights that were passed to `legend` as visible; null if not counted. */
+  count: number | null;
+  hidden: boolean;
+}
+
+export interface LegendTick {
+  /** 0 is the first colour, 1 the last. */
+  at: number;
+  label: string;
+}
+
 export interface TrackRule {
   when: Record<string, RuleCondition>;
   color?: string;
@@ -372,7 +422,7 @@ export interface OpenDataset {
   searching: boolean;
   /**
    * Names of the attributes that the filter needs and that are still on their way. Until then their conditions hide
-   * nothing. Why one could not be loaded says `viewer.attributes.state`.
+   * nothing, or what they hid before the table went out of date, and no analysis starts. Why one could not be loaded says `viewer.attributes.state`.
    */
   loadingAttributes: readonly string[];
   /** Null until it has been loaded, which happens after the dataset is shown. */
@@ -451,6 +501,9 @@ export interface ViewerApi {
   readonly plugins: PluginsApi;
   readonly jobs: JobsApi;
   readonly attributes: AttributesApi;
+  readonly flightLabels: FlightLabelsApi;
+  /** For `legend`: the colours that labels give to the flights; null if the colours come from something else. */
+  readonly paint: FlightPaint | null;
   readonly aero: AeroApi;
   on<K extends keyof ViewerEvents>(event: K, listener: (value: ViewerEvents[K]) => void): () => void;
   /**

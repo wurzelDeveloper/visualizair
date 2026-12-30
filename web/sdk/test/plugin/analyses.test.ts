@@ -40,7 +40,11 @@ const infoOf = (id: string, more: Partial<ResultInfo> = {}): ResultInfo => ({
 });
 
 /** The controller with a server that does what the test says. */
-function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters = {} } = {}) {
+function setup({
+  results = {} as Record<string, Partial<ResultInfo>>,
+  parameters = {},
+  readsLabels = false,
+} = {}) {
   const flights = flightsOf({ flight_id: [10, 20, 30, 40], callsign: ['A', 'B', 'C', 'D'] });
   const store = createStore<ViewerState>({
     ...initialState(),
@@ -49,7 +53,7 @@ function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters
   let plugins: PluginInfo[] = [
     {
       ...{ id: 'test', title: 'Test', description: '', version: 'p1', bundled: false, web: null },
-      analyses: [{ id: 'cells', title: 'Cells', description: '', parameters }],
+      analyses: [{ id: 'cells', title: 'Cells', description: '', parameters, labels: readsLabels }],
       attributes: [],
     },
   ];
@@ -86,12 +90,14 @@ function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters
   };
   const jobs = new Jobs(api);
   const errors: unknown[] = [];
+  let labels: string | null = null;
   const ended: string[] = [];
   const reveal = vi.fn();
   const analyses = new Analyses({
     ...{ api, jobs, store, plugins: () => plugins, current: () => open, style: () => style },
     attributes: () => null,
     moments: () => null,
+    labels: () => labels,
     custom: { draw: () => [], end: ({ id }) => ended.push(id) },
     layerError: () => null,
     openDataset: async (id) => {
@@ -120,6 +126,10 @@ function setup({ results = {} as Record<string, Partial<ResultInfo>>, parameters
     /** The airspace of the filter is gone, or there again. */
     setAreaProblem: (areaProblem: string | null) => {
       open = { ...open!, areaProblem };
+      analyses.scopeChanged();
+    },
+    changeLabels: (version: string) => {
+      labels = version;
       analyses.scopeChanged();
     },
     changePlugin: (version: string) => {
@@ -523,5 +533,27 @@ describe('results and datasets', () => {
     await analyses.showStored('mine');
     expect(errors).toHaveLength(1);
     expect(analyses.list).toEqual([]);
+  });
+});
+
+describe('labels of flights', () => {
+  const made = async (readsLabels: boolean) => {
+    const page = setup({ readsLabels });
+    page.analyses.run('test.cells');
+    await page.settle();
+    await page.finish('job1');
+    // Until the sets are known, nobody can say that they have changed.
+    page.changeLabels('one');
+    expect(page.shown().stale).toBe(false);
+    page.analyses.again('test.cells');
+    await page.settle();
+    await page.finish('job2');
+    page.changeLabels('two');
+    return page.shown().stale;
+  };
+
+  it('put a result out of date if the analysis can read them, and only then', async () => {
+    expect(await made(true)).toBe(true);
+    expect(await made(false)).toBe(false);
   });
 });

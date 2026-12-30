@@ -19,7 +19,7 @@ interface RangeFieldsProps {
 /** The limits of a column of numbers or moments, to type in. */
 export function RangeFields({ label, unit, factor = 1, kind, condition, day, onChange }: RangeFieldsProps) {
   const read = (side: 'min' | 'max') => {
-    const value = condition && !('in' in condition) ? condition[side] : undefined;
+    const value = condition && !('in' in condition || 'match' in condition) ? condition[side] : undefined;
     if (value === undefined) return null;
     return kind ? value : Math.round(value * factor * 100) / 100;
   };

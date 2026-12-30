@@ -8,6 +8,7 @@ from pathlib import Path
 from .define import check_id
 from .errors import PluginError
 from .folders import plugins_folder
+from .names import check_not_built_in
 
 #: The template is a plugin itself, so that its files can be tested and edited as they are.
 _ID, _TITLE = "my-plugin", "My plugin"
@@ -17,6 +18,7 @@ _NOT_COPIED = {"node_modules", "__pycache__"}
 def create_plugin(id: str, folder: Path | None = None, typescript: bool = False) -> Path:
     """Create the folder ``id`` with a working example in ``folder``, by default where the user's plugins are."""
     check_id(id, "a plugin")
+    check_not_built_in(id)
     target = (folder or plugins_folder()).expanduser().absolute() / id
     if target.exists():
         raise PluginError(f"{target} already exists. Choose another name, or remove it")

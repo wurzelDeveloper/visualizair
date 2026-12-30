@@ -27,7 +27,7 @@ from .models import ResultInfo
 MAX_BYTES = 2_000_000_000
 #: A folder that is still not finished after so many seconds belongs to a server that was killed.
 ABANDONED_SECONDS = 24 * 3600
-#: Of an analysis in the page a checksum, of a notebook a random number.
+#: Of an analysis in the page a checksum, of a notebook a random number, also if labels were written during an analysis.
 _ID = re.compile(r"[0-9a-f]{32}|[0-9a-f]{64}")
 _WORK, _TRASH = ".work-", ".trash-"
 #: Checksums of the files beside it.
@@ -133,6 +133,13 @@ class Results:
     def make(self, work: Path) -> None:
         self._folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         work.mkdir(mode=0o700)
+
+    def name_anew(self, work: Path) -> str:
+        """Gives a finished result a name that nobody will ask for again."""
+        file, id = work / "result" / "result.json", secrets.token_hex(16)
+        info = json.loads(patient.patiently(file.read_bytes))
+        file.write_text(json.dumps({**info, "id": id}), "utf-8")
+        return id
 
     def publish(self, work: Path, id: str) -> None:
         """Raises OSError or ValueError if there is no complete result now."""

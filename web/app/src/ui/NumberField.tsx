@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { readGrouped } from './readNumber';
 
 interface NumberFieldProps {
   label: string;
@@ -62,6 +63,5 @@ export function NumberField(props: NumberFieldProps) {
 }
 
 function readNumber(text: string): number | null {
-  const number = Number(text.replace(/[\s,]/g, ''));
-  return Number.isFinite(number) ? number : null;
+  return readGrouped(text.replace(/\s/g, ''));
 }

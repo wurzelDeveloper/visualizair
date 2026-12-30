@@ -9,7 +9,8 @@ interface PopoverProps {
   buttonClass?: string;
   /** Which side of the button it lines up with. */
   align?: 'start' | 'end';
-  side?: 'below' | 'above';
+  /** 'roomier': where more of the window is left, for a long panel whose button can be anywhere. */
+  side?: 'below' | 'above' | 'roomier';
   /** Selector of an element around the button that the panel must not cover; without it, that is only the button. */
   beside?: string;
   children: (close: () => void) => ReactNode;
@@ -41,6 +42,7 @@ export function Popover(props: PopoverProps) {
     const gap = 6;
     const edge = 8;
     const right = innerWidth - at.right;
+    const isBelow = side === 'roomier' ? innerHeight - around.bottom >= around.top : side === 'below';
     style.left = align === 'start' ? `${at.left}px` : 'auto';
     style.right = align === 'end' ? `${right}px` : 'auto';
     // Back into the window if it would stick out. Only here does 100 % mean the width of the panel, which is not
@@ -49,9 +51,9 @@ export function Popover(props: PopoverProps) {
       align === 'start'
         ? `min(0px, 100vw - 100% - ${at.left + edge}px)`
         : `max(0px, 100% - 100vw + ${right + edge}px)`;
-    style.top = side === 'below' ? `${around.bottom + gap}px` : 'auto';
-    style.bottom = side === 'above' ? `${innerHeight - around.top + gap}px` : 'auto';
-    style.maxHeight = `${(side === 'below' ? innerHeight - around.bottom : around.top) - gap - edge}px`;
+    style.top = isBelow ? `${around.bottom + gap}px` : 'auto';
+    style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + gap}px`;
+    style.maxHeight = `${(isBelow ? innerHeight - around.bottom : around.top) - gap - edge}px`;
   };
 
   // What is chosen in the panel can change the size of what it stands beside.

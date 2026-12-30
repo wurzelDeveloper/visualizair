@@ -1,3 +1,4 @@
+import type { FlightTable } from '@visualizair/sdk';
 import { clock, dateTime, hoursMinutes, isoDate, shortDate } from './time';
 
 export const FT = 0.3048;
@@ -20,6 +21,12 @@ export function short(value: number): string {
 
 export const plural = (value: number, one: string, many = `${one}s`) =>
   `${count(value)} ${value === 1 ? one : many}`;
+
+/** What a flight is called where there is room for only one thing. */
+export function flightName(flights: Pick<FlightTable, 'indexOf' | 'value'>, id: number): string {
+  const value = (column: string) => flights.value(column, flights.indexOf(id));
+  return String(value('callsign') ?? value('registration') ?? value('icao24') ?? `Flight ${id}`);
+}
 
 export const feet = (metres: number) => count(Math.round(metres / FT));
 
@@ -76,10 +83,14 @@ const WORDS: Record<string, Record<string, string>> = {
     start: 'nothing, it is the first one',
     gap: 'a gap in which it was slow',
     max_gap: 'a very long gap',
+    stop: 'a stop on the ground',
     source_flight: 'the flight key of the source',
     source_break: 'a boundary in the source',
   },
 };
+
+/** Whether its values are shown in words of the page, and not as they are. */
+export const hasWords = (column: string): boolean => Object.hasOwn(WORDS, column);
 
 export type Value = string | number | boolean | null;
 

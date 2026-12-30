@@ -26,6 +26,7 @@ from .errors import ParameterError, problem_of
 from .export import export
 from .flight_attributes import execute_attributes
 from .load import load
+from .names import find_attributes
 from .recurring import Recurring
 from .result import Result
 from .run import execute
@@ -40,6 +41,25 @@ def add_folder_option(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help="also use this plugin, or the plugins in this folder",
     )
+
+
+def add_labels_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--labels-from",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="DIR",
+        help="also use the label sets in this folder",
+    )
+
+
+def use_labels(args: argparse.Namespace) -> None:
+    from .. import labels
+
+    labels.use_folders(args.labels_from)
+    for problem in labels.problems():
+        warnings.warn(problem, stacklevel=2)
 
 
 def use_folders(args: argparse.Namespace) -> None:
@@ -66,6 +86,7 @@ def add_run(parser: argparse.ArgumentParser, make_progress: Callable[[], Progres
 def add_scope(parser: argparse.ArgumentParser) -> None:
     """The filters, for ``scope_of``."""
     add_folder_option(parser)
+    add_labels_option(parser)
     scope = parser.add_argument_group("only a part of the traffic")
     scope.add_argument("--start", metavar="TIME", help="such as 2025-07-10T06:00, UTC")
     scope.add_argument("--end", metavar="TIME")
@@ -80,7 +101,8 @@ def add_scope(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar=("NAME", "SQL"),
-        help="condition on what a plugin knows about flights: airports.runways \"runway = '23'\"",
+        help="condition on what is known about flights: airports.runways \"runway = '23'\", points.squawk"
+        " \"value = '7000'\", or labels.SET.COLUMN \"value = 'vfr'\"",
     )
     scope.add_argument("--days", metavar="DAYS", help="weekdays that count, such as Mon-Fri or Sat,Sun")
     scope.add_argument("--time", metavar="FROM-TO", help="hours that count on each day, such as 06:00-09:00")
@@ -101,13 +123,15 @@ def scope_of(args: argparse.Namespace) -> Scope:
 
 def add_attributes(parser: argparse.ArgumentParser, make_progress: Callable[[], Progress]) -> None:
     parser.description = (
-        "Print or save what a plugin knows about each flight, such as the runways it used."
-        " 'visualizair plugin list' shows what there is."
+        "Print or save what is known about each flight: by a plugin, such as the runways it used, from its positions, such"
+        " as points.squawk, or from the labels of people, labels.SET.COLUMN. 'visualizair plugin list' and"
+        " 'visualizair labels list' show what there is."
     )
     parser.add_argument("attributes", metavar="NAME", help="such as airports.runways")
     parser.add_argument("dataset", metavar="DATASET", help="folder of the dataset")
     _add_output(parser, "write the table into this folder, as CSV and Parquet")
     add_folder_option(parser)
+    add_labels_option(parser)
     parser.set_defaults(run=_attributes, make_progress=make_progress)
 
 
@@ -146,6 +170,7 @@ def _setting(text: str) -> tuple[str, str]:
 def _run(args: argparse.Namespace) -> int:
     # Without a screen or with one: figures are only written into files.
     os.environ.setdefault("MPLBACKEND", "Agg")
+    use_labels(args)
     loaded = load(args.plugins)
     analysis = loaded.analysis(args.analysis)
     dataset = open_dataset(args.dataset)
@@ -159,8 +184,10 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _attributes(args: argparse.Namespace) -> int:
-    attributes = load(args.plugins).attributes(args.attributes)
+    use_labels(args)
+    load(args.plugins)
     dataset = open_dataset(args.dataset)
+    attributes = find_attributes(args.attributes, dataset)
     return _calculate(
         args, attributes, dataset, lambda **options: execute_attributes(attributes, dataset, **options)
     )

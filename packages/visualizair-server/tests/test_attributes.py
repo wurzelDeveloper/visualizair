@@ -40,7 +40,7 @@ def own(settings, tmp_path, monkeypatch):
 
 
 def ask(client, name, dataset=DS) -> dict:
-    answer = client.post(f"/api/attributes/{name.replace('.', '/')}", json={"dataset": dataset})
+    answer = client.post("/api/attributes", json={"dataset": dataset, "name": name})
     assert answer.status_code == 200, answer.text
     return answer.json()
 
@@ -60,6 +60,7 @@ def test_the_page_knows_the_attributes_of_plugins(shared):
         "id": "halves",
         "title": "Some events",
         "description": "Two rows for each flight but the first.",
+        "labels": False,
     }
     assert plugins["density"]["attributes"] == []
 
@@ -104,17 +105,34 @@ def test_mistakes_end_in_a_failed_job(shared, name, message):
 
 
 @pytest.mark.parametrize(
-    ("address", "body", "status", "message"),
+    ("body", "status", "message"),
     [
-        ("events/nothing", {}, 404, "There are no attributes 'events.nothing'"),
-        ("events/uses", {}, 404, "There are no attributes 'events.uses'"),  # that one is an analysis
-        ("events/halves", {"dataset": "none"}, 404, "There is no dataset 'none'"),
-        ("events/halves", {"scope": {}}, 422, "scope"),
+        ({"name": "events.nothing"}, 404, "There are no attributes 'events.nothing'"),
+        ({"name": "events.uses"}, 404, "There are no attributes 'events.uses'"),  # that one is an analysis
+        ({"name": "events.halves", "dataset": "none"}, 404, "There is no dataset 'none'"),
+        ({"name": "events.halves", "scope": {}}, 422, "scope"),
+        ({}, 422, "name"),
+        ({"name": "points." + "a" * 300}, 422, "name"),
+        ({"name": "points.nothing"}, 404, "nothing"),
+        ({"name": "points.time"}, 404, "time"),  # a column, but no value to filter by
+        ({"name": "points"}, 404, "points"),
+        ({"name": "labels.rules.rules"}, 404, "Labels are not calculated"),
     ],
 )
-def test_wrong_requests(shared, address, body, status, message):
-    answer = shared.post(f"/api/attributes/{address}", json={"dataset": DS} | body)
-    assert answer.status_code == status and message in answer.json()["detail"]
+def test_wrong_requests(shared, body, status, message):
+    answer = shared.post("/api/attributes", json={"dataset": DS} | body)
+    assert answer.status_code == status and message in answer.json()["detail"], answer.text
+
+
+def test_a_column_of_the_positions(shared):
+    """Calculated when it is asked for, stored like the attributes of plugins."""
+    first = until(shared, ask(shared, "points.squawk"))
+    assert (first["kind"], first["title"]) == ("attributes", "Squawk")
+    info, batch = table(shared, first)
+    assert info["analysis"] == "points.squawk"
+    assert [column["name"] for column in info["tables"][0]["columns"]] == ["flight_id", "value", "share"]
+    assert all(0 < share <= 100 for share in batch.column("share").to_pylist())
+    assert ask(shared, "points.squawk")["result"] == first["result"]
 
 
 def test_the_same_request_twice_at_once_is_one_job(own, tmp_path):

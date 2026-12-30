@@ -129,7 +129,7 @@ test('finds flights with two values that belong to the same landing', async ({ p
   await expect(chips(page)).toHaveText([/^Runway use: landing, 23, Late/]);
 
   await page.getByRole('button', { name: /^Runway use: landing/ }).click();
-  await page.getByRole('checkbox', { name: /^Flights without any/ }).check();
+  await page.getByRole('radio', { name: /^Flights without any/ }).check();
   await expect(chips(page)).toHaveText(['Runway use: none']);
   expect(await flights(days)).toEqual(['SUN1']);
 });
@@ -274,4 +274,118 @@ test('works with the keyboard alone', async ({ page, days }) => {
   await page.keyboard.press('Space');
   await expect(chips(page)).toHaveCount(2);
   await expect(days.count()).toContainText('1 of 8 flights on the map');
+});
+
+test.describe('columns of the recording', () => {
+  /** Fifteen flights with squawks and columns that the engine does not know, see make_dataset.py. */
+  const test = base.extend<{ columns: ViewerPage }, { columnServer: Server }>({
+    columnServer: [
+      async ({}, use) => {
+        const server = await startServer([join(WORK, 'more/columns')]);
+        await use(server);
+        await server.stop();
+      },
+      { scope: 'worker' },
+    ],
+    columns: async ({ page, columnServer, problems }, use) => {
+      void problems;
+      forgetLast(columnServer);
+      await page.goto(columnServer.address);
+      const viewer = new ViewerPage(page);
+      await viewer.loaded();
+      await use(viewer);
+    },
+  });
+  /** Ticks further columns in the chooser. */
+  async function more(page: Page, ...names: string[]): Promise<void> {
+    await page.getByRole('button', { name: 'More columns' }).click();
+    const chooser = page.getByRole('dialog', { name: 'More columns' });
+    for (const name of names) {
+      await chooser.getByRole('searchbox', { name: 'Search the columns' }).fill(name);
+      await chooser.getByRole('checkbox', { name, exact: true }).check();
+    }
+    await page.keyboard.press('Escape');
+    await expect(chooser).toBeHidden();
+  }
+
+  test('filters by the squawk and how long it was set', async ({ page, columns }) => {
+    await expect(columns.count()).toContainText('15 flights on the map');
+    await section(page, 'Squawk').click();
+    const squawk = page.getByRole('region', { name: 'Squawk' });
+    await squawk.getByRole('checkbox', { name: /^7000/ }).check({ timeout: 20_000 });
+    await expect(columns.count()).toContainText('6 of 15 flights on the map');
+    // One entry has to meet both: a flight with another squawk for most of its time does not count.
+    const share = squawk.getByRole('textbox', { name: 'Share of the flight, at least in %' });
+    await share.fill('50');
+    await share.press('Enter');
+    await expect(chips(page)).toHaveText(['Squawk: 7000, Share of the flight from 50 %']);
+    await expect(columns.count()).toContainText('3 of 15 flights on the map');
+    await squawk.getByRole('radio', { name: 'Flights without any' }).check();
+    await expect(columns.count()).toContainText('1 of 15 flights on the map');
+  });
+
+  test('offers every other column, and finds values by a part of their text', async ({ page, columns }) => {
+    await expect(section(page, 'Callsign')).toHaveCount(0);
+    await more(page, 'Callsign', 'campaign');
+    await expect(page.getByRole('checkbox', { name: /^spring/ })).toBeVisible();
+    const callsign = page.getByRole('region', { name: 'Callsign' });
+    await expect(callsign.getByRole('checkbox', { name: /^COL3/ })).toBeVisible();
+    await section(page, 'Squawk').click();
+    const squawk = page.getByRole('region', { name: 'Squawk' });
+    await expect(squawk.getByRole('checkbox', { name: /^1001/ })).toBeVisible({ timeout: 20_000 });
+    await columns.page.reload();
+    await columns.loaded();
+    // The browser remembers the choice of columns.
+    await expect(callsign).toBeVisible();
+    await more(page, 'Callsign during the flight');
+    await expect(section(page, 'Callsign during the flight')).toBeVisible();
+  });
+
+  test('brings a condition of every kind back with a view and after a reload', async ({ page, columns }) => {
+    await section(page, 'Squawk').click();
+    const squawk = page.getByRole('region', { name: 'Squawk' });
+    await squawk.getByRole('checkbox', { name: /^7000/ }).check({ timeout: 20_000 });
+    await page.getByRole('checkbox', { name: /^Alpha Air/ }).check();
+    await more(page, 'Callsign');
+    const callsign = page.getByRole('region', { name: 'Callsign' });
+    await callsign.getByRole('button', { name: 'Show all 15' }).click();
+    await callsign.getByRole('searchbox', { name: 'Search in Callsign' }).fill('col*');
+    await callsign.getByRole('radio', { name: /^All 7 values like/ }).check();
+    const inspected = page.getByRole('textbox', { name: 'inspected, at least, UTC' });
+    await inspected.fill('2026-05-03 00:00');
+    await inspected.press('Enter');
+    const noise = page.getByRole('textbox', { name: 'noise, at most' });
+    await noise.fill('63.5');
+    await noise.press('Enter');
+    await section(page, 'steep').click();
+    const steep = page.getByRole('region', { name: 'steep' });
+    await steep.getByRole('checkbox', { name: /^No/ }).check({ timeout: 20_000 });
+    const all = [
+      'Squawk: 7000',
+      'steep: No',
+      'operator: Alpha Air',
+      'Callsign: “col*”',
+      'inspected from 2026-05-03 00:00:00',
+      'noise up to 63.5',
+    ];
+    await expect(chips(page)).toHaveText(all);
+    await expect(columns.count()).toContainText('2 of 15 flights on the map');
+
+    await page.getByRole('button', { name: 'Saved views' }).click();
+    await page.getByRole('textbox', { name: 'Name of the new view' }).fill('Every kind');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Saved the view “Every kind”.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await columns.loaded();
+    await expect(chips(page)).toHaveText(all);
+    await expect(columns.count()).toContainText('2 of 15 flights on the map', { timeout: 20_000 });
+
+    await page.getByRole('button', { name: /^Clear all/ }).click();
+    await expect(columns.count()).toContainText('15 flights on the map');
+    await page.getByRole('button', { name: 'Saved views' }).click();
+    await page.getByRole('button', { name: /^Every kind/ }).click();
+    await expect(chips(page)).toHaveText(all);
+    await expect(columns.count()).toContainText('2 of 15 flights on the map', { timeout: 20_000 });
+  });
 });

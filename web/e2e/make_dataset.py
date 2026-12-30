@@ -5,6 +5,7 @@
 ``day``: the flights that the tests look for (ACR1, LOW2, HOP3) and 40 more in the north. ``evening``: three flights.
 ``landings``: nine flights between three airports. ``incoming`` is imported by the page itself.
 ``more/days``: two flights on each of four days, a Friday to a Monday.
+``more/columns``: fifteen flights with squawks and with columns that the engine does not know.
 ``private/unknown``: like ``evening``, but nobody has said what may be done with it.
 """
 
@@ -141,6 +142,42 @@ def days() -> list[dict]:
     return rows
 
 
+def squawk(number: int, share: float) -> str | None:
+    if number > 7:
+        return "2000"
+    if number == 7:
+        return None
+    return "7000" if share < (0.25 if number <= 3 else 0.75) else f"100{number}"
+
+
+def columns() -> list[dict]:
+    """The transponder shows 7000 for a quarter of COL1 to COL3 and for three quarters of COL4 to COL6. COL7 has no code, and
+    the others have another one. With so many flights, times and numbers are ranges and not values to tick."""
+    rows = []
+    for i in range(1, 16):
+        north = 49 + i * 0.2
+        way = {"start": (8.0, north), "end": (11.0, north), "top_ft": 9000}
+        flown = list(
+            flight(400 + i, f"COL{i}" if i <= 7 else f"OTH{i}", "C172", "VFR", hour=5 + i, minutes=60, **way)
+        )
+        for k, row in enumerate(flown):
+            share = k / len(flown)
+            row |= {
+                # The same for the whole flight, so it is a column of the flights.
+                "operator": "Alpha Air" if i <= 4 else "Bravo Flug" if i <= 7 else "Charlie",
+                "campaign": "spring",
+                "inspected": DAY + dt.timedelta(days=i, hours=12),
+                "noise": 60.0 + i,
+                # Changing during the flight.
+                "squawk": squawk(i, share),
+                "sector": "South" if share < 0.5 else "North" if i % 2 else "East",
+                "temperature": 20.0 + i - 10 * share,
+                "steep": share < 0.1 and i <= 2,
+            }
+        rows += flown
+    return rows
+
+
 def write_receiver(path: Path, altitude: str) -> None:
     """A table to be imported by the page. Whether its altitude is in feet or in metres cannot be told from it."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,6 +200,7 @@ def main(folder: Path) -> None:
         "datasets/evening": evening(),
         "datasets/landings": landings(),
         "more/days": days(),
+        "more/columns": columns(),
         "private/unknown": evening(),
     }
     for name, rows in recordings.items():

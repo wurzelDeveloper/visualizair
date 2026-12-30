@@ -9,6 +9,7 @@ import { FlightCount } from './filters/FlightCount';
 import { useChips } from './filters/useChips';
 import { FlightTablePanel } from './flights/FlightTable';
 import { useCurrent, useSetting, useStateKey, useViewer } from './hooks';
+import { LabelsPanel } from './labels/LabelsPanel';
 import { Icon } from './ui/Icon';
 import './sidebar.css';
 
@@ -17,7 +18,7 @@ export const SIDEBAR_WIDTH = 360;
 const NARROWEST = 280;
 const WIDEST = 760;
 
-const TABS = ['filters', 'flights', 'airspace', 'analyses'] as const;
+const TABS = ['filters', 'flights', 'labels', 'airspace', 'analyses'] as const;
 export type Tab = (typeof TABS)[number];
 
 interface SidebarProps {
@@ -27,6 +28,7 @@ interface SidebarProps {
   search: RefObject<HTMLInputElement | null>;
   onDraw: () => void;
   onExport: () => void;
+  onNotice: (text: string) => void;
   aeroWork: AeroWork;
   /** Null if no files can be chosen on this server. */
   onAddAero: ((replace?: AeroSetInfo) => void) | null;
@@ -34,14 +36,18 @@ interface SidebarProps {
 
 /** What is looked for (always visible) and below it either more filters or the flights found. */
 export function Sidebar(props: SidebarProps) {
-  const { current, tab, onTab, search, onDraw, onExport, aeroWork, onAddAero } = props;
+  const { current, tab, onTab, search, onDraw, onExport, onNotice, aeroWork, onAddAero } = props;
   const [width, setWidth] = useSetting('sidebarWidth', SIDEBAR_WIDTH);
   const [visited, setVisited] = useState(false);
   useEffect(() => {
     if (tab === 'analyses') setVisited(true);
   }, [tab]);
   return (
-    <aside className="sidebar" aria-label="Flights, filters, airspaces and analyses" style={{ width }}>
+    <aside
+      className="sidebar"
+      aria-label="Flights, filters, labels, airspaces and analyses"
+      style={{ width }}
+    >
       <div className="search-area">
         <Search input={search} />
         <Chips current={current} />
@@ -54,6 +60,9 @@ export function Sidebar(props: SidebarProps) {
         <TabButton tab="flights" active={tab} onChange={onTab}>
           Flights
         </TabButton>
+        <TabButton tab="labels" active={tab} onChange={onTab}>
+          Labels
+        </TabButton>
         <TabButton tab="airspace" active={tab} onChange={onTab}>
           Airspace
         </TabButton>
@@ -65,6 +74,7 @@ export function Sidebar(props: SidebarProps) {
         {tab === 'filters' && <FilterPanel current={current} onDraw={onDraw} />}
         {/* A new table for a new dataset: scroll position and sorting belong to the old one. */}
         {tab === 'flights' && <FlightTablePanel key={current.detail.id} current={current} />}
+        {tab === 'labels' && <LabelsPanel current={current} onNotice={onNotice} />}
         {tab === 'airspace' && <AirspacePanel current={current} work={aeroWork} onAddFile={onAddAero} />}
         {/* Stays once it was open: a panel of a plugin would lose what was done in it. */}
         {(tab === 'analyses' || visited) && (

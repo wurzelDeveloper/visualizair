@@ -68,6 +68,7 @@ def test_the_function_stays_a_function_and_gives_the_description(plugin):
             "title": "Cells",
             "description": "Counts cells, by size.",
             "parameters": {"type": "object", "properties": {}},
+            "labels": False,
         }
     ]
     assert (answer["web"], answer["bundled"]) == (None, False)

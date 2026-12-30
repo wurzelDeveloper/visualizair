@@ -25,7 +25,8 @@ it('offers whole flights only if time or altitude cut them', () => {
 });
 
 it('says how much it will be', () => {
-  const preview = { flights: 1204, rows: 383_412, bytes: 12_100_000, redistributable: true, licence: [] };
+  const size = { flights: 1204, rows: 383_412, bytes: 12_100_000, withoutLabels: null, labelColumns: null };
+  const preview = { ...size, redistributable: true, licence: [] };
   expect(contentText({ ...preview, unpacked: 12_100_000 }, FIRST_CHOICE)).toBe(
     '1,204 flights with about 380,000 positions. The file has about 12 MB.',
   );

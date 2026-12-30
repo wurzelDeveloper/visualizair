@@ -12,6 +12,7 @@ COPIES = {
     "types.ts": "web/sdk/src/types.ts",
     "tracks.ts": "web/tracks/src/chunk.ts",
     "aero/types.ts": "web/sdk/src/aero/types.ts",
+    "flightLabels/types.ts": "web/sdk/src/flightLabels/types.ts",
     "plugin/types.ts": "web/sdk/src/plugin/types.ts",
     "plugin/entry.ts": "web/sdk/src/plugin/entry.ts",
 }

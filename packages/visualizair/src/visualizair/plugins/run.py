@@ -81,7 +81,15 @@ def execute(
     clock = time.monotonic()
     with (
         prepared(dataset, cancel),
-        Context(dataset, scope, plugin=analysis.plugin, style=style, progress=progress, cancel=cancel) as ctx,
+        Context(
+            dataset,
+            scope,
+            plugin=analysis.plugin,
+            style=style,
+            progress=progress,
+            cancel=cancel,
+            part=analysis,
+        ) as ctx,
     ):
         return finished(analysis, ctx, _checked(analysis, analysis(ctx, parameters)), clock, parameters)
 
@@ -126,6 +134,7 @@ def finished(
         "seconds": round(seconds, 3),
         "path": str(ctx.dataset.path),
     }
+    result.labels = ctx._reading.version
     return result
 
 

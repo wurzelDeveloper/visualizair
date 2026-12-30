@@ -244,12 +244,16 @@ class AnalysisInfo(Model):
     title: str
     description: str
     parameters: dict[str, Any] = Field(description="JSON schema of an object whose properties have defaults")
+    labels: bool = Field(
+        description="it can read labels of flights, so a new label puts its result out of date"
+    )
 
 
 class AttributesInfo(Model):
     id: str
     title: str
     description: str
+    labels: bool = Field(description="as for analyses")
 
 
 class PluginInfo(Model):
@@ -299,6 +303,10 @@ class AnalysisRequest(Model):
 
 class AttributesRequest(Model):
     dataset: str
+    name: str = Field(
+        max_length=300,
+        description='"airports.runways" of a plugin, or "points.squawk", a column of the positions',
+    )
 
 
 class JobError(Model):
@@ -476,7 +484,234 @@ class ShowRequest(Model):
     dataset: str = Field(description="path of its folder")
 
 
+# --- Labels of flights ------------------------------------------------------------------------------------------
+
+LabelKind = Literal["choice", "choices", "yesno", "number", "text"]
+#: Whoever wants more takes the import, which writes a file at once.
+MAX_LABELLED = 1000
+SetName = Annotated[str, Field(pattern="^[A-Za-z0-9_-]+$", max_length=255)]
+
+
+class PersonCount(Model):
+    name: str
+    labels: int
+
+
+class LabelValueInfo(Model):
+    id: str
+    title: str
+    color: str | None = Field(
+        description='"#rrggbb" or a name of the palette; null: chosen by whoever draws it'
+    )
+    key: str | None
+    retired: bool = Field(description="it cannot be chosen any more, but labels with it still count")
+
+
+class LabelColumnInfo(Model):
+    id: str
+    title: str
+    description: str
+    kind: LabelKind = Field(description='"choice": one of the values, "choices": several of them')
+    ordered: bool = Field(description="of choices: whether the order counts")
+    unit: str
+    hidden: bool
+    values: list[LabelValueInfo]
+    labels: int = Field(description="also those that newer ones have replaced")
+    people: list[PersonCount]
+
+
+class LabelSetInfo(Model):
+    name: str = Field(description="in addresses and in names of tables")
+    id: str = Field(description="the same for all copies of the set; empty if it is not known")
+    title: str
+    note: str
+    folder: str
+    writable: bool
+    anonymous: bool = Field(description="from an export without names: nothing can be added")
+    version: str
+    labels: int
+    columns: list[LabelColumnInfo]
+    people: list[PersonCount]
+    problems: list[str]
+
+
+class LabelsAnswer(Model):
+    me: str | None = Field(description="the short name that this computer proposes")
+    folder: str = Field(description="where new sets go")
+    version: str = Field(description="of all sets together")
+    sets: list[LabelSetInfo]
+    problems: list[str] = Field(description="why some sets cannot be used")
+
+
+class LabelSetRequest(Model):
+    title: str
+    by: str
+
+
+class LabelPerson(Model):
+    name: str
+
+
+class NewLabelValue(Model):
+    title: str
+    color: str | None = None
+    key: str | None = None
+
+
+class ChangedLabelValue(Model):
+    """With an ``id`` only what is named changes. Without one it is a new value."""
+
+    id: str | Absent = None
+    title: str | Absent = None
+    color: str | None = None
+    key: str | None = None
+    retired: bool | Absent = None
+
+
+class NewLabelColumn(Model):
+    by: str
+    title: str
+    kind: LabelKind
+    description: str | Absent = None
+    ordered: bool | Absent = None
+    unit: str | Absent = None
+    values: list[NewLabelValue] | Absent = Field(None, max_length=1000)
+
+
+class ChangedLabelColumn(Model):
+    """Only what is named changes. The rest stays, also values that are not in the list."""
+
+    by: str
+    title: str | Absent = None
+    description: str | Absent = None
+    hidden: bool | Absent = None
+    unit: str | Absent = None
+    values: list[ChangedLabelValue] | Absent = Field(None, max_length=1000)
+
+
+FlightId = Annotated[int, Field(strict=True, ge=0, le=2**53)]
+LabelContent = bool | int | float | str | list[str] | None
+
+
+class NewLabel(Model):
+    version: str = Field(
+        max_length=100, description="`DatasetDetail.version`: flights have other ids in another one"
+    )
+    set_id: str = Field(
+        description="`LabelSetInfo.id`: a server with other folders can have another set of the same name"
+    )
+    flights: list[FlightId] = Field(description="1 to 1,000 ids")
+    column: str
+    value: LabelContent = Field(
+        description="as the kind of the column wants it: id of a value, ids, true or false, number, text; null takes it back"
+    )
+    by: str = Field(description="the short name of whoever says so, as the page shows it")
+    seen: list[Literal["others"]] = Field(
+        max_length=1, description='["others"] if labels of others or of a rule were on the screen'
+    )
+    note: str | Absent = None
+    over: list[str] | None = Field(
+        None,
+        max_length=1000,
+        description="makes it a decision about one flight: ids of the labels that were shown and count, but no rules or"
+        " decisions; with the value null it takes the decision back; null: no decision",
+    )
+
+    @model_validator(mode="after")
+    def _few(self) -> NewLabel:
+        if not self.flights:
+            raise ValueError("Say which flights get the label")
+        if len(self.flights) > MAX_LABELLED:
+            raise ValueError(
+                f"One label can be given to at most {MAX_LABELLED:,} flights at once, not to {len(self.flights):,}."
+                " Filter fewer, or import the labels from a file with: visualizair labels import"
+            )
+        if self.over is not None and len(self.flights) > 1:
+            raise ValueError("A decision is about one flight")
+        return self
+
+
+class LabelRow(Model):
+    """What counts for one flight. Of ``choices`` there is one row for each value."""
+
+    flight_id: int
+    value: bool | float | str | None = Field(description="null if people differ or it is unclear")
+    place: int | None = Field(description="only of choices: 1, 2, ...")
+    agreement: Literal["one", "agreed", "decided", "differ", "unclear", "rule"]
+    people: int = Field(description="how many have judged")
+    blind: int = Field(description="how many of them without seeing what others said")
+    carried: bool = Field(description="only from a label for a longer or shorter flight")
+    how: Literal["hand", "check", "decision", "import", "rule"]
+    labelled_at: float = Field(description="seconds since 1970")
+
+
+class LabelChange(Model):
+    dataset_version: str
+    before: str = Field(
+        description="version of the set just before; if it is not that of the page, others have written too"
+    )
+    version: str
+    flights: list[int] = Field(
+        description="all whose rows may have changed, also neighbours of those asked for"
+    )
+    rows: list[LabelRow] = Field(description="all rows that these flights have now in the column")
+
+
+class LabelRowOfColumn(LabelRow):
+    column: str
+
+
+class LabelEntry(Model):
+    """One label of the history of a flight."""
+
+    id: str
+    at: str = Field(description="ISO 8601, UTC")
+    by: str
+    column: str
+    value: LabelContent
+    how: Literal["hand", "check", "decision", "import", "rule"]
+    seen: list[str] | None = Field(description="null: not known")
+    note: str
+    from_: str = Field(alias="from", description="where an imported label came from, or the name of the rule")
+    over: list[str] | None = Field(description="of a decision: ids of the labels that it settles")
+    fit: Literal["exact", "part"] = Field(description='"part": it was given for a longer or shorter flight')
+    counts: bool = Field(description="whether the flight has its value from it")
+
+
+class FlightLabels(Model):
+    dataset_version: str
+    version: str
+    rows: list[LabelRowOfColumn]
+    labels: list[LabelEntry] = Field(description="newest first, also those that were replaced")
+
+
+class LabelColumnSummary(Model):
+    """Labels that somebody has replaced or taken back do not count here."""
+
+    column: str
+    no_flight: int = Field(description="labels that find no flight in this recording")
+    too_little: int = Field(description="that cover too little of a flight to give it a value")
+    several: int = Field(description="that count for more than one flight")
+    without_address: int = Field(
+        description="that were found by callsign or track, because of a missing address"
+    )
+
+
+class LabelSummary(Model):
+    dataset_version: str
+    version: str
+    columns: list[LabelColumnSummary]
+
+
 # --- Export -----------------------------------------------------------------------------------------------------
+
+
+class ExportedLabels(Model):
+    set: SetName
+    columns: list[str] | None = Field(max_length=1000, description="ids; null: all that are not hidden")
+    checked: bool = Field(description="only values on which two people or a decision agree")
+    carried: bool = Field(description="also values from a label for a longer or shorter flight")
+    anonymous: bool = Field(description="without the names of the people")
 
 
 class ExportRequest(Model):
@@ -491,6 +726,17 @@ class ExportRequest(Model):
     filters: list[Annotated[str, Field(max_length=1000)]] = Field(
         max_length=100, description="why these flights were chosen, in words, for whoever reads the files"
     )
+    labels: ExportedLabels | Absent = Field(
+        None, description="only flights with a value in all these columns, and the values as columns"
+    )
+
+
+class ExportedLabelColumn(Model):
+    column: str
+    without_value: dict[str, int] = Field(
+        description="flights that pass the filters and are left out, by reason: none, rule, differ, unclear, carried,"
+        " one, together, or other for a value here but not in another column"
+    )
 
 
 class ExportPreview(Model):
@@ -500,6 +746,10 @@ class ExportPreview(Model):
     unpacked: int = Field(description="about the size of the files in it")
     redistributable: bool = Field(description="false also if it is not known")
     licence: list[str] = Field(description="sources, licences and what follows from them, in sentences")
+    without_labels: int | None = Field(
+        description="flights that pass the filters and are left out for their labels; null without labels"
+    )
+    label_columns: list[ExportedLabelColumn] | None = Field(description="as asked for; null without labels")
 
 
 # --- Import -----------------------------------------------------------------------------------------------------

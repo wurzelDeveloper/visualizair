@@ -76,6 +76,8 @@ flowchart LR
 | Own plugins | Python, TypeScript or both in one folder | 7 |
 | Recurring times, such as weekday mornings | Weekdays and hours in any time zone, for map, counts and analyses | 4 |
 | New kinds of filters without changing the program | A plugin adds attributes of flights, for example the runway | 7 |
+| A filter for every column | The columns of the flight table, also by text, and what changes during a flight, such as the squawk | 7 |
+| Label flights yourself, with columns of your own, check the labels of others, and make gold sets for machine learning | Label sets: folders of lines that are only ever added, so that copies can be merged | 3 |
 | Aeronautical data worldwide, choose countries and airspace kinds | openAIP by country, filter by kind, class and altitude band | 8 |
 | Add AIXM manually | Choose an AIXM 5.1 file in the page | 8 |
 | Other airspace sources later | Aeronautical adapters, in the same style | 8 |
@@ -235,7 +237,8 @@ reports how many rows it changed or removed.
    source, then a gap of more than 10 minutes that is also slow, and finally any gap of more than 6 hours. A gap is slow
    if it cannot be explained by the aircraft flying on out of reception. This is judged against the usual speed just
    before and after the gap, so that the flights of a day do not depend on which other days are imported. The callsign
-   alone never splits a flight, because it can be wrong for a while.
+   alone never splits a flight, because it can be wrong for a while. Without flight keys, a stop on the ground of 2
+   minutes or more then splits the flight as well, as described below.
 4. Label each flight as airborne, never airborne or ground vehicle. Ground vehicles are left out unless the user wants
    them.
 5. Label how each flight starts and ends: on the ground, in the air, or at the **edge of the data** (area, altitude
@@ -249,6 +252,26 @@ key.
 
 The limits a user may want to change are options, and the import writes them to the manifest. A dataset appears only
 when its import is complete.
+
+**Stops on the ground** (`stop_s`, 120 s, 0 switches them off). Whoever lands and departs again with the same callsign
+makes two flights, even if the receiver never lost the aircraft. The import cuts where the track comes down and climbs
+again by 100 m, or by 50 m if the source reports that the aircraft is on the ground, and where it stood still in
+between, or was not received near the ground, for at least two minutes. With that report, taxiing back to the runway
+counts as well. The cut lies in the middle of the longest standstill or in the hole, so taxiing in belongs to the
+arrival and taxiing out to the departure. No airport is needed for this, and a touch-and-go, a low pass, a go-around and
+a shorter stop stay one flight. Without altitudes before and after, or in any other doubt, nothing is cut.
+
+| Recording, imported without and with the rule | Flights before | after | Time of the import |
+|---|---:|---:|---:|
+| A month around one airport, OpenSky | 15,228 | 15,396 | 60 s, 64 s |
+| The real day over Germany, adsb.lol | 19,895 | 20,297 | 42 s, 44 s |
+
+An earlier version of the rule, with 401 cuts in the day, was compared with the airports. At 111 of the 168 cuts in the
+month and 281 of the 401 in the day, the track before ends with a landing and the one after begins with a take-off at
+the same airport, while 19 and 56 stay unclear. Two errors are known. A helicopter without the report that hovers for
+minutes at exactly one height, after coming down and before climbing by 100 m, is cut. A stop at an airfield in the
+mountains is missed if there is no report and a valley more than 100 m lower within 5 km. The year around Hamburg was
+not imported with this rule yet.
 
 ### Storage
 
@@ -334,6 +357,44 @@ These values were measured on the real day with 6.0M positions and 19,895 flight
 | traffic | 3.1 s | 659 MB | 3.5 s | 150 MB |
 
 The page gives an export two threads, because with eight, playback seemed to lose about a fifth of its frames.
+
+### Labels
+
+What people say about flights lies beside the recordings, because it has to outlast them: a new import numbers the
+flights anew, and the same flight can be in several recordings. [Label flights](labels.md) is the guide for users.
+
+```text
+labels/north-germany/
+  labels.json              # id, title, version of the format
+  people/ab.3f09c1.jsonl   # lines of ab from one computer, only ever added
+  .gitattributes           # Git keeps the lines of both sides
+```
+
+- **A set is the union of all lines** in all files under `people`, by the id of each line. Columns, values, labels,
+  decisions and what was taken back are all lines, and their order is the time and then the id. A copy is therefore
+  merged by adding the lines that are missing, in any order and as often as one likes, and a copy of a file that a cloud
+  drive has made needs no rule of its own. A database file could not be merged like this, and a service would have to
+  run somewhere.
+- **One file per person and computer.** The six digits in its name belong to the data folder, so that no two programs
+  write into the same file. On one computer, a lock keeps several programs apart. A label counts as saved only when it
+  is on the disk.
+- **A label names no flight number**, but aircraft, callsign, start and end. It fits a flight if they have 90 % of their
+  time in common, or if both ends are at most 30 s apart and at least half is common. Flights without an address are
+  found by callsign or track. Otherwise a choice or a yes or no is carried, marked as such, if it covers at least half
+  of the flight and other values less than a tenth, and all else is unclear.
+- **How sure a value is** is calculated and never stored: the newest label of each person counts, and at least two who
+  say the same agree. A decision names the labels that it is about, so a later one that says something else opens the
+  question again. A rule or a model is never a person.
+- **Nothing is dropped in silence.** Damaged lines, files that cannot be read, and lines that were there before are
+  named, while the rest is still used. A set in a newer format is refused.
+
+Labels are attributes of flights with the name `labels.SET.COLUMN` (section 7), so filters, colours, analyses and
+exports need nothing of their own. An export with labels adds `not_features`, `split_by`, the reasons for flights that
+were left out, and a label set with the lines about its flights.
+
+These values were measured with an invented set of 100,000 labels for 160,000 flights: 1.5 to 1.9 s to read it, about
+1 s for the first table of a column, 22 to 33 ms for one more label, and 663 MB of memory in the server instead of 196. In
+the page with 51,000 labels, 33 to 35 ms pass between the click and **Saved**.
 
 ## 4. The 2D map
 
@@ -517,7 +578,14 @@ the TypeScript types are generated, and any other program can use the same endpo
 | `GET /api/plugins` | plugins, their parameters and web modules, and what is wrong with them |
 | `GET /api/plugins/{plugin}/web/{version}/...` | files of the web part of a plugin |
 | `POST /api/analyses/{plugin}/{analysis}` | starts an analysis, returns a job or a stored result |
-| `POST /api/attributes/{plugin}/{attributes}` | calculates attributes of flights, returns a job or a stored result |
+| `POST /api/attributes` | calculates attributes of flights, returns a job or a stored result. The body names the dataset and the attributes: `airports.runways`, `points.squawk` or `labels.SET.COLUMN` |
+| `GET /api/labels`, `POST /api/labels` | label sets with columns, people and problems; make one |
+| `PUT /api/labels/me` | the short name that is proposed at the next start |
+| `POST /api/labels/{set}/columns`, `PUT /api/labels/{set}/columns/{column}` | add a column, change one |
+| `GET /api/datasets/{ds}/labels/{set}/{column}.arrow` | one row per flight with a label in this column |
+| `POST /api/datasets/{ds}/labels/{set}` | give, take back or decide a label, for up to 1,000 flights. The answer comes when it is on the disk |
+| `GET /api/datasets/{ds}/flights/{id}/labels/{set}` | everything that was said about one flight |
+| `GET /api/datasets/{ds}/labels/{set}/summary` | how many flights have which agreement, and labels without a flight |
 | `GET /api/jobs`, `GET`, `DELETE /api/jobs/{id}` | what is being calculated or imported; progress, cancel |
 | `GET /api/results/{id}` | result: facts, layers, charts, notes, columns of the tables |
 | `GET /api/results/{id}/tables/{table}.arrow`, `.csv`, `.parquet` | one table, for the page or to keep |
@@ -539,9 +607,12 @@ the TypeScript types are generated, and any other program can use the same endpo
 | `GET /api/last`, `GET /api/last/state`, `PUT /api/last` | what was open last, and how each recording was left; keep it for the next start |
 | `GET /api/style` | the current style, or the mistakes in it |
 | `GET /api/config`, `GET /api/basemap.json` | settings of the server; background map |
-| `WS /api/events` | job progress, plugin and style reload, messages from a notebook |
+| `WS /api/events` | job progress, plugin and style reload, new labels, messages from a notebook |
 
 There is no endpoint that accepts SQL, because SQL is for Python, on your side of the server.
+
+A label is sent with the `version` of the recording and the `setId` of the label set. If either has been replaced in the
+meantime, the answer is 409 and nothing is written, because the flight numbers or the columns could mean something else.
 
 ### Shared state
 
@@ -645,10 +716,11 @@ there.
 
 ### Python: attributes of flights
 
-The filters for columns of the flight table are fixed by the recording. Everything else that somebody wants to filter by
-is a question for a plugin, such as which runway a flight used, how long it was in a holding, or which sector it entered
-first. Such a function returns a table with `flight_id` and one row per event, and the page makes a section of filters
-from its columns.
+The filters for columns of the flight table are fixed by the recording. What changes during a flight is there without a
+plugin as well, as `points.` and the name of a column, and so are labels, as `labels.SET.COLUMN` (section 3). Everything
+else that somebody wants to filter by is a question for a plugin, such as which runway a flight used, how long it was in
+a holding, or which sector it entered first. Such a function returns a table with `flight_id` and one row per event, and
+the page makes a section of filters from its columns.
 
 ```python
 @plugin.flight_attributes(id="holdings", title="Holdings")
@@ -664,6 +736,11 @@ def holdings(ctx: vz.Context) -> vz.Table: ...
 - The table is calculated once, for the whole recording, when somebody opens the section. After that, filters are a
   matter of milliseconds in the browser.
 - `vz.Scope(attributes=...)`, `visualizair run --attributes` and `ctx.attributes(...)` use the same table.
+- `points.squawk` has one row per value of a flight with its share of the positions in percent. The same goes for all
+  texts, for yes or no, and for whole numbers with at most 500 different values. Other numbers give the lowest, highest,
+  first and last. For 76.7 million positions the first time took 2.6 s, and after that 0.04 s.
+- An analysis that reads labels says so with `labels=True`. The labels then belong to the key of its stored result, so
+  that a new label makes the result old, and all other results stay.
 - If a plugin breaks, its filter stays in place, marked, and hides nothing, while the section and the tab for analyses
   say what is wrong.
 
@@ -1101,6 +1178,7 @@ one. If that map cannot be reached, the bundled one takes its place. `--offline`
 ```text
 packages/
   visualizair/            Python: adapters, import, levels, queries, plugin interface, style, command line
+    .../labels/           label sets: lines, merging, which label counts, import, gold sets
     .../aero/             airspaces and procedures: model, store, download, readers for openAIP, AIXM and GeoJSON
     .../bundled/          density map, arrivals, departures and runways: plugins that use only the public interface
     .../templates/        what `visualizair plugin new` copies
@@ -1139,7 +1217,8 @@ imports `app`, so plugins do not depend on the page.
 | The real online maps of other providers. Tests use a small style of their own | The bundled map |
 | Inferred arrivals and departures in other regions, and at airfields with poor reception. Between small airfields a few kilometres apart, 5 to 8 % of them seem to be at the wrong one | They stay a list of their own; the thresholds stand together at the top of the plugin |
 | Charts of plugins that calculate their own columns (`pivot`, `fold`): wrong names there give an empty chart | The page says that there is nothing to draw |
-| Whether flights are split correctly. No source gives a true answer to compare with | Thresholds are options; the split rule is stored with the data |
+| Whether flights are split correctly. No source gives a true answer to compare with, also not for the cut at a stop on the ground | Thresholds are options; the split rule is stored with the data |
+| Labels on Windows and macOS, in Safari, with a touch screen or a screen reader, on real cloud and network drives, after a full disk or a loss of power, and in a team. Merging with Git was tried once, on Linux | Each person works on a copy of the set, and the copies are merged |
 | Units in files that were smoothed or resampled, where the 25 ft steps are gone | The import asks |
 | Docker Desktop, and folders of the computer in it. The commands ran with Podman on Linux; with Docker itself, GitHub builds the image and starts it, on x86 and arm64 | Recommend `pip` for large imports |
 | Exports in Excel, R and QGIS. DuckDB, Arrow and shapely read them in tests, `traffic` was tried by hand | Repair the format; the tables are plain Parquet and CSV |
@@ -1168,5 +1247,6 @@ Each step ends with something you can use.
 | 4. Aeronautical data and filters | Adapters, openAIP by country, AIXM and GeoJSON import, airspace filters, 3D; recurring times, attributes of flights from plugins, runways | **done**: Germany and Austria from openAIP and the German AIXM file display correctly, checked against the raw files; weekday mornings with landings on one runway take four clicks once the runways are calculated, one more for another time zone, and agree with SQL; the 2D map is as fast as before |
 | 5. Release | Docker image, export, documentation, test-data package | **done**. The source is on GitHub, without a release so far: an empty container with only Python and Node, and one that only has the image, reached the loaded example day with the commands of the documentation. With Python, the commands also worked on computers of GitHub with Windows and macOS (section 12) |
 
-Procedures (section 8) and downloads of recordings (section 3) came after these steps. Comparing days, live data (new
-chunks appended as they arrive) and maps inside notebooks come later.
+Procedures (section 8), downloads of recordings and labels (section 3) came after these steps. Labels for parts of a
+flight, a list of flights to label next, and proposals by a model are not built. Comparing days, live data (new chunks
+appended as they arrive) and maps inside notebooks come later.

@@ -56,7 +56,7 @@ export async function startServer(
   options: string[] = [],
   environment: Record<string, string> = {},
   { settings: kept, cwd }: Place = {},
-): Promise<Server & { stop(): Promise<void> }> {
+): Promise<Server & { stop(signal?: NodeJS.Signals): Promise<void> }> {
   const settings = kept ?? mkdtempSync(join(tmpdir(), 'visualizair-e2e-'));
   const style = join(settings, 'style.toml');
   writeFileSync(style, 'version = 1\n');
@@ -76,9 +76,9 @@ export async function startServer(
     },
   });
   const address = await printedAddress(child);
-  const stop = async () => {
+  const stop = async (signal?: NodeJS.Signals) => {
     const ended = new Promise((resolve) => child.once('exit', resolve));
-    child.kill();
+    child.kill(signal);
     await ended;
     if (!kept) remove(settings);
   };
@@ -167,7 +167,7 @@ export class ViewerPage {
     return { x: plot.x + share * plot.width, y: plot.y + 20 };
   }
 
-  tab = (name: 'Filters' | 'Flights' | 'Airspace' | 'Analyses') =>
+  tab = (name: 'Filters' | 'Flights' | 'Labels' | 'Airspace' | 'Analyses') =>
     this.page.getByRole('tab', { name }).click();
   /** Opens the form of an analysis from the list. */
   async form(title: string): Promise<void> {

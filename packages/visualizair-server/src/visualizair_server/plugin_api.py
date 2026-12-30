@@ -75,10 +75,10 @@ def plugin_routes(
         question = Question("analysis", name, request.dataset, request.params, request.scope)
         return (await jobs.calculate(question)).answer()
 
-    @api.post("/api/attributes/{plugin}/{attributes}")
-    async def calculate_attributes(plugin: str, attributes: str, request: AttributesRequest) -> Job:
+    @api.post("/api/attributes")
+    async def calculate_attributes(request: AttributesRequest) -> Job:
         """Calculates values of flights to filter by. The result has one table, and it is complete for the page too."""
-        question = Question("attributes", f"{plugin}.{attributes}", request.dataset)
+        question = Question("attributes", request.name, request.dataset)
         return (await jobs.calculate(question)).answer()
 
     @api.get("/api/jobs")

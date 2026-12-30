@@ -16,6 +16,7 @@ from ..disk import is_device
 from ..sources.base import TrajectoryReader, as_reader
 from ..sources.download import TrajectorySource, as_trajectory_source
 from .errors import PluginError
+from .names import check_not_built_in
 from .parameters import parameters_of, schema_of
 
 if TYPE_CHECKING:
@@ -34,13 +35,21 @@ class Analysis:
     """A calculation with its parameters. Made by ``@plugin.analysis``."""
 
     def __init__(
-        self, plugin: Plugin, id: str, title: str, description: str, function: Callable[..., Result]
+        self,
+        plugin: Plugin,
+        id: str,
+        title: str,
+        description: str,
+        function: Callable[..., Result],
+        labels: bool = False,
     ):
         self.plugin = plugin
         self.id = id
         self.title = title
         self.description = description
         self.function = function
+        #: Whether it reads labels, so that its result is out of date after somebody has labelled.
+        self.labels = labels
         #: Class of the parameters, None if there are none.
         self.parameters: type[BaseModel] | None = parameters_of(function)
 
@@ -62,6 +71,7 @@ class Analysis:
             "title": self.title,
             "description": self.description,
             "parameters": schema_of(self.parameters),
+            "labels": self.labels,
         }
 
 
@@ -69,13 +79,21 @@ class FlightAttributes:
     """A calculation that gives values to flights, for filtering. Made by ``@plugin.flight_attributes``."""
 
     def __init__(
-        self, plugin: Plugin, id: str, title: str, description: str, function: Callable[..., Table | Result]
+        self,
+        plugin: Plugin,
+        id: str,
+        title: str,
+        description: str,
+        function: Callable[..., Table | Result],
+        labels: bool = False,
     ):
         self.plugin = plugin
         self.id = id
         self.title = title
         self.description = description
         self.function = function
+        #: Whether they read labels, so that they are out of date after somebody has labelled.
+        self.labels = labels
         if parameters_of(function) is not None:
             raise PluginError(
                 f"{function.__name__} can only take the context: def {function.__name__}(ctx: vz.Context)."
@@ -92,7 +110,12 @@ class FlightAttributes:
 
     def answer(self) -> dict[str, Any]:
         """``AttributesInfo`` in web/sdk/src/plugin/types.ts."""
-        return {"id": self.id, "title": self.title, "description": self.description}
+        return {
+            "id": self.id,
+            "title": self.title,
+            "description": self.description,
+            "labels": self.labels,
+        }
 
 
 class Plugin:
@@ -107,6 +130,7 @@ class Plugin:
     def __init__(self, id: str, *, api: int, title: str = "", description: str = ""):
         """``api`` is the version of this interface for which the plugin was written: 1."""
         check_id(id, "a plugin")
+        check_not_built_in(id)
         if api != API:
             raise PluginError(
                 f"The plugin {id} was written for version {api!r} of the plugin interface, but this visualizair has"
@@ -132,27 +156,45 @@ class Plugin:
         parts = [*self.analyses, *self.attributes]
         return f"Plugin({self.id!r}, analyses and attributes: {', '.join(parts) or 'none'})"
 
-    def analysis(self, id: str, title: str = "", description: str = "") -> Callable[[F], F]:
+    def analysis(
+        self, id: str, title: str = "", description: str = "", labels: bool = False
+    ) -> Callable[[F], F]:
         """Makes an analysis of a function that takes the context and, if needed, a Pydantic model with parameters.
 
         The function stays a plain function. Without a description, the first paragraph of its docstring is used.
+        ``labels=True`` lets it read labels with ``ctx.attributes("labels.<set>.<column>")``. Then its result is calculated
+        again after somebody has labelled.
         """
         check_id(id, "an analysis")
-        return self._adder(id, title, description, "analysis", self.analyses, Analysis)
+        return self._adder(id, title, description, "analysis", self.analyses, Analysis, labels)
 
-    def flight_attributes(self, id: str, title: str = "", description: str = "") -> Callable[[F], F]:
+    def flight_attributes(
+        self, id: str, title: str = "", description: str = "", labels: bool = False
+    ) -> Callable[[F], F]:
         """Makes a filter of a function that takes the context and returns a table.
 
         The table has the column ``flight_id`` and at least one more, and one row per event, such as a landing: a flight
         can have none, one or several. It is calculated once for the whole recording. Then the page filters flights by its
-        columns, and so do ``vz.Scope(attributes=...)`` and ``ctx.attributes``.
+        columns, and so do ``vz.Scope(attributes=...)`` and ``ctx.attributes``. ``labels`` as in ``analysis``.
         """
         check_id(id, "attributes of flights")
-        return self._adder(id, title, description, "flight_attributes", self.attributes, FlightAttributes)
+        return self._adder(
+            id, title, description, "flight_attributes", self.attributes, FlightAttributes, labels
+        )
 
     def _adder(
-        self, id: str, title: str, description: str, decorator: str, known: dict[str, Any], kind: type
+        self,
+        id: str,
+        title: str,
+        description: str,
+        decorator: str,
+        known: dict[str, Any],
+        kind: type,
+        labels: bool,
     ) -> Callable[[F], F]:
+        if not isinstance(labels, bool):
+            raise PluginError(f"labels must be True or False, not {labels!r}")
+
         def add(function: F) -> F:
             if not callable(function) or not hasattr(function, "__name__"):
                 raise PluginError(f"@plugin.{decorator}({id!r}) must stand above a function")
@@ -162,7 +204,7 @@ class Plugin:
                 what = "analyses" if kind is Analysis else "attributes"
                 raise PluginError(f"The plugin {self.id} has two {what} with the id {id!r}. Change one.")
             text = _text(description, "description") or _first_paragraph(function)
-            found = known[id] = kind(self, id, _text(title, "title") or id, text, function)
+            found = known[id] = kind(self, id, _text(title, "title") or id, text, function, labels)
             setattr(function, f"__visualizair_{decorator}__", found)
             return function
 

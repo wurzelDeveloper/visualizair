@@ -36,6 +36,11 @@ export function columnDomain(name: string, scale: ResolvedScale, flights: Flight
   return range ?? [0, 1];
 }
 
+/** The same for numbers that are in no table of flights. */
+export function valuesDomain(values: Float64Array, scale: ResolvedScale): Domain {
+  return scale.domain ?? robustDomain(values, values, scale, 1) ?? [0, 1];
+}
+
 function dataRange(by: TrackVariable, scale: ResolvedScale, flights: FlightTable): Domain | null {
   const [low, high] =
     by === 'time' ? ['start', 'end'] : by === 'altitude' ? ['altitude_min_m', 'altitude_max_m'] : [];

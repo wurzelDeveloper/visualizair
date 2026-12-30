@@ -20,3 +20,6 @@
 .column-choice > button {
   margin-top: 8px;
 }
+.column-choice ul + h3 {
+  margin-top: 10px;
+}

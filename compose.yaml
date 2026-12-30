@@ -6,6 +6,8 @@
 # Settings, in front of the command or in a file .env beside this one:
 #   VISUALIZAIR_RECORDINGS   folder with your recordings; the page finds them under /import   [./recordings]
 #   VISUALIZAIR_PLUGINS      folder with your plugins                                         [./plugins]
+#   VISUALIZAIR_LABEL_SETS   folder with your labels, which you can copy, share and put into git;
+#                            make it before the first start, or it belongs to root            [./labels]
 #   VISUALIZAIR_PORT         port on this computer                                            [8765]
 #   VISUALIZAIR_TOKEN        a fixed token of at least 16 characters                          [a new one at every start]
 #   OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET   your key for downloads, if you do not save it with 'visualizair keys set'
@@ -29,6 +31,7 @@ services:
       - vz-data:/data
       - ${VISUALIZAIR_RECORDINGS:-./recordings}:/import:ro
       - ${VISUALIZAIR_PLUGINS:-./plugins}:/plugins
+      - ${VISUALIZAIR_LABEL_SETS:-./labels}:/labels
     # Everything that is written goes to /data or /tmp, and nothing needs special rights.
     read_only: true
     tmpfs: /tmp

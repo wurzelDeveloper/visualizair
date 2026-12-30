@@ -5,7 +5,7 @@ import { visibleFlights } from '../../src/filter.ts';
 import { initialState } from '../../src/state.ts';
 import type { OpenDataset, ViewerState } from '../../src/types.ts';
 import { flightsOf } from '../table.ts';
-import { resultInfo, resultTable } from './results.ts';
+import { aboutRows, resultInfo, resultTable } from './results.ts';
 
 const flights = flightsOf({
   callsign: ['A', 'B', 'C', 'D'],
@@ -84,11 +84,8 @@ describe('the scope of an analysis', () => {
   });
 
   it('counts events only at the chosen times, also for the analysis from which flights were chosen', () => {
-    const table = new LoadedAttributes(
-      resultInfo('r', []),
-      resultTable({ flight_id: [1, 2], time: [1100, 1900] }, { times: ['time'], event: 'time' }),
-      flights,
-    );
+    const rows = resultTable({ flight_id: [1, 2], time: [1100, 1900] }, { times: ['time'], event: 'time' });
+    const table = new LoadedAttributes(aboutRows(rows), rows, flights);
     const moments = { start: 1000, end: 1500, periods: null };
     const chosen = { ids: [1, 2], label: 'Two', version: 'v1', from: 'airports.movements' };
     const attributes = { 'airports.runways': { columns: { time: { min: 0 } } } };

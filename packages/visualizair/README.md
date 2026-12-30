@@ -200,12 +200,38 @@ calculates once per dataset. In Python, `vz.attributes("airports.runways", ds)` 
 clear, the row has none, which is the case for about one in four on a day over Germany. The notes of the table say how
 many there are, and you should give that number with any share per runway.
 
+Two kinds of attributes need no plugin: `points.squawk` and the other columns that change during a flight, and
+[labels](#labels). The first ones have one row per value of a flight and the share of its positions in percent:
+
+```sh
+visualizair attributes points.squawk eddh
+visualizair run density.map eddh --attributes points.squawk "value = '7000' AND share > 50"
+```
+
 An analysis of your own is a Python function that asks for data in SQL and returns tables, layers and charts. It works
 in a notebook, in the shell and in the page. `visualizair plugin new my-analysis` creates an example that works, and
 [the guide](../../docs/plugins.md) explains it. The two analyses above are written the same way, and you can read them
 in [`src/visualizair/bundled`](src/visualizair/bundled).
 
 When you save results with `--out`, `about.json` in that folder names the source, its licence and the filters.
+
+## Labels
+
+Labels are what people say about flights, in columns of your own. They are kept in label sets, which are folders beside
+the recordings that several people can copy, share and merge. [Label flights](../../docs/labels.md) explains them with
+examples, also in Python (`vz.labels`), and how to make a gold set for machine learning.
+
+| Command | What it does |
+|---|---|
+| `visualizair labels list`, `labels info SET [RECORDING]` | names all sets; shows columns, values, people and problems of one, and how it meets the flights |
+| `visualizair labels me NAME` | sets the short name under which you label |
+| `visualizair labels new TITLE`, `labels column SET COLUMN` | makes a set; adds a column, or changes one |
+| `visualizair labels import SET FILE` | takes over labels from a table, of people or of a rule |
+| `visualizair labels merge COPY SET` | takes in what is new in a copy |
+| `visualizair labels export SET RECORDING --out FILE` | writes one row per flight, as CSV or Parquet |
+
+Sets lie in `visualizair/labels` in your data folder. `--labels-from FOLDER` at each command, or the variable
+`VISUALIZAIR_LABELS`, adds further places.
 
 ## Export flights and positions
 
@@ -227,7 +253,11 @@ vz.export(ds, "low", scope=vz.Scope(altitude_max_m=1000), whole_flights=True)
 | `--flights-only` | without positions |
 | `--whole-flights` | all positions of each flight that passes, not only those inside the limits of time and altitude |
 | `--implausible` | keep impossible positions and altitudes, with their marks. Only with `raw` |
-| `--overwrite` | replace an older export. Refused if other files, or the dataset itself, lie in its folder |
+| `--overwrite` | replace an older export. Refused if other files, or the dataset itself, lie in its folder, or if somebody has changed the labels in it |
+| `--labels SET` | a gold set: only flights with a value in all columns of this [label set](../../docs/labels.md#a-gold-set-for-machine-learning), with the labels as columns. Whole flights unless you add `--no-whole-flights` |
+| `--label-column COLUMN` | only this column of the set. Can be repeated |
+| `--checked`, `--carried`, `--unlabelled` | only what two people or a decision agree on; also labels of a longer or shorter flight; also flights without a value |
+| `--anonymous` | without the names and notes of the people |
 
 `README.txt` in the folder explains every column with its unit, and names the source, the licence and the filters. If
 the data must not be passed on, its first line says so. `about.json` says the same for programs.
@@ -290,6 +320,7 @@ In Python these options are arguments (`gap_s=300`), and on the command line the
 | `gap_s` | 600 | a longer gap ends a flight if the aircraft was slow across it, as `slow_factor` defines |
 | `slow_factor` | 0.25 | slow means slower than this share of its usual speed before and after the gap; 1 = every gap ends the flight |
 | `max_gap_s` | 21600 | a gap longer than this always ends the flight |
+| `stop_s` | 120 | a stop on the ground of at least this time, between a descent and a climb, ends the flight; 0 = never. Needs altitudes. Not used where the source or an export has its own flight numbers |
 | `line_gap_s` | 120 | a longer hole inside a flight is not drawn |
 | `include_vehicles` | no | keep ground vehicles |
 | `include_never_airborne` | yes | keep aircraft that were only seen on the ground |

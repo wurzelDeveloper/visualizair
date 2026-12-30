@@ -1,5 +1,5 @@
-"""Command line: ``visualizair inspect | import | download | keys | info | run | attributes | export | plugin | aero``, and commands
-that other packages add.
+"""Command line: ``visualizair inspect | import | download | keys | info | run | attributes | labels | export | plugin |
+aero``, and commands that other packages add.
 
 A package adds a command with an entry point in the group ``visualizair.commands``: the name of the command, and a
 function that gets its parser, adds the arguments and sets ``run``. It is loaded only when the command is used.
@@ -25,6 +25,7 @@ from .exports import command as export_command
 from .exports.terms import sources_of
 from .ingest.inputs import make_options
 from .ingest.run import import_from
+from .labels import commands as label_commands
 from .plugins import commands as plugin_commands
 from .sources import commands as source_commands
 from .sources.base import ImportOptions, Question, ReaderError
@@ -97,8 +98,9 @@ def _parser(wanted: str = "") -> argparse.ArgumentParser:
     info.set_defaults(run=_info)
     plugin_commands.add_run(commands.add_parser("run", help="run an analysis on a dataset"), _ProgressLine)
     plugin_commands.add_attributes(
-        commands.add_parser("attributes", help="show what a plugin knows about each flight"), _ProgressLine
+        commands.add_parser("attributes", help="show what is known about each flight"), _ProgressLine
     )
+    label_commands.add_labels(commands.add_parser("labels", help="what people say about flights"))
     export_command.add_export(
         commands.add_parser("export", help="write flights and positions for other programs"), _ProgressLine
     )

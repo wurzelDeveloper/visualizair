@@ -1,14 +1,22 @@
 import { useMemo } from 'react';
-import type { Airborne, OpenDataset } from '@visualizair/sdk';
-import { categoryLabel, columnLabel, count, FT, LOW_FT, plural, type Value } from '../format';
+import { matchingValues, type Airborne, type OpenDataset } from '@visualizair/sdk';
+import { categoryLabel, columnLabel, count, FT, hasWords, LOW_FT, plural, type Value } from '../format';
 import { useStateKey, useViewer } from '../hooks';
 import { KeptFold } from '../ui/Fold';
-import { columnIndex, countValues, endsLow, toggleValue } from './columnIndex';
+import { columnIndex, countValues, endsLow, MOST_VALUES, toggleValue } from './columnIndex';
 import { conditionText, passingWithout, setCondition } from './filterState';
-import { ValueList } from './ValueList';
+import type { Match } from './ValueLine';
+import { ValueList, ValueSearch } from './ValueList';
+
+interface FacetProps {
+  current: OpenDataset;
+  column: string;
+  /** Open as long as nobody has opened or closed it. */
+  initially?: boolean;
+}
 
 /** The values of one column to tick, with the number of flights each would leave. */
-export function Facet({ current, column }: { current: OpenDataset; column: string }) {
+export function Facet({ current, column, initially = true }: FacetProps) {
   const viewer = useViewer();
   const filter = useStateKey('filter');
   const altitude = useStateKey('altitude');
@@ -22,10 +30,22 @@ export function Facet({ current, column }: { current: OpenDataset; column: strin
   const condition = filter.columns[column];
   const kind = current.flights.kind(column);
   const label = columnLabel(column);
+  const Values = index.values.length > MOST_VALUES ? ValueSearch : ValueList;
+  // The words of the page and the numbers are not what the filter would search in.
+  const isPlain = !hasWords(column) && index.values.some((value) => typeof value === 'string');
+  const match: Match = {
+    word: condition && 'match' in condition ? condition.match : null,
+    amount: (word) => {
+      const found = matchingValues(index.values, word);
+      return counts.reduce((sum, amount, code) => sum + (found[code] === 1 ? amount : 0), 0);
+    },
+    set: (word) => setCondition(viewer, column, word === null ? null : { match: word }),
+  };
   return (
     <KeptFold
       name={`column.${column}`}
       title={label}
+      initially={initially}
       summary={condition && conditionText(column, condition, kind)}
       action={
         condition && (
@@ -35,7 +55,7 @@ export function Facet({ current, column }: { current: OpenDataset; column: strin
         )
       }
     >
-      <ValueList
+      <Values
         label={label}
         values={index.values}
         totals={totals}
@@ -43,6 +63,7 @@ export function Facet({ current, column }: { current: OpenDataset; column: strin
         ticked={condition && 'in' in condition ? condition.in : []}
         text={(value) => categoryLabel(column, value, kind)}
         onToggle={(value) => setCondition(viewer, column, toggleValue(condition, value))}
+        match={isPlain ? match : undefined}
       />
       {column === 'end_reason' && current.airborne && (
         <EndsLow airborne={current.airborne} reasons={current.flights.column(column)!} passing={passing} />

@@ -14,7 +14,7 @@ vz.export(ds, "low", scope=vz.Scope(altitude_max_m=3000), format="csv")    # fil
 
 __version__ = "0.1.0"
 
-from . import aero, hexagons, style
+from . import aero, hexagons, labels, style
 from .dataset import Dataset
 from .dataset import open_dataset as open
 from .exports import export
@@ -73,6 +73,7 @@ __all__ = [
     "hexagons",
     "import_tracks",
     "inspect",
+    "labels",
     "layers",
     "open",
     "run",

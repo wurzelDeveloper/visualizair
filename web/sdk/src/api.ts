@@ -8,6 +8,16 @@ import type {
   AirspaceRef,
 } from './aero/types.ts';
 import type {
+  ChangedLabelColumn,
+  LabelChange,
+  LabelsAnswer,
+  LabelSetInfo,
+  LabelsOfFlight,
+  LabelSummary,
+  NewLabel,
+  NewLabelColumn,
+} from './flightLabels/types.ts';
+import type {
   AnalysisRequest,
   DownloadRequest,
   EstimateRequest,
@@ -66,6 +76,8 @@ export type ServerEvent =
   | { type: 'plugins' }
   /** Sets of aeronautical data came, went or changed. */
   | { type: 'aero' }
+  /** Labels of flights were written, by whomever. `columns` null: perhaps in all; `set` null: sets came or went. */
+  | { type: 'labels'; set: string | null; columns: string[] | null; version: string }
   | { type: 'job'; job: Job }
   /** A notebook wants to show a stored result. */
   | { type: 'result'; id: string };
@@ -73,7 +85,10 @@ export type ServerEvent =
 /** An answer that is not a success. `message` is a sentence for the user. */
 export class ApiError extends Error {
   readonly status: number;
-  /** What the user has to change, if it is one thing: an option of a download, "area", "name" or "terms". */
+  /**
+   * What it is about, if it is one thing: an option of a download, "area", "name" or "terms", or the "version" of a
+   * recording that was replaced.
+   */
   readonly field: string | null;
 
   constructor(message: string, status: number, field: string | null = null) {
@@ -149,10 +164,9 @@ export class Api {
     return this.json(`/api/analyses/${plugin}/${name}`, { ...send('POST', request), signal });
   }
 
-  /** `attributes` is "airports.runways". Its result has one table, for the whole recording. */
-  startAttributes(attributes: string, dataset: string, signal?: AbortSignal): Promise<Job> {
-    const [plugin, name] = attributes.split('.', 2).map(encodeURIComponent);
-    return this.json(`/api/attributes/${plugin}/${name}`, { ...send('POST', { dataset }), signal });
+  /** `name` is "airports.runways" or "points.squawk". Its result has one table, for the whole recording. */
+  startAttributes(name: string, dataset: string, signal?: AbortSignal): Promise<Job> {
+    return this.json('/api/attributes', { ...send('POST', { dataset, name }), signal });
   }
 
   jobs(signal?: AbortSignal): Promise<Job[]> {
@@ -289,6 +303,66 @@ export class Api {
     return this.bytes(`/api/aero/${table}.arrow`, signal);
   }
 
+  /** The label sets of this computer. */
+  labels(signal?: AbortSignal): Promise<LabelsAnswer> {
+    return this.json('/api/labels', { signal });
+  }
+
+  createLabelSet(title: string, by: string): Promise<LabelSetInfo> {
+    return this.json('/api/labels', send('POST', { title, by }));
+  }
+
+  /** Proposes a short name to pages that are opened later on. */
+  async saveLabelName(name: string): Promise<void> {
+    await this.request('/api/labels/me', send('PUT', { name }));
+  }
+
+  addLabelColumn(set: string, column: NewLabelColumn): Promise<LabelSetInfo> {
+    return this.json(`${labelPath(set)}/columns`, send('POST', column));
+  }
+
+  changeLabelColumn(set: string, column: string, change: ChangedLabelColumn): Promise<LabelSetInfo> {
+    return this.json(`${labelPath(set)}/columns/${encodeURIComponent(column)}`, send('PUT', change));
+  }
+
+  /** What counts for the flights of a recording, with the versions of recording and set of which it was made. */
+  async labelTable(
+    dataset: string,
+    set: string,
+    column: string,
+    signal?: AbortSignal,
+  ): Promise<{ bytes: Uint8Array; datasetVersion: string; version: string }> {
+    const path = `/api/datasets/${encodeURIComponent(dataset)}/labels/${encodeURIComponent(set)}`;
+    const answer = await this.request(`${path}/${encodeURIComponent(column)}.arrow`, { signal });
+    return {
+      bytes: new Uint8Array(await answer.arrayBuffer()),
+      datasetVersion: answer.headers.get('x-dataset-version') ?? '',
+      version: answer.headers.get('x-labels-version') ?? '',
+    };
+  }
+
+  /** When it resolves, the label is on the disk. */
+  saveLabel(dataset: string, set: string, label: NewLabel): Promise<LabelChange> {
+    const path = `/api/datasets/${encodeURIComponent(dataset)}/labels/${encodeURIComponent(set)}`;
+    return this.json(path, send('POST', label));
+  }
+
+  labelsOfFlight(
+    dataset: string,
+    version: string,
+    flight: number,
+    set: string,
+    signal?: AbortSignal,
+  ): Promise<LabelsOfFlight> {
+    const path = `/api/datasets/${encodeURIComponent(dataset)}/flights/${flight}/labels/${encodeURIComponent(set)}`;
+    return this.json(`${path}?version=${encodeURIComponent(version)}`, { signal });
+  }
+
+  labelSummary(dataset: string, set: string, signal?: AbortSignal): Promise<LabelSummary> {
+    const path = `/api/datasets/${encodeURIComponent(dataset)}/labels/${encodeURIComponent(set)}/summary`;
+    return this.json(path, { signal });
+  }
+
   sessions(dataset: string): Promise<SavedView[]> {
     return this.json(`/api/sessions?dataset=${encodeURIComponent(dataset)}`);
   }
@@ -387,6 +461,8 @@ function sessionPath(dataset: string, name: string): string {
   return `/api/sessions/${encodeURIComponent(dataset)}/${encodeURIComponent(name)}`;
 }
 
+const labelPath = (set: string): string => `/api/labels/${encodeURIComponent(set)}`;
+
 function setPath(set: string): string {
   return `/api/aero/sets/${set.split('/').map(encodeURIComponent).join('/')}`;
 }
@@ -425,6 +501,7 @@ const KNOWN_EVENTS: readonly string[] = [
   'datasets',
   'plugins',
   'aero',
+  'labels',
   'job',
   'result',
 ] satisfies ServerEvent['type'][];

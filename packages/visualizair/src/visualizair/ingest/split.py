@@ -13,6 +13,7 @@ import duckdb
 
 from ..sources.base import ImportOptions
 from ..sql import drop_tables
+from .stops import cut_at_stops
 
 #: Rows slower than this are taxiing or waiting and say nothing about how fast an aircraft normally flies.
 MOVING_MS = 20.0
@@ -24,7 +25,8 @@ def split_flights(
     """Number the flights from ``first_number`` on and return the next free number.
 
     A track is cut, in this order, where the flight key of the source changes; where the source reports a boundary;
-    after a gap longer than ``gap_s`` across which the aircraft was slow; after any gap longer than ``max_gap_s``.
+    after a gap longer than ``gap_s`` across which the aircraft was slow; after any gap longer than ``max_gap_s``; and
+    where it stopped on the ground for ``stop_s`` or longer, but only in stretches without a flight key.
     Two rows with the same flight key stay together unless the longest gap lies between them. In the input groups
     ``settled`` they always do.
     """
@@ -50,6 +52,7 @@ def split_flights(
         SELECT * EXCLUDE (gap_rule),
             sum((rule IS NOT NULL)::INTEGER) OVER (PARTITION BY track_key ORDER BY timestamp) AS sequence
         FROM rules""")
+    cut_at_stops(con, options, settled)
     _seat_implausible_rows(con, options.gap_s)
     con.execute(f"""
         CREATE TEMP TABLE numbers AS

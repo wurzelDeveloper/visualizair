@@ -1,5 +1,9 @@
 import type {
+  FlightPaint,
   FlightTable,
+  LegendEntry,
+  LegendModel,
+  LegendTick,
   ResolvedScale,
   ResolvedStyle,
   RuleCondition,
@@ -14,37 +18,7 @@ import { trackLook } from './look.ts';
 import { trackScale } from './ramp.ts';
 import { matchRule } from './rules.ts';
 
-/** What the legend has to show. All texts are plain text; never insert them as HTML. */
-export interface LegendModel {
-  /** The variable or column that gives the colour; null if all tracks have one colour. */
-  by: string | null;
-  title: string;
-  /** Unit of the tick labels; empty if there is none. */
-  unit: string;
-  /** A bar of 256 colours, for numbers. */
-  ramp: { colors: string[]; ticks: LegendTick[] } | null;
-  /** One line per colour, for values of a column or a single colour. */
-  entries: LegendEntry[];
-  /** For flights or points without a value. */
-  missing: LegendEntry | null;
-  /** The rules that apply to at least one flight of the recording, in the order of the file. */
-  rules: LegendEntry[];
-}
-
-export interface LegendEntry {
-  label: string;
-  /** Null if a rule changes only the opacity or hides flights. */
-  color: string | null;
-  /** Of the flights that were passed to `legend` as visible; null if not counted. */
-  count: number | null;
-  hidden: boolean;
-}
-
-export interface LegendTick {
-  /** 0 is the first colour, 1 the last. */
-  at: number;
-  label: string;
-}
+export type { LegendEntry, LegendModel, LegendTick };
 
 const TITLES = {
   altitude: 'Altitude',
@@ -71,8 +45,11 @@ export function legend(
   flights: FlightTable,
   /** 1 = counts, by flight index, for example `ViewerApi.shown`; null counts all. */
   visible: Uint8Array | null = null,
+  /** If the colours come from it and not from a column, see `flightColors`. */
+  paint: FlightPaint | null = null,
 ): LegendModel {
-  return { ...colorPart(style, overrides, flights, visible), rules: ruleEntries(style, flights, visible) };
+  const colors = paint?.legend(visible) ?? colorPart(style, overrides, flights, visible);
+  return { ...colors, rules: ruleEntries(style, flights, visible) };
 }
 
 function colorPart(
@@ -144,11 +121,11 @@ function visibleSum(
   return { any, count };
 }
 
-function entry(label: string, color: string | null, count: number | null = null): LegendEntry {
+export function entry(label: string, color: string | null, count: number | null = null): LegendEntry {
   return { label, color, count, hidden: false };
 }
 
-function scalePart(scale: ResolvedScale, domain: Domain, onlyDates = false) {
+export function scalePart(scale: ResolvedScale, domain: Domain, onlyDates = false) {
   return {
     unit: scale.unit,
     ramp: { colors: scale.colors, ticks: scaleTicks(scale, domain, onlyDates) },

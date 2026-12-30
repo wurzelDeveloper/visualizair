@@ -58,6 +58,7 @@ COPY docker/entrypoint.sh docker/health.py /opt/visualizair/bin/
 RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/* /var/log/*.log /var/log/apt
 # A new volume takes over the owner of /data. 1000 is also the first user of most Linux computers, so that folders of
 # the computer usually fit without further options.
+# There is no /labels: only if the user mounts a folder there, labels go into it, and else to /data.
 # The configuration folder leads to where users can put their files: plugins into /plugins, a style into /data.
 RUN useradd --uid 1000 --home-dir /data --no-create-home --shell /usr/sbin/nologin visualizair \
     && install -d -o visualizair -g visualizair /data /plugins \
@@ -70,7 +71,8 @@ ENV PATH=/opt/visualizair/bin:$PATH \
     XDG_CONFIG_HOME=/config \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    VISUALIZAIR_CONTAINER=1
+    VISUALIZAIR_CONTAINER=1 \
+    VISUALIZAIR_LABELS=/labels
 USER visualizair
 WORKDIR /data
 VOLUME /data

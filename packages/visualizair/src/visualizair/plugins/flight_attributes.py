@@ -14,7 +14,7 @@ import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -22,14 +22,18 @@ import pyarrow.compute as pc
 from .. import aero
 from .. import style as styles
 from ..dataset import Dataset, version_of
-from .context import Cancel, Context, Progress
+from .context import Cancel, Context, Progress, new_reading
 from .define import FlightAttributes
 from .errors import ParameterError, PluginError, message_of
 from .folders import cache_folder
+from .names import find_attributes, split_name
 from .parameters import all_parameters
 from .result import Result
 from .run import find, finished, prepared
 from .tables import Table
+
+if TYPE_CHECKING:
+    from ..labels.attributes import Reading
 
 #: Changes when the same plugin and data give another result, because views, functions or filters mean something else.
 _MEANING = 2
@@ -47,12 +51,18 @@ def attributes(
 ) -> Table:
     """What a plugin knows about the flights: ``vz.attributes("airports.runways", ds)``.
 
-    The table has the column ``flight_id`` and one row per event, such as a landing: a flight can have none, one or several.
-    ``attributes`` is the name, or the function itself. A table that was calculated before is taken from the disk.
+    Beside those of plugins there are "labels.<set>.<column>", what people have said, and "points.<column>", what changes
+    during a flight, such as "points.squawk". The table has the column ``flight_id`` and one row per event, such as a
+    landing: a flight can have none, one or several. ``attributes`` is the name, or the function itself. A table that was
+    calculated before is taken from the disk.
     """
     if not isinstance(dataset, Dataset):
         dataset = Dataset(dataset)
-    (table,) = execute_attributes(find(attributes, FlightAttributes), dataset, progress).tables
+    if isinstance(attributes, str):
+        found = find_attributes(attributes, dataset)
+    else:
+        found = find(attributes, FlightAttributes)
+    (table,) = execute_attributes(found, dataset, progress).tables
     return table
 
 
@@ -71,14 +81,12 @@ def execute_attributes(
     cancel = cancel or Cancel()
     cancel.check()
     with prepared(dataset, cancel):
-        return _stored_or_new(attributes, dataset, progress, _complete(style), cancel, ())
+        return _stored_or_new(attributes, dataset, progress, _complete(style), cancel, (), new_reading())
 
 
 def table_for(name: str, ctx: Context) -> Table:
     """For an analysis, a filter, or other attributes that need these. It cancels and reports together with ``ctx``."""
-    from .load import current
-
-    found = current().attributes(name)
+    found = find_attributes(name, ctx.dataset)
     chain = (*ctx._asked, name)
     if name in ctx._asked:
         raise PluginError(f"These attributes need each other in a circle: {' > '.join(chain)}")
@@ -88,7 +96,9 @@ def table_for(name: str, ctx: Context) -> Table:
         ctx.progress(ctx._share, f"{found.title}: {text}" if text else found.title)
 
     try:
-        result = _stored_or_new(found, ctx.dataset, progress, _complete(ctx._style), ctx._cancel, ctx._asked)
+        result = _stored_or_new(
+            found, ctx.dataset, progress, _complete(ctx._style), ctx._cancel, ctx._asked, ctx._reading
+        )
     except (PluginError, ParameterError):
         raise
     except Exception as error:
@@ -105,25 +115,26 @@ def result_key(
     params: Mapping[str, Any] = {},  # noqa: B006
     scope: Mapping[str, Any] | None = None,
     settings: Mapping[str, Any] = {},  # noqa: B006
+    labels: str = "",
 ) -> str:
     """The same for calculations that must have the same result: 64 hexadecimal digits, the name of a stored result.
 
     ``kind`` is "analysis" or "attributes", ``name`` such as "density.map". ``described`` is what ``Plugins.describe``
     returns, so that a server need not run the code of plugins. ``scope`` is the JSON of the page, None for all.
-    ``settings`` are those of all plugins, with the changes of the user: ``style.values["plugins"]``.
+    ``settings`` are those of all plugins, with the changes of the user: ``style.values["plugins"]``. ``labels`` is
+    ``labels.version()``. It counts only if the calculation can read labels, so all others stay valid while somebody labels.
 
     What an analysis asks for with ``ctx.attributes`` is known only when it runs. So every plugin that has attributes
     counts, but for a bundled plugin only the bundled ones.
     """
     from .. import __version__
+    from .points import VERSION as POINTS
 
-    id, _, part = name.partition(".")
-    (own,) = [plugin for plugin in described if plugin["id"] == id]
-    others = [
-        plugin
-        for plugin in described
-        if plugin["attributes"] and plugin is not own and (plugin["bundled"] or not own["bundled"])
-    ]
+    id, part = split_name(name)
+    if id == "points":  # no plugin, and nothing of a plugin has a part in it
+        own, others = {"id": id, "version": str(POINTS)}, []
+    else:
+        own, others = _that_count(id, described)
     if kind == "analysis":
         (schema,) = [found["parameters"] for found in own["analyses"] if found["id"] == part]
         params = all_parameters(schema, params)
@@ -141,7 +152,34 @@ def result_key(
         scope,
         aero.fingerprint(),
     ]
+    if labels and reads_labels(kind, name, described):
+        parts.append(labels)
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+def reads_labels(kind: str, name: str, described: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the calculation, or attributes that it may ask for, declare ``labels=True``."""
+    id, part = split_name(name)
+    if id == "points":
+        return False
+    own, others = _that_count(id, described)
+    parts = [found for plugin in (own, *others) for found in plugin["attributes"]]
+    if kind == "analysis":
+        parts += [found for found in own["analyses"] if found["id"] == part]
+    return any(found.get("labels") for found in parts)
+
+
+def _that_count(
+    id: str, described: Sequence[Mapping[str, Any]]
+) -> tuple[Mapping[str, Any], list[Mapping[str, Any]]]:
+    """The plugin with this id, and the others that a calculation of it may ask for attributes."""
+    (own,) = [plugin for plugin in described if plugin["id"] == id]
+    others = [
+        plugin
+        for plugin in described
+        if plugin["attributes"] and plugin is not own and (plugin["bundled"] or not own["bundled"])
+    ]
+    return own, others
 
 
 # --- Calculating ------------------------------------------------------------------------------------------------
@@ -161,8 +199,9 @@ def _stored_or_new(
     style: styles.Style,
     cancel: Cancel,
     asked: tuple[str, ...],
+    reading: Reading,
 ) -> Result:
-    folder = _folder_for(attributes, dataset, style)
+    folder = _folder_for(attributes, dataset, style, reading)
     result = folder and _load(folder)
     if not result:
         clock = time.monotonic()
@@ -173,11 +212,14 @@ def _stored_or_new(
             progress=progress,
             cancel=cancel,
             asked=(*asked, attributes.name),
+            part=attributes,
+            reading=reading,
         ) as ctx:
             result = finished(attributes, ctx, _checked(attributes, attributes.function(ctx), ctx), clock)
         if folder and version_of(dataset.path) == dataset.version:
             _store(result, folder)
     result._page_rows = MAX_ROWS
+    result.labels = reading.version
     return result
 
 
@@ -237,19 +279,25 @@ def _exact(values: pa.ChunkedArray) -> pa.ChunkedArray:
 # --- Storing ----------------------------------------------------------------------------------------------------
 
 
-def _folder_for(attributes: FlightAttributes, dataset: Dataset, style: styles.Style) -> Path | None:
-    """None if nobody can say later whether the stored table is still right: for a function of a notebook."""
+def _folder_for(
+    attributes: FlightAttributes, dataset: Dataset, style: styles.Style, reading: Reading
+) -> Path | None:
+    """None if nobody can say later whether the stored table is still right: for a function of a notebook. Labels keep
+    their tables themselves."""
     from .load import current
 
-    loaded = current()
-    if attributes.plugin not in loaded.plugins or not dataset.version:
+    loaded, owner = current(), attributes.plugin
+    if (owner.id != "points" and owner not in loaded.plugins) or not dataset.version:
         return None
+    described = loaded.describe()
     key = result_key(
         "attributes",
         attributes.name,
-        loaded.describe(),
+        described,
         dataset.version,
         settings=style.values["plugins"],
+        # Of the labels that will be read, so that nothing is stored under the version of others.
+        labels=reading.begin() if reads_labels("attributes", attributes.name, described) else "",
     )
     return cache_folder() / "attributes" / key
 

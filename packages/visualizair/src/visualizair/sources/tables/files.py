@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 from pyarrow import dataset as arrow_dataset
 
 from visualizair.disk import files_in, is_hidden
-from visualizair.exports.about import about_of, positions_of
+from visualizair.exports.about import LABELS, about_of, positions_of
 from visualizair.sources.base import ReaderError
 
 #: Documented column order of OpenSky's state vectors, for exports of the Trino command line, which have no header.
@@ -69,11 +69,13 @@ def list_files(inputs: Iterable[Path]) -> list[Path]:
 
 def _without_companions(files: list[Path]) -> list[Path]:
     """Of our own exports only the file with the positions. The list of flights beside it is made again from them."""
-    exports = {
-        folder: positions_of(folder)
-        for folder in {file.parent for file in files}
-        if about_of(folder) is not None
-    }
+    exports, labels = {}, set()
+    for folder in {file.parent for file in files}:
+        if (about := about_of(folder)) is not None:
+            exports[folder] = positions_of(folder)
+            if about.get("labels"):
+                labels.add(folder / LABELS)
+    files = [file for file in files if labels.isdisjoint(file.parents)]
     for folder, positions in exports.items():
         if positions is None:
             raise ReaderError(

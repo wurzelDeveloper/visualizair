@@ -1,36 +1,64 @@
+import { matchingValues } from '../filter.ts';
 import { isInPeriods } from '../recurring.ts';
 import type { ColumnCondition, FlightTable, Moments } from '../types.ts';
-import { ArrowResultTable } from './resultTable.ts';
-import type { AttributeTable, ColumnInfo, ResultInfo } from './types.ts';
+import type { AttributeColumn, AttributeTable, ResultInfo } from './types.ts';
 
 type Column = ReturnType<AttributeTable['column']>;
-type Coded = Extract<Column, { codes: Int32Array }>;
+type Coded = { values: (string | number | boolean | null)[]; codes: Int32Array };
 type Conditions = Record<string, ColumnCondition>;
 
 /** The column that names the flight in the table of the server. */
 const FLIGHT = 'flight_id';
 
+/** What a table says about itself. `info` is null if no plugin has calculated it. */
+export interface AboutAttributes {
+  title: string;
+  notes: readonly string[];
+  /** With the column of the flight or without. */
+  columns: readonly AttributeColumn[];
+  info: ResultInfo | null;
+}
+
+/** Where the rows come from: a table of the server, or labels, which change while the page is open. */
+export interface AttributeRows {
+  /** With NaN for a missing value. */
+  numbers(column: string): Float64Array;
+  asFlights(): {
+    column(name: string): ArrayLike<string | number | boolean | null> | null;
+  };
+}
+
 /** The rows of an attribute table as plain numbers, so that filtering is a loop without objects. */
 export class LoadedAttributes implements AttributeTable {
-  readonly info: ResultInfo;
+  readonly title: string;
+  readonly notes: readonly string[];
+  readonly info: ResultInfo | null;
   readonly rows: number;
-  readonly columns: ColumnInfo[];
+  readonly flights: number;
+  readonly columns: AttributeColumn[];
   readonly flight: Int32Array;
   /** 1 for each flight that has a row. */
   private readonly present: Uint8Array;
-  private readonly source: ArrowResultTable;
+  private readonly source: AttributeRows;
   /** Row of the source for each row here; null if they are the same. */
   private readonly order: Int32Array | null;
   private readonly read = new Map<string, Column>();
+  private readonly codings = new Map<string, Coded>();
   /** Name of the column with the moment of each row, or null. */
   private readonly event: string | null;
   /** Rows in the periods, which stay the same while somebody drags the time window. */
   private recurring: { periods: Float64Array; rows: Uint8Array } | null = null;
 
-  constructor(info: ResultInfo, source: ArrowResultTable, flights: Pick<FlightTable, 'indexOf' | 'length'>) {
-    this.info = info;
+  constructor(
+    about: AboutAttributes,
+    source: AttributeRows,
+    flights: Pick<FlightTable, 'indexOf' | 'length'>,
+  ) {
+    this.title = about.title;
+    this.notes = about.notes;
+    this.info = about.info;
     this.source = source;
-    this.columns = source.info.columns.filter(({ name, kind }) => name !== FLIGHT && kind !== 'list');
+    this.columns = about.columns.filter(({ name, kind }) => name !== FLIGHT && kind !== 'list');
     this.event = this.columns.find(({ event, kind }) => event && kind === 'time')?.name ?? null;
     const ids = source.numbers(FLIGHT);
     const found = new Int32Array(ids.length);
@@ -49,12 +77,22 @@ export class LoadedAttributes implements AttributeTable {
     this.rows = this.flight.length;
     this.present = new Uint8Array(flights.length);
     for (const flight of this.flight) this.present[flight] = 1;
+    this.flights = this.present.reduce((sum, flag) => sum + flag, 0);
   }
 
   column(name: string): Column {
     let column = this.read.get(name);
     if (!column) this.read.set(name, (column = this.readColumn(name)));
     return column;
+  }
+
+  coded(name: string): Coded {
+    let found = this.codings.get(name);
+    if (!found) {
+      const column = this.column(name);
+      this.codings.set(name, (found = 'codes' in column ? column : coded(column.numbers)));
+    }
+    return found;
   }
 
   get hasMoments(): boolean {
@@ -67,9 +105,7 @@ export class LoadedAttributes implements AttributeTable {
     passing: Uint8Array | null,
     moments: Moments | null = null,
   ): Uint32Array {
-    const column = this.column(name);
-    if ('numbers' in column) return new Uint32Array();
-    const { codes, values } = column;
+    const { codes, values } = this.coded(name);
     const { flight } = this;
     const meets = this.rowsThatMeet(conditions, moments);
     const counts = new Uint32Array(values.length);
@@ -104,8 +140,8 @@ export class LoadedAttributes implements AttributeTable {
     for (let i = 0; i < visible.length; i++) if (found[i] === hidden) visible[i] = 0;
   }
 
-  flightsWithRow(moments: Moments | null = null): Uint8Array {
-    return this.flightsOf(this.rowsThatMeet({}, moments));
+  flightsWithRow(moments: Moments | null = null, conditions: Conditions = {}): Uint8Array {
+    return this.flightsOf(this.rowsThatMeet(conditions, moments));
   }
 
   /** 1 for each flight that has one of these rows. */
@@ -150,23 +186,27 @@ export class LoadedAttributes implements AttributeTable {
   private readColumn(name: string): Column {
     const { order, source } = this;
     const info = this.columns.find((column) => column.name === name);
-    if (!info) throw new Error(`"${this.info.title}" has no column "${name}"`);
+    if (!info) throw new Error(`"${this.title}" has no column "${name}"`);
     if (info.kind === 'number' || info.kind === 'time') {
       const numbers = source.numbers(name);
       return { numbers: order ? Float64Array.from(order, (row) => numbers[row]!) : numbers };
     }
-    const { values, codes } = coded(source.asFlights().column(name) as (string | boolean | null)[]);
-    return { values, codes: order ? order.map((row) => codes[row]!) : codes };
+    const { values, codes } = coded(source.asFlights().column(name)!);
+    return {
+      values: values as (string | boolean | null)[],
+      codes: order ? order.map((row) => codes[row]!) : codes,
+    };
   }
 }
 
 /** The different values in the order in which they come, and the number of its value for each row. */
-function coded(column: (string | boolean | null)[]): Coded {
-  const places = new Map<string | boolean | null, number>();
+function coded(column: ArrayLike<string | number | boolean | null>): Coded {
+  const places = new Map<string | number | boolean | null, number>();
   const codes = new Int32Array(column.length);
   for (let row = 0; row < codes.length; row++) {
-    // Empty text means "no value", as in the flight table.
-    const value = column[row] === '' ? null : (column[row] ?? null);
+    // Empty text and NaN mean "no value", as in the flight table.
+    const read = column[row] ?? null;
+    const value = read === '' || Number.isNaN(read) ? null : read;
     let code = places.get(value);
     if (code === undefined) places.set(value, (code = places.size));
     codes[row] = code;
@@ -177,9 +217,10 @@ function coded(column: (string | boolean | null)[]): Coded {
 function applyTo(meets: Uint8Array, column: Column, condition: ColumnCondition): void {
   if ('codes' in column) {
     const { codes, values } = column;
-    const wanted = Uint8Array.from(values, (value) =>
-      'in' in condition && condition.in.includes(value) ? 1 : 0,
-    );
+    const wanted =
+      'match' in condition
+        ? matchingValues(values, condition.match)
+        : Uint8Array.from(values, (value) => ('in' in condition && condition.in.includes(value) ? 1 : 0));
     for (let row = 0; row < meets.length; row++) meets[row]! &= wanted[codes[row]!]!;
     return;
   }
@@ -192,6 +233,7 @@ function applyTo(meets: Uint8Array, column: Column, condition: ColumnCondition):
     }
     return;
   }
+  if ('match' in condition) return void meets.fill(0);
   const { min = -Infinity, max = Infinity } = condition;
   for (let row = 0; row < meets.length; row++) {
     const value = numbers[row]!;

@@ -90,6 +90,8 @@ class Result:
         self._complete()
         #: How the result came about: a part of ``ResultInfo``. Filled in by ``execute``.
         self.origin: dict[str, Any] = {}
+        #: The version of the labels that were read, ``labels.version``. None if none were.
+        self.labels: str | None = None
         #: Specifications of the layers, with the scales of the style that was used.
         self._layer_specs: list[dict[str, Any]] | None = None
         #: How many rows of a table the page gets.

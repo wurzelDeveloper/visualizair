@@ -1,8 +1,8 @@
 import { visibleFlights } from '@visualizair/sdk';
 import type {
   AttributesApi,
+  AttributeColumn,
   ColumnCondition,
-  ColumnInfo,
   FlightFilter,
   OpenDataset,
   Range,
@@ -22,6 +22,7 @@ import {
   plural,
 } from '../format';
 import { recurringText } from './recurring';
+import { valueText } from './values';
 
 export const NO_FILTER: FlightFilter = { text: '', columns: {}, area: null, flights: null, attributes: {} };
 const NO_LIMITS: Range = [null, null];
@@ -126,7 +127,7 @@ export const asksForTime = ({ area, attributes }: FlightFilter, known: Attribute
 export interface Chip {
   key: string;
   text: string;
-  /** Why it hides nothing: what it needs is still on its way, or could not be found. */
+  /** Why it hides nothing, or not yet what it should: what it needs is still on its way, or could not be found. */
   idle?: string;
   remove(viewer: ViewerApi): void;
 }
@@ -178,6 +179,10 @@ export function chips(
     list.push({
       key: `column ${column}`,
       text: conditionText(column, condition, flights.kind(column)),
+      idle:
+        flights.column(column) === null
+          ? `This recording has no column “${columnLabel(column)}”, so it hides nothing.`
+          : undefined,
       remove: (viewer) => setCondition(viewer, column, null),
     });
   if (filter.flights)
@@ -205,6 +210,7 @@ function idleText(
   attributes: AttributesApi,
 ): string | undefined {
   const { status, table } = attributes.state(name);
+  if (table && status === 'loading') return 'It is being calculated again. Until then it is as before.';
   if (table) {
     const asked = 'columns' in conditions ? Object.keys(conditions.columns) : [];
     const gone = asked.filter((column) => !table.columns.some((info) => info.name === column));
@@ -233,13 +239,14 @@ export function attributesText(
   return `${title}: ${parts.join(', ')}`;
 }
 
-function attributeText(info: ColumnInfo | null, column: string, condition: ColumnCondition): string {
+function attributeText(info: AttributeColumn | null, column: string, condition: ColumnCondition): string {
   if ('in' in condition)
     return namesText(
-      condition.in.map((value) => categoryLabel('', value)),
+      condition.in.map((value) => valueText(info, value)),
       ' or ',
     );
-  const show = (value: number) => (info?.kind === 'time' ? moment(value, 'time') : number(value));
+  if ('match' in condition) return `“${condition.match}”`;
+  const show = (value: number) => valueText(info, value);
   const range = rangeText(condition.min ?? null, condition.max ?? null, show, info?.unit ?? '');
   return `${info?.title ?? column} ${range}`;
 }
@@ -255,6 +262,7 @@ export function conditionText(column: string, condition: ColumnCondition, kind: 
       condition.in.map((value) => categoryLabel(column, value, kind)),
       ', ',
     )}`;
+  if ('match' in condition) return `${label}: “${condition.match}”`;
   const { factor, unit } = columnUnit(column);
   const show = (value: number) =>
     kind ? moment(value, kind) : number(Math.round(value * factor * 100) / 100);

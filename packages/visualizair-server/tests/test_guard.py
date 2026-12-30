@@ -41,6 +41,7 @@ def every_route(app) -> list[tuple[str, str]]:
         **{"id": "0" * 64, "plugin": "p", "analysis": "a", "version": "0", "path": "index.js"},
         **{"table": "points", "kind": "csv", "number": "0"},
         **{"attributes": "a", "source": "s", "country": "DE", "date": "2026-01-01", "places": "airports"},
+        **{"set": "rules", "column": "rules"},
     }
     return [
         (method.upper(), path.format(**values))
@@ -162,8 +163,10 @@ def test_other_websites_cannot_start_or_change_anything(browser):
         "aero",
         "analyses",
         "attributes",
+        "datasets",
         "imports",
         "jobs",
+        "labels",
         "last",
         "results",
         "sessions",
@@ -265,6 +268,8 @@ def test_no_name_leads_out_of_the_datasets(client, secrets, trick):
         f"{DS}/tracks/2026-05-01/{trick}/10.arrow",
         f"{DS}/tracks/2026-05-01/raw/{trick}.arrow",
         f"{DS}/flights/{trick}.arrow",
+        f"{DS}/labels/{trick}/rules.arrow",
+        f"{DS}/labels/rules/{trick}.arrow",
         f"/api/sessions/{trick}/x",
         f"/api/sessions/small-day-342b42/{trick}",
         f"/basemap/{trick}",
@@ -382,6 +387,8 @@ def test_views_stay_in_their_folder(client, settings, tmp_path):
         ("PUT", "/api/sessions/small-day-342b42/big"),
         ("PUT", "/api/last"),
         ("POST", f"{DS}/flights/search"),
+        ("POST", f"{DS}/labels/rules"),
+        ("POST", "/api/labels"),
     ],
 )
 def test_large_bodies_are_refused(client, method, path):

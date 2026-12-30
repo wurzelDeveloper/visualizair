@@ -65,9 +65,9 @@
 
 .tabs {
   display: flex;
-  /* Four tabs fit into the narrowest panel. */
-  gap: clamp(10px, 1.6cqi + 6px, 16px);
-  padding: 0 12px;
+  /* Five tabs fit into the narrowest panel, also with the wider letters of other systems. */
+  gap: clamp(6px, 4.5cqi - 6px, 16px);
+  padding: 0 clamp(6px, 4cqi - 4px, 12px);
   border-bottom: 1px solid var(--line);
 }
 .tabs button {

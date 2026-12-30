@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from visualizair import patient
+from visualizair.disk import make_private, write_beside
 from visualizair.plugins.folders import data_folder
 
-from .sessions import dataset_digest, make_private, settled, write_beside
+from .sessions import dataset_digest, settled
 
 #: Of start.json. A file of another version counts as none.
 VERSION = 1

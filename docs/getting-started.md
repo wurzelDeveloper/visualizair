@@ -198,7 +198,8 @@ When you have finished, Ctrl+C in the terminal ends the server.
 
 ![The page with the example day](images/page.webp)
 
-Here are five things to try, and [the guide](guide.md) explains all others.
+Here are five things to try, and [the guide](guide.md) explains all others. If you want to write down what kind of
+flight each one was, go on with [Label flights](labels.md) afterwards.
 
 1. **Move and zoom** with the mouse, and click a track to see the flight with its altitude and speed.
 2. **Play** the day with the space bar, 60 times as fast as it was. Click into the timeline below to jump to another
@@ -308,6 +309,9 @@ dataset at once, in the menu with the names.
   at **Analyses**, **Density map** first, which shows the whole year in one picture.
 - **On Windows and macOS** Docker reads folders of your computer slowly, so take the way with Python for large archives.
 - **Nothing can be added to a dataset.** When you have more days, import the folder again with `--overwrite`.
+- **A stop on the ground cuts a flight** if it lasts two minutes or more, so a landing and the next take-off are two
+  flights. A recording from before this rule gets more flights when you import it again. In a terminal, `--stop-s` sets
+  another time, and `--stop-s 0` switches the rule off.
 - **Feet and metres** both occur in files with the same column names. The import measures which of them it is, and asks
   if that is not clear.
 - **Tracks end at the edge of your data.** If you downloaded 25 miles around an airport, a track that ends there is no
@@ -337,7 +341,7 @@ docker run --rm -it -v vz-data:/data visualizair download adsblol-hours --set da
 ```
 
 First **you see** what will be downloaded, about 27 MB. After about half a minute the new dataset is there, with
-`1,363 flights` and `136,264` points. These hours have one position every 10 to 20 seconds, which is enough for a first
+`1,375 flights` and `136,264` points. These hours have one position every 10 to 20 seconds, which is enough for a first
 look, but [not for counting landings and take-offs](downloads.md#adsblol).
 
 A whole day has every position and its exact time, but you have to download the complete archive, which is 1 to 5 GB.
@@ -347,7 +351,7 @@ For this day of 2023 it is about 1.3 GB:
 visualizair download adsblol-day --set date=2023-07-23 --area 5.5,47,15.5,55.5 --out germany
 ```
 
-After the download, the import takes about a minute and ends with 12,755 flights, 1,903,922 points and 92 MB. If a
+After the download, the import takes about a minute and ends with 12,765 flights, 1,903,922 points and 92 MB. If a
 download breaks, or you stop it, the same command goes on where it stopped.
 
 ![A real day over Germany](images/germany.webp)

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { LegendEntry, LegendModel, OpenDataset } from '@visualizair/sdk';
+import { labelsPart, type LegendEntry, type LegendModel, type OpenDataset } from '@visualizair/sdk';
 import { useAnalyses } from '../analyses/hooks';
 import { trackColours } from '../analyses/legends';
 import { categoryLabel, columnLabel, count } from '../format';
@@ -20,7 +20,8 @@ export function Legend({ model, current }: { model: LegendModel; current: OpenDa
   const colouredBy = trackColours(useAnalyses());
   const changed = Object.keys(overrides).length > 0;
   // Columns of the engine get the same words as in the filters.
-  const column = model.by !== null && !model.unit && !model.ramp ? model.by : null;
+  const isLabel = model.by !== null && labelsPart(model.by) !== null;
+  const column = !isLabel && model.by !== null && !model.unit && !model.ramp ? model.by : null;
   const eye = (
     <IconButton
       icon={showTracks ? 'eye' : 'eyeOff'}

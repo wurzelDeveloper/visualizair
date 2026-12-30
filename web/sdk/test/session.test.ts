@@ -13,10 +13,15 @@ const full: ViewerState = {
   altitude: [null, 3000],
   filter: {
     text: 'dlh*',
-    columns: { typecode: { in: ['A320', null] }, altitude_max_m: { min: 5 } },
+    columns: { typecode: { in: ['A320', null] }, altitude_max_m: { min: 5 }, callsign: { match: 'dlh *' } },
     attributes: {
       'airports.runways': { columns: { movement: { in: ['landing'] }, time: { min: 5 } } },
       'holding.turns': { none: true },
+      'points.squawk': { columns: { value: { in: ['7000'] }, share: { min: 50 } } },
+      'points.my column. v2 [m/s]': { columns: { lowest: { min: 1, max: 2 } } },
+      'points.callsign': { columns: { value: { match: 'dlh*' } } },
+      'labels.eddh-rules.rules': { columns: { value: { in: ['vfr'] }, agreement: { in: ['agreed'] } } },
+      'labels.My_set.flight-rules': { none: true },
     },
     area: {
       polygon: [
@@ -142,11 +147,34 @@ describe('saved views', () => {
       'airports.runways': { columns: { runway: { in: ['23'] }, time: { min: 'x' } } },
       ...{ 'a.none': { none: true }, 'a.any': { columns: {} }, 'a.off': { none: false } },
       ...{ 'a.broken': { columns: { runway: 5 } }, nonsense: { none: true }, 'a.b.c': { none: true } },
+      ...{ 'labels.set': { none: true }, 'labels.a.b.c': { none: true }, 'points.': { none: true } },
+      ...{
+        [`points.${'x'.repeat(300)}`]: { none: true },
+        '.b': { none: true },
+        'labels.a.b c': { none: true },
+      },
     };
     expect(readSession({ filter: { attributes } }).filter!.attributes).toEqual({
       'airports.runways': { columns: { runway: { in: ['23'] } } },
       ...{ 'a.none': { none: true }, 'a.any': { columns: {} } },
     });
+  });
+
+  it('lose texts to match that are empty, too long, or no texts', () => {
+    const read = (match: unknown) =>
+      readSession({ filter: { columns: { callsign: { match } } } }).filter!.columns.callsign;
+    expect(read(' d *')).toEqual({ match: ' d *' });
+    expect(read('x'.repeat(300))).toEqual({ match: 'x'.repeat(300) });
+    for (const wrong of ['', 'x'.repeat(301), 5, null, ['a']]) expect(read(wrong)).toBeUndefined();
+  });
+
+  it('take the analysis or plugin that chose the flights only by a name of a plugin', () => {
+    const from = (name: string) =>
+      readSession({ filter: { flights: { ids: [1], version: 'v1', from: name } } }).filter!.flights!.from;
+    expect(from('airports.movements')).toBe('airports.movements');
+    for (const wrong of ['points.squawk', 'labels.a.b', 'labels.movements', 'airports']) {
+      expect(from(wrong)).toBeUndefined();
+    }
   });
 
   it('keep an airspace as the area, if it is named completely', () => {

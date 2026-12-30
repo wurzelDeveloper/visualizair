@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { visibleFlights } from '../../src/filter.ts';
 import { Attributes } from '../../src/plugin/attributes.ts';
 import { LoadedAttributes } from '../../src/plugin/attributeTable.ts';
+import type { ArrowResultTable } from '../../src/plugin/resultTable.ts';
 import { Jobs } from '../../src/plugin/jobs.ts';
-import type { Job, PluginInfo, ResultInfo } from '../../src/plugin/types.ts';
+import type { Job, ListedAttributes, PluginInfo, ResultInfo } from '../../src/plugin/types.ts';
 import { initialState } from '../../src/state.ts';
 import type { ColumnCondition, FlightFilter, FlightTable, Moments, OpenDataset } from '../../src/types.ts';
 import { arrowBytes, flightsOf } from '../table.ts';
-import { job, resultInfo, resultTable, tableInfo } from './results.ts';
+import { aboutRows, job, resultInfo, resultTable, tableInfo } from './results.ts';
 import { atMost } from '../speed';
 
 type Columns = Record<string, (string | number | boolean | null)[]>;
@@ -21,7 +22,9 @@ const rows: Columns = {
   heavy: [true, true, false, null, false, false],
 };
 const loaded = (columns: Columns, of: FlightTable = flights, event?: string) =>
-  new LoadedAttributes(resultInfo('r', []), resultTable(columns, { times: ['time'], event }), of);
+  loadedFrom(resultTable(columns, { times: ['time'], event }), of);
+const loadedFrom = (source: ArrowResultTable, of: FlightTable) =>
+  new LoadedAttributes(aboutRows(source), source, of);
 const table = loaded(rows);
 
 const passing = (
@@ -54,6 +57,14 @@ describe('a filter by attributes', () => {
     expect(where({ runway: { in: [null] } })).toEqual([30]);
     expect(where({ runway: { in: [] } })).toEqual([]);
     expect(where({ runway: { in: ['99'] } })).toEqual([]);
+  });
+
+  it('matches texts, together with conditions of other forms in the same row', () => {
+    expect(where({ movement: { match: 'LAND' } })).toEqual([10, 20, 30]);
+    expect(where({ runway: { match: '*3' }, movement: { in: ['landing'] } })).toEqual([20, 30]);
+    expect(where({ runway: { match: '2*' }, time: { max: 100 } })).toEqual([10]);
+    expect(where({ heavy: { match: 'true' } })).toEqual([]);
+    expect(where({ time: { match: '1' } })).toEqual([]);
   });
 
   it('tells flights with any row from those without', () => {
@@ -168,7 +179,14 @@ describe('the table of attributes', () => {
     const landing = { movement: { in: ['landing'] } };
     expect(countsOf('runway', landing, null)).toEqual({ '23': 2, '05': 1, null: 0 });
     expect(countsOf('runway', landing, Uint8Array.of(1, 1, 0, 1, 1))).toEqual({ '23': 1, '05': 1, null: 0 });
-    expect(table.counts('time', {}, null)).toHaveLength(0);
+  });
+
+  it('counts numbers and times as well, for columns that have only a few', () => {
+    const numbers = loaded({ flight_id: [10, 10, 20, 30], sector: [7, 8, 7, null] });
+    expect(numbers.coded('sector').values).toEqual([7, 8, null]);
+    expect([...numbers.counts('sector', {}, null)]).toEqual([2, 1, 1]);
+    expect(numbers.coded('sector')).toBe(numbers.coded('sector'));
+    expect(numbers.flights).toBe(3);
   });
 
   it('filters and counts 160,000 flights with two rows each at once', () => {
@@ -226,20 +244,24 @@ describe('loading', () => {
 
   const NAME = 'airports.runways';
 
-  function setup({ info = {} as Partial<ResultInfo>, listed = true } = {}) {
+  function setup({ info = {} as Partial<ResultInfo>, listed = true, manifest = {}, reads = false } = {}) {
     const pluginOf = (version: string): PluginInfo[] => [
       {
         ...{ id: 'airports', title: 'Airports', description: '', version, bundled: true, web: null },
-        ...{ analyses: [], attributes: [{ id: 'runways', title: 'Runway use', description: '' }] },
+        ...{
+          analyses: [],
+          attributes: [{ id: 'runways', title: 'Runway use', description: '', labels: reads }],
+        },
       },
     ];
     let plugins = listed ? pluginOf('p1') : [];
     let open: Pick<OpenDataset, 'detail' | 'flights'> | null = null;
     const openDataset = (id: string, version = 'v1') => {
       attributes.clear();
-      open = { detail: { id, version } as OpenDataset['detail'], flights };
+      open = { detail: { id, version, manifest } as OpenDataset['detail'], flights };
     };
     let count = 0;
+    let labels: string | null = null;
     const api = {
       startAttributes: vi.fn((): Promise<Job> => Promise.resolve(job(`job${++count}`, 'waiting'))),
       cancelJob: vi.fn(() => Promise.resolve()),
@@ -255,7 +277,7 @@ describe('loading', () => {
     const attributes = new Attributes({
       ...{ api, jobs, onSettled, onError },
       current: () => open,
-      plugins: () => plugins,
+      ...{ plugins: () => plugins, labels: () => labels },
     });
     openDataset('day');
     const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -266,6 +288,10 @@ describe('loading', () => {
         plugins = version === null ? [] : pluginOf(version);
         attributes.pluginsChanged();
       },
+      label: (version: string) => {
+        labels = version;
+        attributes.labelsChanged();
+      },
       finish: async (id: string, more: Partial<Job> = { state: 'done', result: 'r' }) => {
         jobs.receive({ ...job(id, 'done'), ...more });
         await settle();
@@ -275,8 +301,70 @@ describe('loading', () => {
 
   it('lists what the plugins offer', () => {
     const { attributes } = setup();
-    expect(attributes.list).toMatchObject([{ name: NAME, plugin: 'airports', title: 'Runway use' }]);
+    expect(attributes.list[0]).toMatchObject({ name: NAME, plugin: 'airports', title: 'Runway use' });
     expect(attributes.list).toBe(attributes.list);
+  });
+
+  it('lists the columns of the positions, with those of the source but without lists', async () => {
+    const points = {
+      sector: 'BIGINT',
+      'my. note': 'VARCHAR',
+      receivers: 'BIGINT[]',
+      parts: 'STRUCT(a INTEGER)',
+    };
+    const extra_columns = { points, flights: { rules: 'VARCHAR' } };
+    const { attributes, api, finish, settle, openDataset } = setup({ manifest: { extra_columns } });
+    const names = ['points.squawk', 'points.callsign', 'points.sector', 'points.my. note'];
+    expect(attributes.list.slice(1).map(({ name }) => name)).toEqual(names);
+    expect(attributes.list.at(-1)).toMatchObject({ id: 'my. note', plugin: 'points', title: 'my. note' });
+    const loading = attributes.load('points.my. note');
+    await settle();
+    await finish('job1');
+    expect((await loading).rows).toBe(6);
+    expect(api.startAttributes).toHaveBeenCalledExactlyOnceWith('points.my. note', 'day');
+    // Another plugin changes nothing for them.
+    attributes.pluginsChanged();
+    expect(attributes.state('points.my. note').status).toBe('ready');
+    const before = attributes.list;
+    openDataset('other');
+    expect(attributes.list).not.toBe(before);
+  });
+
+  it('takes tables of another source, and a changed one in one step', async () => {
+    const { attributes, api, onSettled, onError, settle, openDataset } = setup();
+    const LABELS = 'labels.set.rules';
+    let entries: ListedAttributes[] = [];
+    const first = loaded({ flight_id: [10], value: ['vfr'] });
+    const load = vi.fn(() =>
+      entries.length > 0 ? Promise.resolve(first) : Promise.reject(new Error('There is no such label')),
+    );
+    attributes.addSource({ owner: 'labels', list: () => entries, load });
+    // A saved view asks before the list is there.
+    attributes.need([LABELS]);
+    await settle();
+    expect(attributes.state(LABELS)).toMatchObject({ status: 'failed', table: null });
+    expect(onError).toHaveBeenCalledOnce();
+    attributes.sourceChanged('labels');
+    await settle();
+    expect(load).toHaveBeenCalledOnce();
+    entries = [
+      { name: LABELS, id: 'rules', plugin: 'labels', title: 'Rules', description: '', labels: false },
+    ];
+    attributes.sourceChanged('labels');
+    expect(attributes.list.at(-1)!.name).toBe(LABELS);
+    await settle();
+    expect(attributes.table(LABELS)).toBe(first);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+    const seen: (string | null)[] = [];
+    attributes.onChange(() => seen.push(attributes.state(LABELS).status));
+    const second = loaded({ flight_id: [10, 20], value: ['vfr', 'ifr'] });
+    attributes.replace(LABELS, second);
+    expect(attributes.table(LABELS)).toBe(second);
+    expect(seen).toEqual(['ready']);
+    expect(onSettled).toHaveBeenCalledTimes(3);
+    expect(api.startAttributes).not.toHaveBeenCalled();
+    openDataset('other');
+    expect(attributes.state(LABELS).status).toBe('off');
   });
 
   it('calculates a table once, tells the progress, and gives everybody the same', async () => {
@@ -408,17 +496,54 @@ describe('loading', () => {
     update('p2');
     expect(state()).toMatchObject({ status: 'loading' });
     expect(state().table).toBe(old);
-    expect(attributes.waiting()).toEqual([]);
+    // An export or an analysis must not take the old values for new ones.
+    expect(attributes.waiting()).toEqual([NAME]);
+    expect(onSettled).toHaveBeenCalledTimes(2);
     await settle();
     await finish('job2');
     expect(state().status).toBe('ready');
     expect(state().table).not.toBe(old);
-    expect(onSettled).toHaveBeenCalledTimes(2);
+    expect(attributes.waiting()).toEqual([]);
+    expect(onSettled).toHaveBeenCalledTimes(3);
     // Without a filter nobody waits for it.
     attributes.need([]);
     update('p3');
     expect(state()).toMatchObject({ status: 'off', table: null });
     expect(api.startAttributes).toHaveBeenCalledTimes(2);
+  });
+
+  it('is calculated anew after somebody has labelled, if it reads labels, and once for many labels', async () => {
+    for (const reads of [true, false]) {
+      const { attributes, api, state, onSettled, finish, settle, label } = setup({ reads });
+      label('v1');
+      attributes.need([NAME]);
+      await settle();
+      await finish('job1');
+      const old = state().table;
+      label('v1'); // the same, only read again
+      expect(state().status).toBe('ready');
+      onSettled.mockClear();
+      label('v2');
+      expect(attributes.waiting()).toEqual(reads ? [NAME] : []);
+      expect(onSettled).toHaveBeenCalledTimes(reads ? 1 : 0);
+      expect(state().table).toBe(old);
+      await vi.advanceTimersByTimeAsync(1000);
+      label('v3');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(api.startAttributes).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(api.startAttributes).toHaveBeenCalledTimes(reads ? 2 : 1);
+      if (!reads) continue;
+      await finish('job2');
+      expect(state()).toMatchObject({ status: 'ready' });
+      expect(state().table).not.toBe(old);
+      // Nobody needs it now, so it is calculated when somebody asks.
+      attributes.need([]);
+      label('v4');
+      expect(state()).toMatchObject({ status: 'off', table: null });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.startAttributes).toHaveBeenCalledTimes(2);
+    }
   });
 
   it('can be cancelled, and is not started again by the next filter', async () => {

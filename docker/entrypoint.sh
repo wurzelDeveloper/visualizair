@@ -15,8 +15,8 @@ can be imported or saved. To change that:
     With Compose, change the line security_opt in compose.yaml instead.
 TEXT
 fi
-for folder in /import /plugins; do
-    if ! [ -r $folder ]; then
+for folder in /import /plugins /labels; do
+    if [ -e $folder ] && ! [ -r $folder ]; then
         cat >&2 <<TEXT
 Note: user $(id -u):$(id -g) of this container cannot read $folder. If other users may not read the folder of your
 computer, add --user "\$(id -u):\$(id -g)" (Docker) or --userns=keep-id (Podman). On Fedora, RHEL and others with SELinux,
@@ -24,6 +24,14 @@ add --security-opt label=disable, or with Compose change the line security_opt i
 TEXT
     fi
 done
+if [ -r /labels ] && ! [ -w /labels ]; then
+    cat >&2 <<TEXT
+Note: user $(id -u):$(id -g) of this container cannot write to /labels. Labels that are there can be shown, but not changed,
+and new label sets go to /data, where git and cloud drives do not find them. If Docker has made the folder on your computer,
+it belongs to root. Make it yours, and start again:  sudo chown "\$(id -u):\$(id -g)" labels
+If that is not enough, add --user "\$(id -u):\$(id -g)" (Docker) or --userns=keep-id (Podman).
+TEXT
+fi
 
 if [ "${1:-serve}" = serve ]; then
     [ $# -eq 0 ] || shift

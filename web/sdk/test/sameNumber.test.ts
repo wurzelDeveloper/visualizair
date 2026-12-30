@@ -18,7 +18,7 @@ import type {
   TrackChunk,
   ViewerState,
 } from '../src/types.ts';
-import { resultInfo, resultTable, style } from './plugin/results.ts';
+import { aboutRows, resultTable, style } from './plugin/results.ts';
 import { flightsOf } from './table.ts';
 
 /**
@@ -82,6 +82,12 @@ const world: Flight[] = Array.from({ length: 600 }, (_, i) => {
 
 const meets = (value: Value, condition: ColumnCondition): boolean => {
   if ('in' in condition) return condition.in.includes(value);
+  if ('match' in condition) {
+    const [begin, end] = condition.match.toLowerCase().split('*');
+    const text = typeof value === 'string' ? value.toLowerCase() : null;
+    if (end === undefined) return text?.includes(begin!) ?? false;
+    return text !== null && text.startsWith(begin!) && text.slice(begin!.length).endsWith(end);
+  }
   if (typeof value !== 'number') return false;
   return value >= (condition.min ?? -Infinity) && value <= (condition.max ?? Infinity);
 };
@@ -111,6 +117,7 @@ function passes(
   return (
     [flight.callsign, flight.typecode].some((value) => (value ?? '').toLowerCase().includes(text)) &&
     (!columns.typecode || meets(flight.typecode, columns.typecode)) &&
+    (!columns.callsign || meets(flight.callsign, columns.callsign)) &&
     (area === null || area.includes(flight.id)) &&
     (flights === null || flights.ids.includes(flight.id)) &&
     (low === null || flight.high >= low) &&
@@ -170,14 +177,8 @@ const tables = new Map<string, AttributeTable>(
       tables[name]!.map((row) => ({ flight_id: id, ...row }) as Row),
     );
     const lists = ['flight_id', ...columns].map((key) => [key, rows.map((row) => row[key]!)]);
-    return [
-      name,
-      new LoadedAttributes(
-        resultInfo(name, []),
-        resultTable(Object.fromEntries(lists), { times: ['time'], event: 'time' }),
-        flights,
-      ),
-    ];
+    const source = resultTable(Object.fromEntries(lists), { times: ['time'], event: 'time' });
+    return [name, new LoadedAttributes(aboutRows(source, name), source, flights)];
   }),
 );
 const tableOf = (name: string) => tables.get(name) ?? null;
@@ -204,7 +205,7 @@ function randomFilter(): { filter: FlightFilter; area: number[] | null; altitude
   if (random() < 0.8) {
     const columns = {
       ...(random() < 0.6 && { movement: { in: someOf(MOVEMENTS) } }),
-      ...(random() < 0.6 && { runway: { in: someOf(RUNWAYS) } }),
+      ...(random() < 0.6 && { runway: random() < 0.3 ? { match: '*3' } : { in: someOf(RUNWAYS) } }),
       ...(random() < 0.3 && { time: { min: START + random() * DAY, max: START + 3 * DAY } }),
     };
     attributes['airports.runways'] = random() < 0.15 ? { none: true } : { columns };
@@ -216,7 +217,10 @@ function randomFilter(): { filter: FlightFilter; area: number[] | null; altitude
   return {
     filter: {
       text: random() < 0.2 ? oneOf(['dlh', 'ewg1', '7']) : '',
-      columns: random() < 0.3 ? { typecode: { in: someOf(TYPES) } } : {},
+      columns: {
+        ...(random() < 0.3 && { typecode: { in: someOf(TYPES) } }),
+        ...(random() < 0.3 && { callsign: { match: oneOf(['DLH*', 'w', 'e*7', '*']) } }),
+      },
       attributes,
       area: null,
       flights: random() < 0.1 ? { ids: ids(0.5), label: '', version: 'v1' } : null,
@@ -326,8 +330,7 @@ describe('the number of flights that pass the filters', () => {
       const columns = own && 'columns' in own ? own.columns : {};
       for (const { name: facet } of tables.get(name)!.columns) {
         const { [facet]: __, ...neighbours } = columns;
-        const coded = tables.get(name)!.column(facet);
-        if ('numbers' in coded) continue;
+        const coded = tables.get(name)!.coded(facet);
         const found = tables.get(name)!.counts(facet, neighbours, passing, moments);
         const plain = coded.values.map(
           (value) =>

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..dataset import Dataset
+from ..labels.attributes import without_labels
 from ..sources.base import Area, ReaderError
 from ..sources.download import TrajectorySource, estimate_of
 from .define import Analysis, FlightAttributes, Plugin
@@ -77,10 +78,17 @@ def check_plugin(folder: Path) -> Iterator[Finding]:
     if plugin.analyses or plugin.attributes:
         with instead([*others, plugin]), tempfile.TemporaryDirectory(prefix="visualizair-check-") as scratch:
             dataset = sample_dataset(Path(scratch))
-            for attributes in plugin.attributes.values():
-                yield _check_attributes(attributes, dataset)
-            for analysis in plugin.analyses.values():
-                yield from _check_analysis(analysis, dataset, Path(scratch), custom)
+            with without_labels() as asked:
+                for attributes in plugin.attributes.values():
+                    yield _check_attributes(attributes, dataset)
+                for analysis in plugin.analyses.values():
+                    yield from _check_analysis(analysis, dataset, Path(scratch), custom)
+            if asked:
+                names = ", ".join(sorted(set(asked)))
+                yield Finding(
+                    True,
+                    f"The small recording has no labels, so these tables were empty in this check: {names}",
+                )
     yield from _check_web(plugin, custom)
     for id in [*plugin.aero_sources, *plugin.aero_readers]:
         yield Finding(

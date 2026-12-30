@@ -4,6 +4,8 @@ import { isAbort } from '@visualizair/sdk';
 import { Traceback } from '../analyses/ResultCard';
 import { scopeText, wholeScopeText } from '../analyses/scope';
 import { useServices, useViewer } from '../hooks';
+import { ExportLabels } from '../labels/ExportLabels';
+import { useLabels } from '../labels/useLabels';
 import { sizeText } from '../imports/request';
 import { IconButton, Segments } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -12,11 +14,13 @@ import {
   type Chosen,
   chosen,
   contentText,
+  emptyText,
   exportRequest,
   FIRST_CHOICE,
   FORMATS,
   limitsPositions,
   needsPoints,
+  noteLabels,
 } from './request';
 import type { ExportProcess } from './useExport';
 import '../imports/imports.css';
@@ -130,17 +134,25 @@ function ExportForm({ current, choice, onChoice, process }: ExportFormProps) {
   const set = (change: Partial<Choice>) => onChoice({ ...choice, ...change });
   const withPoints = choice.points || needsPoints(choice.format);
   const isEmpty = preview?.flights === 0;
+  const { sets } = useLabels();
+  const titleOf = (column: string) =>
+    sets.find(({ name }) => name === choice.labels?.set)?.columns.find(({ id }) => id === column)?.title ??
+    column;
+  // Labels are no filter.
+  const passing = preview && preview.flights + (preview.withoutLabels ?? 0);
   return (
     <form
       className="import-form export-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (what) void process.begin(what.dataset, exportRequest(choice, what));
+        if (!what) return;
+        noteLabels(viewer, choice);
+        void process.begin(what.dataset, exportRequest(choice, what));
       }}
     >
       <div className="scroll">
         <p>
-          <Subject what={what} current={current} flights={preview?.flights ?? null} />
+          <Subject what={what} current={current} flights={passing} />
         </p>
         <fieldset>
           <legend>Format</legend>
@@ -187,13 +199,19 @@ function ExportForm({ current, choice, onChoice, process }: ExportFormProps) {
             </label>
           )}
         </section>
+        <ExportLabels
+          value={choice.labels}
+          preview={preview}
+          // For what a flight was, its whole way counts.
+          onChange={(labels) => set({ labels, ...(labels && !choice.labels && { wholeFlights: true }) })}
+        />
         <p className="amount" role="status" aria-busy={!preview}>
           {problem !== null
             ? ''
             : !preview
               ? 'Counting…'
               : isEmpty
-                ? 'No flight is left by the filters, so there is nothing to export.'
+                ? ''
                 : contentText(preview, { ...choice, points: withPoints })}
         </p>
         {preview && <Terms preview={preview} />}
@@ -204,7 +222,10 @@ function ExportForm({ current, choice, onChoice, process }: ExportFormProps) {
         </p>
       )}
       <footer>
-        <span className="spacer" />
+        {/* Beside the button that it explains, because the rest of the form may be out of sight. */}
+        <p className="spacer" role="status">
+          {problem === null && isEmpty && emptyText(preview, choice.labels, titleOf)}
+        </p>
         <button type="submit" className="primary" disabled={busy || !what || isEmpty || problem !== null}>
           {busy ? 'One moment…' : 'Export'}
         </button>

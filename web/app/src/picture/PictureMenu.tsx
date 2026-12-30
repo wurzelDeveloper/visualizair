@@ -148,7 +148,7 @@ function captionOf(current: OpenDataset, viewer: ViewerApi): Caption {
     showTracks &&
     isOwn &&
     viewer.style &&
-    legend(viewer.style[viewer.mode], overrides, flights, viewer.shown);
+    legend(viewer.style[viewer.mode], overrides, flights, viewer.shown, viewer.paint);
   return {
     title: detail.title,
     period:

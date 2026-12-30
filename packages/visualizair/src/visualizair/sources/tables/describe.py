@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from visualizair.exports.about import ABOUT, about_of, area_of, origins_of
+from visualizair.exports.about import ABOUT, LABELS, about_of, area_of, origins_of
 from visualizair.sources.base import Area, ImportOptions, InputColumn, Inspection, Licence, Origin, Question
 from visualizair.sources.profiles import (
     EXPORT_ROLES,
@@ -87,7 +87,7 @@ def set_origin(inspection: Inspection, parts: list[Part], options: ImportOptions
     origins: list[Origin] = []
     known: set[str] = set()
     missing: set[str] = set()
-    exported = False
+    exported = labelled = False
     areas: set[Area | None] = set()
     for part in parts:
         profile = named_profile(options.profile or part.profile)
@@ -96,6 +96,7 @@ def set_origin(inspection: Inspection, parts: list[Part], options: ImportOptions
             areas.add(area_of(about) if about else None)
             if about is not None:
                 exported = True
+                labelled = labelled or bool(about.get("labels"))
                 for origin in origins_of(about) or [Origin()]:
                     origins.append(Origin(_named(options.source_name, origin.name), origin.licence or stated))
                     if stated and origin.licence:
@@ -117,6 +118,11 @@ def set_origin(inspection: Inspection, parts: list[Part], options: ImportOptions
                     "The file does not say where the data comes from. State source and licence if you know them."
                 )
     inspection.notes += sorted(missing)
+    if labelled:
+        inspection.notes.append(
+            f"The labels were not imported as positions. The label set is the folder {LABELS} of the export. Their values are"
+            " columns of the flights here."
+        )
     if known:
         inspection.notes.append(
             f"The licence that the export itself states is kept, not the one that you have given: {'; '.join(sorted(known))}."

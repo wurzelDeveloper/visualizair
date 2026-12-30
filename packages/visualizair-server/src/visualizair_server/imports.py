@@ -47,25 +47,25 @@ OPTIONS = frozenset(
     (
         *("reader", "profile", "columns", "units", "key", "area", "start", "end", "source_name", "licence"),
         *("max_position_age_s", "max_speed_ms", "max_altitude_m", "gap_s", "slow_factor", "max_gap_s"),
-        *("line_gap_s", "include_vehicles", "include_never_airborne", "turn_deg"),
+        *("stop_s", "line_gap_s", "include_vehicles", "include_never_airborne", "turn_deg"),
     )
 )
 
 
 class Refused(Exception):
-    """The message is for the user, ``status`` for the program."""
+    """The message is for the user, ``status`` for the program, and ``field``, where there is one, says what it is about."""
 
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, field: str | None = None):
         super().__init__(message)
         self.status = status
+        self.field = field
 
 
 class WrongChoice(Refused):
     """``field`` names what the user has to change: an option of the source, "area", "name" or "terms"."""
 
     def __init__(self, message: str, field: str | None = None):
-        super().__init__(422, message)
-        self.field = field
+        super().__init__(422, message, field)
 
 
 @dataclass(frozen=True)

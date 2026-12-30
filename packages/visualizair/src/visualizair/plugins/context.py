@@ -13,12 +13,14 @@ import duckdb
 
 from .. import style as styles
 from .errors import Cancelled, ParameterError, PluginError
+from .names import find_attributes, split_name
 from .scope import Scope, create_views
 from .tables import Table, table_of
 
 if TYPE_CHECKING:
     from ..dataset import Dataset
-    from .define import Plugin
+    from ..labels.attributes import Reading
+    from .define import Analysis, FlightAttributes, Plugin
 
 Progress = Callable[[float, str], None]
 
@@ -90,8 +92,11 @@ class Context:
         progress: Progress | None = None,
         cancel: Cancel | None = None,
         asked: tuple[str, ...] = (),
+        part: Analysis | FlightAttributes | None = None,
+        reading: Reading | None = None,
     ):
-        """``asked``: the attributes that are being calculated and need this, from the outside in."""
+        """``asked``: the attributes that are being calculated and need this, from the outside in. ``part``: what is being
+        calculated. ``reading``: the labels as the whole calculation sees them, although somebody may be labelling."""
         #: The whole dataset, without filters.
         self.dataset = dataset
         #: The filters as numbers. The views ``scoped_*`` have applied them already.
@@ -101,8 +106,11 @@ class Context:
         self._report = progress
         self._cancel = cancel or Cancel()
         self._asked = asked
+        self._part = part
+        self._reading = reading or new_reading()
         self._share = 0.0  # the last progress
-        self._named: set[str] = set()
+        #: Views made by ``attributes``, with the full name of the table that each one shows.
+        self._named: dict[str, str] = {}
         # A connection of its own, so that the views of two analyses do not get into each other's way.
         self._con = dataset._database.cursor()
         self._con.execute("SET TimeZone = 'UTC'")
@@ -183,7 +191,16 @@ class Context:
 
         From now on SQL knows the table by ``name``; without one it is ``airports_runways``. It holds all flights of the
         recording: join it with ``scoped_flights`` for those within the filters.
+
+        "labels.<set>.<column>" are labels of people, and "points.<column>" what changes during a flight, such as
+        "points.squawk". For labels the decorator needs ``labels=True``.
         """
+        if self._part is not None and not self._part.labels and split_name(str(attributes))[0] == "labels":
+            decorator = "flight_attributes" if self._asked else "analysis"
+            raise PluginError(
+                f"{self._part.name} reads labels ({attributes}), but does not say so. Write @plugin.{decorator}(id="
+                f'"{self._part.id}", ..., labels=True). Then the result is calculated again after somebody has labelled'
+            )
         table = self._table_of_attributes(attributes)
         name = name or re.sub(r"\W", "_", attributes)
         if not isinstance(name, str) or not _VIEW.fullmatch(name):
@@ -192,15 +209,17 @@ class Context:
         taken = self._con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = $1", [name])
         if name.startswith("scoped_") or taken.fetchall()[0][0] and name not in self._named:
             raise PluginError(f"There is already a view {name}. Choose another name: name=...")
+        if self._named.get(name, attributes) != attributes:
+            raise PluginError(
+                f"The view {name} shows {self._named[name]} already. Choose another name for {attributes}: name=..."
+            )
         self._con.register(name, table.arrow)
-        self._named.add(name)
+        self._named[name] = attributes
         return table
 
     def _table_for_filter(self, name: str) -> Table:
-        from .load import current
-
         try:
-            current().attributes(name)
+            find_attributes(name, self.dataset)
         except PluginError as error:  # a wrong name is a wrong filter
             raise ParameterError(str(error)) from None
         return self._table_of_attributes(name)
@@ -217,3 +236,9 @@ class Context:
         self._share = min(1.0, max(0.0, fraction)) if math.isfinite(fraction) else 0.0
         if self._report is not None:
             self._report(self._share, str(text))
+
+
+def new_reading() -> Reading:
+    from ..labels.attributes import Reading
+
+    return Reading()

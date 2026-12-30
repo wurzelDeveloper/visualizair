@@ -89,8 +89,8 @@ visualizair download adsblol-hours --set date=2026-12-29 --set start=09:00 --are
 visualizair serve germany-hour
 ```
 
-The last download is an hour over Germany. When we tried it on 30 December 2026, it took 25 MB and about half a minute
-and became a recording with 1,363 flights and 136,264 positions.
+The last download is an hour over Germany. When we tried it on 30 December 2026, it took 25 MB and about half a minute.
+The recording has 1,375 flights and 136,264 positions.
 
 | Option | Meaning |
 |---|---|

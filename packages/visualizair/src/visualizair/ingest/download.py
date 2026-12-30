@@ -29,6 +29,7 @@ from typing import Any
 
 from .. import keys, patient, shell
 from ..dataset import Dataset
+from ..disk import lock_file
 from ..plugins.errors import PluginError
 from ..plugins.load import trajectory_sources
 from ..publish import NotPublished
@@ -48,19 +49,6 @@ from ..style.colors import suggest
 from .inputs import PathLike, make_options
 from .kept import write_options
 from .run import OpenQuestions, Origin, Progress, check_target, import_from
-
-if os.name == "nt":
-    import msvcrt
-
-    def _lock(file: int) -> None:
-        msvcrt.locking(file, msvcrt.LK_NBLCK, 1)
-
-else:
-    import fcntl
-
-    def _lock(file: int) -> None:
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
 
 #: Shows the user an address to sign in at, and a sentence about it. (None, "") when that is over.
 SignIn = Callable[[str | None, str], None]
@@ -378,7 +366,7 @@ def _locked(folder: Path) -> Any:
             raise _Link(file) from None
         raise
     try:
-        _lock(opened.fileno())
+        lock_file(opened.fileno())
     except (BlockingIOError, PermissionError):
         opened.close()
         return None

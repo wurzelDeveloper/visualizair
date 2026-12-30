@@ -109,6 +109,16 @@ export function fitState(
   return { state, outside };
 }
 
+/** Whether an id stands for the same flight after the files of a recording were replaced. */
+export const isSameFlight = (
+  id: number,
+  before: Pick<FlightTable, 'indexOf' | 'value'>,
+  now: Pick<FlightTable, 'indexOf' | 'value'>,
+): boolean =>
+  ['icao24', 'callsign', 'start', 'end'].every(
+    (column) => before.value(column, before.indexOf(id)) === now.value(column, now.indexOf(id)),
+  );
+
 /** The map calculates with rounding, so a camera comes back from it a tiny bit different. */
 export function sameCamera(a: Camera, b: Camera): boolean {
   return (Object.keys(a) as (keyof Camera)[]).every((key) => Math.abs(a[key] - b[key]) < 1e-9);

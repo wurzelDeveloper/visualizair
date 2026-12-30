@@ -7,19 +7,20 @@ import contextlib
 import secrets
 import time
 import traceback
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from visualizair import aero, patient, plugins, style
+from visualizair import aero, labels, patient, plugins, style
 from visualizair.dataset import is_dataset
 from visualizair.ingest.download import clean_downloads
+from visualizair.plugins.names import split_name
 
 from . import models
 from .catalog import Catalog
 from .imports import Imports, Refused
-from .library import Library, version_of
+from .library import Entry, Library, version_of
 from .results import ABANDONED_SECONDS, Results
 from .worker import FAREWELL_SECONDS
 from .workers import Outcome, StartFailure, Worker, Workers, print_text, with_text
@@ -45,7 +46,7 @@ class Question:
     """What is to be calculated. Attributes are always for the whole recording, so they have no scope."""
 
     kind: Literal["analysis", "attributes"]
-    #: "density.map", "airports.runways"
+    #: "density.map", "airports.runways", "points.squawk"
     name: str
     dataset: str
     params: dict[str, Any] = field(default_factory=dict)
@@ -98,6 +99,7 @@ class Jobs:
         imports: Imports,
         style_file: Path | None,
         tell: Tell,
+        label_folders: Sequence[str] = (),
     ):
         self._library = library
         self._workers = workers
@@ -106,6 +108,7 @@ class Jobs:
         self._imports = imports
         self._style = style_file
         self._tell_pages = tell
+        self._label_folders = list(label_folders)
         self._jobs: dict[str, Job] = {}
         self._analyses = asyncio.Semaphore(ANALYSES)
         #: For recordings and aeronautical data together.
@@ -167,8 +170,8 @@ class Jobs:
             raise Refused(404, f"There is no dataset {question.dataset!r}")
         await self._catalog.watch()  # who saves a plugin and runs it at once must not get the old one
         loaded = await self._catalog.current()
-        title = _find(loaded, question)["title"]
-        id = await self._id(loaded, question, found.version)
+        title = (await asyncio.to_thread(_find, loaded, question, found))["title"]
+        id = await self._id(loaded, question, found.version, await asyncio.to_thread(labels.version))
         stored = await asyncio.to_thread(self._results.is_intact, id)
         if same := self.running(id):
             return same
@@ -180,7 +183,9 @@ class Jobs:
             self.start(job, lambda: self._calculate(job, question))
         return job
 
-    async def _id(self, loaded: dict[str, Any], question: Question, dataset_version: str) -> str:
+    async def _id(
+        self, loaded: dict[str, Any], question: Question, dataset_version: str, labels_version: str
+    ) -> str:
         """The same for requests that must have the same result: its name in the store.
 
         Made from the description of the plugins, because their code must not run in the server.
@@ -197,6 +202,7 @@ class Jobs:
                 params=question.params,
                 scope=question.scope_json,
                 settings=look.values["plugins"],
+                labels=labels_version,
             )
 
         return await asyncio.to_thread(digest)
@@ -210,8 +216,9 @@ class Jobs:
                 found = self._library.get(question.dataset)
                 if found is None:
                     raise Refused(404, f"The dataset {question.dataset!r} is no longer there.")
-                _find(worker.plugins, question)
-                id = await self._id(worker.plugins, question, found.version)
+                await asyncio.to_thread(_find, worker.plugins, question, found)
+                labels_version = await asyncio.to_thread(labels.version)
+                id = await self._id(worker.plugins, question, found.version, labels_version)
                 await asyncio.to_thread(self._results.make, work)
                 task = {
                     "task": question.kind,
@@ -228,6 +235,9 @@ class Jobs:
                     if outcome.kind != "cancelled":
                         raise Refused(409, "The dataset was replaced during the calculation. Run it again.")
                 elif outcome.kind == "done":
+                    if outcome.answer["labels"] not in (None, labels_version):
+                        # Somebody has labelled meanwhile. The result is right, but not the one that has this name.
+                        id = await asyncio.to_thread(self._results.name_anew, work)
                     await asyncio.to_thread(self._results.publish, work, id)
                     job.state, job.result = "done", id
                 self.note(job, question.name, outcome)
@@ -394,7 +404,8 @@ class Jobs:
         job.progress, job.text = begin, beginning.removesuffix(": ")
         self._tell(job)
         try:
-            return await worker.run(task, progress, sign_in)
+            # A process lives for many tasks, and does not know with which options the server was started.
+            return await worker.run({**task, "labels": self._label_folders}, progress, sign_in)
         finally:
             job.worker = None  # from now on it may work for another job
             job.sign_in = None  # also if the process ended before it could take it back
@@ -440,9 +451,20 @@ class Jobs:
         self._tell(job)
 
 
-def _find(loaded: dict[str, Any], question: Question) -> dict[str, Any]:
+def _find(loaded: dict[str, Any], question: Question, dataset: Entry) -> dict[str, Any]:
     """The description of the analysis or attributes."""
-    wanted, _, id = question.name.partition(".")
+    wanted, id = split_name(question.name)
+    if question.kind == "attributes" and wanted == "labels":
+        raise Refused(
+            404,
+            "Labels are not calculated. Read their tables at /api/datasets/{dataset}/labels/{set}/{column}.arrow",
+        )
+    if question.kind == "attributes" and wanted == "points":
+        try:
+            # This runs no code of a plugin, so the server may do it itself.
+            return plugins.find_attributes(question.name, dataset.dataset).answer()
+        except plugins.PluginError as error:
+            raise Refused(404, str(error)) from None
     kinds = {"analysis": "analyses", "attributes": "attributes"}
     for plugin in loaded["plugins"]:
         for found in plugin[kinds[question.kind]]:

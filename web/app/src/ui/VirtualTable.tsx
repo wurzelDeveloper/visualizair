@@ -51,10 +51,41 @@ interface VirtualTableProps {
   onChoose?: (position: number, add: boolean) => void;
   onOpen?: (position: number) => void;
   onHover?: (position: number | null) => void;
+  /**
+   * What each row stands for, by position. With it, the keyboard stays at its place among the rows when others go or move.
+   * Without it, the rows never change. A new list for every change.
+   */
+  ids?: Int32Array;
   /** Brings a row into view; a new object does it again. */
   reveal?: { position: number } | null;
   /** Shown instead of rows. */
   empty?: string;
+}
+
+interface Place {
+  active: number;
+  next: number;
+  /** For which rows, and in which order they were. */
+  ids?: Int32Array;
+  order?: SortOrder | null;
+}
+
+const at = (position: number) => ({ active: position, next: position + 1 });
+const NOWHERE: Place = at(-1);
+
+/** The same place in other rows. */
+function placeIn({ active, next, ids: before, order: old }: Place, ids: Int32Array, order: SortOrder | null) {
+  if (!before || next === 0) return at(-1);
+  const now = active < 0 ? -1 : ids.indexOf(before[active]!);
+  // Sorted anew by hand, all rows have other neighbours. And after the last one there was none.
+  if (old !== order || (next === before.length && now >= 0)) return at(now);
+  let following = next < before.length ? ids.indexOf(before[next]!) : ids.length;
+  if (following < 0) {
+    const kept = new Set(ids);
+    const left = before.findIndex((id, position) => position >= next && kept.has(id));
+    following = left < 0 ? ids.length : ids.indexOf(before[left]!);
+  }
+  return { active: now === following - 1 ? now : -1, next: following };
 }
 
 /** A sortable table that only draws the rows in view, so that its length does not matter. */
@@ -64,8 +95,15 @@ export function VirtualTable(props: VirtualTableProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [, height] = useSize(scroller);
   const [scrollTop, setScrollTop] = useState(0);
-  /** The row that the keyboard is at. */
-  const [active, setActive] = useState(-1);
+  /** Where the keyboard is: at the row `active`, or if that has left its place, before the row `next`. */
+  const [place, setPlace] = useState<Place>(NOWHERE);
+  const setActive = (position: number) => setPlace({ ...at(position), ids: props.ids, order });
+  let { active, next: following } = place;
+  if (place.ids !== props.ids && props.ids) {
+    const moved = { ...placeIn(place, props.ids, order), ids: props.ids, order };
+    ({ active, next: following } = moved);
+    setPlace(moved);
+  }
 
   const room = Math.max(0, height - HEAD);
   const tall = rows * ROW;
@@ -107,7 +145,7 @@ export function VirtualTable(props: VirtualTableProps) {
     const page = Math.max(1, Math.floor(room / ROW) - 1);
     const by = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }[event.key];
     let next: number;
-    if (by) next = active + by;
+    if (by) next = (by > 0 ? following - 1 : active < 0 ? following : active) + by;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = rows - 1;
     else if (onChoose && (event.key === 'Enter' || event.key === ' ') && active >= 0 && active < rows) {

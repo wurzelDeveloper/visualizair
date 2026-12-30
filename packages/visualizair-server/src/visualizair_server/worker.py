@@ -109,6 +109,7 @@ class Connection:
 
     def run(self, tasks: dict[str, Callable[[dict[str, Any], Connection], Any]]) -> None:
         """Does one task after the other until the server ends."""
+        from visualizair.labels import use_folders
         from visualizair.plugins import Cancelled
 
         def interrupt(*_: Any) -> None:
@@ -129,6 +130,7 @@ class Connection:
                 try:
                     self._current = id
                     check()
+                    use_folders(task.get("labels", ()))
                     answer = {"type": "done", "answer": tasks[task["task"]](task, self)}
                 finally:
                     self._current = None

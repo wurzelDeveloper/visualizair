@@ -149,7 +149,7 @@ test('says when no flight is left', async ({ page, viewer }) => {
   await page.getByRole('searchbox', { name: 'Search flights' }).fill('nobody');
   await expect(viewer.count()).toHaveText('0 of 43 flights on the map');
   await page.locator('.flight-count').getByRole('button', { name: 'Export' }).click();
-  await expect(amount(page)).toContainText('No flight is left by the filters');
+  await expect(dialog(page).getByText('No flight is left by the filters')).toBeInViewport();
   await expect(start(page)).toBeDisabled();
 });
 

@@ -19,9 +19,11 @@ from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi import Path as InPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 from visualizair import aero, render, style
+from visualizair.labels import NotSaved
 from visualizair.sources.base import ReaderError
 
 from . import __version__
@@ -38,6 +40,8 @@ from .exports import ExportFiles, Exports
 from .guard import Guard, is_only_here
 from .imports import Imports, Refused, WrongChoice
 from .jobs import Jobs
+from .labels import Labels, status_of
+from .labels_api import label_routes
 from .last import Last
 from .library import Entry, Library
 from .models import (
@@ -83,6 +87,8 @@ class Settings:
     last: Last = field(default_factory=Last)
     #: Folders with plugins, besides those that are always looked at.
     plugins: tuple[Path, ...] = ()
+    #: Folders with label sets, besides the user's own and those of VISUALIZAIR_LABELS.
+    labels: tuple[Path, ...] = ()
     imports: Imports = Imports(None, (), "Importing is not set up.")
     results: Results = field(default_factory=Results)
     exports: ExportFiles = field(default_factory=ExportFiles)
@@ -125,8 +131,9 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     folders = [str(folder) for folder in settings.plugins]
     workers = Workers(folders)
     catalog = Catalog(folders, workers, events.send)
-    jobs = Jobs(library, workers, catalog, results, imports, settings.style, events.send)
-    exports = Exports(library, jobs, workers, settings.exports)
+    labels = Labels(settings.labels, events.send_from_thread)
+    jobs = Jobs(library, workers, catalog, results, imports, settings.style, events.send, labels.folders)
+    exports = Exports(library, jobs, workers, settings.exports, labels)
     downloads = Downloads(
         *(jobs, workers, catalog, imports, not settings.offline, is_only_here(settings.host)),
         settings.plugins,
@@ -136,7 +143,9 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         style_file = lambda: settings.style or style.default_path()  # noqa: E731
-        task = asyncio.create_task(watch(events, library, style_file, catalog.watch, aeronautics.look))
+        task = asyncio.create_task(
+            watch(events, library, style_file, catalog.watch, aeronautics.look, labels.look)
+        )
         cleaning = asyncio.create_task(asyncio.to_thread(jobs.clean))
         tidying = asyncio.create_task(exports.watch())
         yield
@@ -360,6 +369,7 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
 
     api.include_router(plugin_routes(library, catalog, jobs, results, imports, events.send))
     api.include_router(export_routes(exports))
+    api.include_router(label_routes(labels, library))
     api.include_router(aero_routes(aeronautics))
     api.include_router(download_routes(downloads))
     api.add_api_websocket_route("/api/events", events.listen)
@@ -384,49 +394,61 @@ def _moment(seconds: float | None) -> dt.datetime | None:
     return None if seconds is None else dt.datetime.fromtimestamp(seconds, dt.UTC)
 
 
+def _problem(status: int, detail: str, **more: str) -> JSONResponse:
+    """Repeats what was asked for, so it can have half a character in it, at which the answer would fail."""
+    return JSONResponse({"detail": detail.encode("utf-8", "replace").decode(), **more}, status)
+
+
 def _explain_errors(api: FastAPI) -> None:
     """Every error is ``{"detail": "<sentence for the user>"}``."""
+
+    @api.exception_handler(StarletteHTTPException)
+    async def refused_by_route(_: Request, error: StarletteHTTPException) -> JSONResponse:
+        answer = _problem(error.status_code, error.detail)
+        answer.headers.update(error.headers or {})
+        return answer
 
     @api.exception_handler(RequestValidationError)
     async def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
         first = error.errors()[0]
         if first["type"] == "value_error":  # our own sentence
-            return JSONResponse({"detail": str(first["ctx"]["error"])}, 422)
+            return _problem(422, str(first["ctx"]["error"]))
         # Pydantic puts names of types such as "list[int]" between the fields.
         place = ".".join(str(part) for part in first["loc"][1:] if "[" not in str(part))
-        return JSONResponse({"detail": f"Invalid request: {place or 'body'}: {first['msg']}"}, 422)
+        return _problem(422, f"Invalid request: {place or 'body'}: {first['msg']}")
 
     @api.exception_handler(BadName)
     async def bad_name(_: Request, error: BadName) -> JSONResponse:
-        return JSONResponse({"detail": str(error)}, 422)
+        return _problem(422, str(error))
 
     @api.exception_handler(aero.AeroMissing)
     async def missing(_: Request, error: aero.AeroMissing) -> JSONResponse:
-        return JSONResponse({"detail": str(error)}, 404)
+        return _problem(404, str(error))
+
+    @api.exception_handler(NotSaved)
+    async def not_saved(_: Request, error: NotSaved) -> JSONResponse:
+        return _problem(status_of(error), str(error))
 
     @api.exception_handler(ReaderError)
     async def bad_input(_: Request, error: ReaderError) -> JSONResponse:
-        return JSONResponse({"detail": str(error)}, 422)
+        return _problem(422, str(error))
 
     @api.exception_handler(Refused)
     async def refused(_: Request, error: Refused) -> JSONResponse:
-        field = {"field": error.field} if isinstance(error, WrongChoice) else {}
-        return JSONResponse({"detail": str(error), **field}, error.status)
+        field = {"field": error.field} if error.field or isinstance(error, WrongChoice) else {}
+        return _problem(error.status, str(error), **field)
 
     @api.exception_handler(duckdb.IOException)
     async def unreadable(_: Request, error: duckdb.IOException) -> JSONResponse:
         text = "The files of the dataset cannot be read. If it was just imported again, reload the page."
-        return JSONResponse({"detail": f"{text} ({error})"}, 500)
+        return _problem(500, f"{text} ({error})")
 
     @api.exception_handler(OSError)
     async def disk(_: Request, error: OSError) -> JSONResponse:
-        return JSONResponse({"detail": f"Reading or writing a file failed: {error.strerror or error}"}, 500)
+        return _problem(500, f"Reading or writing a file failed: {error.strerror or error}")
 
     @api.exception_handler(Exception)
     async def unexpected(_: Request, error: Exception) -> JSONResponse:
-        return JSONResponse(
-            {
-                "detail": f"The server made a mistake ({type(error).__name__}). Its terminal shows the details."
-            },
-            500,
+        return _problem(
+            500, f"The server made a mistake ({type(error).__name__}). Its terminal shows the details."
         )

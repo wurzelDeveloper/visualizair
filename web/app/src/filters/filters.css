@@ -99,6 +99,12 @@
   padding-bottom: 3px;
   cursor: pointer;
 }
+.facet input[type='radio'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .facet label:hover .name {
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
@@ -131,6 +137,9 @@
 .facet-search {
   width: 100%;
   margin-bottom: 6px;
+}
+.fold > .facet-search {
+  margin-top: 4px;
 }
 .section .more {
   margin: 4px 0 0 17px;
@@ -199,4 +208,47 @@
 }
 .at-times {
   margin-top: 8px;
+}
+
+/* The heading of all filters by columns, with the button for more of them. */
+.columns-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 7px 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* Always as high as this, so that the field stays under the hands of who is typing while the list below it gets shorter. */
+.more-columns {
+  height: 460px;
+}
+.more-columns h4 {
+  margin: 8px 0 2px;
+  font-size: 1em;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.more-columns .hint {
+  margin-top: 8px;
+}
+.more-columns .facet-search {
+  margin: 8px 0 0;
+}
+.more-columns .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Between choices that take the place of each other. */
+.facet .instead {
+  padding: 2px 0;
+}
+/* It has no share, because it stands for the lines below it. */
+.facet .match label {
+  padding-bottom: 5px;
+}
+.facet .match .name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

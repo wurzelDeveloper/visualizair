@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 
 from ..dataset import FLIGHT_COLUMNS
 from ..sql import ident
@@ -58,7 +58,7 @@ FLIGHTS = {
     "split_by": (
         "",
         "why the track of the aircraft was cut before this flight: start: it is the first; gap, max_gap: a long"
-        " pause; source_flight, source_break: the source says so",
+        " pause; stop: it landed, and stayed on the ground; source_flight, source_break: the source says so",
     ),
     EXPORTED: ("", "positions of the flight that are in this export"),
 }
@@ -115,16 +115,20 @@ _ONLY_RAW = ("squawk", "position_age_s", "altitude_plausible")
 
 @dataclass(frozen=True)
 class Extras:
-    """Further columns of the source, by name: those that describe a flight, and those of single positions."""
+    """Further columns of the source, by name: those that describe a flight, and those of single positions.
+
+    ``labels``: name in the file -> name in the table of the flights. They are first, so a column of the source gives way."""
 
     flights: tuple[str, ...]
     points: tuple[str, ...]
+    labels: Mapping[str, str] = field(default_factory=dict)
 
 
 def flight_columns(extras: Extras) -> dict[str, str]:
     """Name in the file -> SQL, for a query with the flights as ``f`` and the numbers of positions as ``e``."""
     columns = {name: f"f.{ident(name)}" for name in FLIGHT_COLUMNS}
     columns[EXPORTED] = "coalesce(e.n, 0)::INTEGER"
+    columns |= _of_labels(extras)
     return _with_extras(columns, "f", extras.flights)
 
 
@@ -149,6 +153,7 @@ def point_columns(extras: Extras, level: str, marked: bool) -> dict[str, str]:
     left_out = (*(() if level == "raw" else _ONLY_RAW), *(() if marked else ("plausible",)))
     columns = {name: f"{'f' if name in of_flight else 'p'}.{name}" for name in order if name not in left_out}
     columns["callsign"] = _callsign(level)
+    columns |= _of_labels(extras)
     if level == "raw":
         columns = _with_extras(columns, "p", extras.points)
     return _with_extras(columns, "f", extras.flights)
@@ -172,6 +177,7 @@ def traffic_columns(extras: Extras, level: str) -> dict[str, str]:
         "squawk": "p.squawk",
         **{name: f"f.{name}" for name in ("registration", "typecode", "origin", "destination")},
     }
+    columns |= _of_labels(extras)
     if level != "raw":
         del columns["squawk"]
     else:
@@ -182,6 +188,11 @@ def traffic_columns(extras: Extras, level: str) -> dict[str, str]:
 def _callsign(level: str) -> str:
     """Some sources name the callsign only in their list of flights, and then no position has one."""
     return "f.callsign" if level != "raw" else "CASE WHEN f.callsigns = 0 THEN f.callsign ELSE p.callsign END"
+
+
+def _of_labels(extras: Extras) -> dict[str, str]:
+    """They describe a flight, and stand at each of its positions too."""
+    return {name: f"f.{ident(column)}" for name, column in extras.labels.items()}
 
 
 def _with_extras(columns: dict[str, str], table: str, extras: Collection[str]) -> dict[str, str]:

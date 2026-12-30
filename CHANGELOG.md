@@ -10,6 +10,8 @@ The first version.
   short description, all in the page, on the command line and in Python.
 - Units are measured and not only believed. Impossible positions are marked, tracks are split into flights, and tracks
   that end at the edge of the data are told apart from landings.
+- A stop on the ground of two minutes or more cuts a flight, so whoever lands and departs again with the same callsign
+  is two flights (`stop_s`, 0 switches it off). Recordings that exist already get this only with a new import.
 
 **Downloads**, optional, with the package `visualizair-downloads`
 
@@ -27,17 +29,31 @@ The first version.
 **Page**
 
 - A fast map in 2D and 3D with playback, timeline and search, which works without the internet.
-- Filters for time, weekday and hour in any time zone, altitude, area, airspace, runway and all columns.
+- Filters for time, weekday and hour in any time zone, altitude, area, airspace, runway and all columns, also those that
+  change during a flight, such as the squawk. Columns with many values can be searched, with `*` for any text.
 - Saved views, pictures with legend and source, and a style file.
 - The next start goes on with the recording, filters, times and map position of last time, also in another browser, and
   `visualizair serve` without a folder shows the folders of last time. **Start fresh** in the page and `--fresh` in the
   terminal begin anew.
+
+**Labels**
+
+- Label sets with columns of your own, filled in the page, on the command line, in Python or from a table that you have.
+  They stay with their flights after a new import.
+- Several people can label, check each other without seeing the answers first, and settle differences. Copies of a set
+  can be merged without losing anything, also by Git.
+- Labels are filters, colours, columns of the list and attributes in analyses. An export makes a gold set for machine
+  learning, which says how sure each value is and which flights were left out.
 
 **Analyses**
 
 - Density maps, arrivals and departures per airport, and the runways of landings and take-offs.
 - Plugins in Python and TypeScript for analyses, filters, layers, panels, file formats and sources of recordings.
 - The same in a notebook and on the command line.
+- `labels` and `points` are names of the program now, so a plugin with one of these ids needs another. An analysis that
+  reads labels says so with `labels=True`.
+- `POST /api/attributes` with the names in the body replaces `POST /api/attributes/{plugin}/{attributes}`. Saved views
+  with filters by labels or by a searched text open without these in an older version.
 
 **Airspaces and procedures**
 

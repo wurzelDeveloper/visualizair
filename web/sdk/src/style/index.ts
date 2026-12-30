@@ -5,7 +5,7 @@
 export { categoryColors, packedColor } from './color.ts';
 export { cssVariables } from './css.ts';
 export { flightColors } from './flights.ts';
-export { legend, type LegendEntry, type LegendModel, type LegendTick } from './legend.ts';
+export { legend } from './legend.ts';
 export { trackRamp, type TrackRamp } from './ramp.ts';
 export { relevantProblems } from './problems.ts';
 export { autoOpacity, trackLook } from './look.ts';

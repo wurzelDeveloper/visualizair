@@ -10,6 +10,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 - [Find a flight](#find-a-flight)
 - [Filter](#filter)
 - [3D](#3d)
+- [Labels](#labels)
 - [Colours](#colours)
 - [Density, arrivals and departures](#density-arrivals-and-departures)
 - [Airspaces, airports and runways](#airspaces-airports-and-runways)
@@ -26,7 +27,7 @@ have the page on your screen yet, begin with [Getting started](getting-started.m
 | | |
 |---|---|
 | 1 | Search, and below it how many flights are on the map |
-| 2 | Tabs: filters, list of flights, airspaces and procedures, analyses |
+| 2 | Tabs: filters, list of flights, labels, airspaces and procedures, analyses. The picture is from before there were labels |
 | 3 | The map. Drag to move, wheel to zoom, click a track to select it |
 | 4 | The timeline. Its curve says how many aircraft were in the air |
 | 5 | The recording. Click its name to open, import or download another one |
@@ -103,7 +104,8 @@ The tab **Filters** has these, from top to bottom:
 | Weekday and time | the parts at these hours, again and again, such as Monday to Friday, 06:00 to 09:00. Choose the time zone; summer time is considered. For a recording of one day it is called *Time of day* |
 | Area | flights that cross it. **Draw on the map**, click the corners, and close it with a double click |
 | Runways | flights that landed or took off there. The first time it is calculated, which takes some seconds |
-| Type, origin and others | flights with one of the ticked values. Your own columns appear here, too |
+| Labels | flights with what [people have said about them](labels.md#filter-colour-and-list-by-labels). Only if you have a label set |
+| Type, origin and others | flights with one of the ticked values, or all that match a text. Your own columns appear here, too |
 | Numbers | flights between two values, such as duration or distance |
 
 All filters apply together. Each one appears as a chip below the search, with a cross that removes it, and the line
@@ -111,12 +113,34 @@ below the chips says how many flights are on the map.
 
 ![Landings in Hamburg: 146 of 1,742 flights](images/runways.webp)
 
+**More columns** beside *Columns of the recording* lets you choose which columns are filters, so you can filter by every
+column of your data. The browser remembers the choice for all recordings, a column in use is always shown, and if you
+untick one, its filter is gone. Columns without any value are named at the end of the list.
+
+**A column with many values** has a search field. Type `dlh` to see all values that contain it, or `dlh*` for those that
+begin with it, because with `*` the whole value has to fit. Capitals do not matter. If you tick the line *All 41 values
+with “dlh”*, or however many there are, all of them count, although the list below shows only 50 at most. You can tick
+single values there instead.
+
+**Squawk** is a filter from the start. Other columns that change during a flight, such as the callsign or columns of
+your own, are in the second group under **More columns**. For texts and whole numbers, the program calculates once which
+values occurred in each flight, and the share of its positions with each of them in percent. To find flights that
+squawked 7000 most of the time, tick *7000* and enter 50 as the lowest share. For other numbers, and for whole ones with
+more than 500 different values, you get the lowest, highest, first and last value.
+
 **A landing is a moment.** With a time window from 6 to 9 and *landing* at *EDDF*, you get the flights that landed
 between 6 and 9, but not those that were in the air then and landed at noon. All that you tick under **Runways**
 has to be true of the same landing or take-off.
 
 Filters of your own, such as "was in a holding", come from
 [a plugin](plugins.md#attributes-of-flights-something-new-to-filter-by).
+
+## Labels
+
+In the tab **Labels** you can write down what is in no data, such as the flight rules or what a flight was for. You
+define the columns yourself, others can check your labels, and all of them become filters, colours and columns of an
+export. **L** goes to the labels of the selected flight and back. [Label flights](labels.md) explains it from the first
+label to a data set for machine learning.
 
 ## 3D
 
@@ -186,7 +210,9 @@ two points. [The page about airspaces](airspaces.md#procedures) says what you ca
 ## Keep what you see: views and pictures
 
 **Views** saves time window, filters, selection, colours, analyses and the position of the map under a name. A view
-belongs to one recording. It does not contain the results themselves, which are calculated again.
+belongs to one recording. It does not contain the results themselves, which are calculated again, and also not the
+labels, which stay in their set. An older version of the program opens a view without its filters by labels and by a
+searched text.
 
 **The camera** saves the map as PNG, with twice the pixels of your screen. *With legend, period and source* adds what a
 reader needs, and what most licences ask for, so leave it on for papers and slides.
@@ -245,6 +271,8 @@ that is the whole recording.
   only the list of flights.
 - **Whole flights** appears if you have limited time or altitude. With it you get the flights from their beginning to
   their end, and without it exactly the positions inside the limits.
+- **Labels** appears if you have a label set. It makes [a gold set](labels.md#a-gold-set-for-machine-learning): only
+  labelled flights, and the labels as columns.
 - **The licence** stands at the bottom. If the data must not be passed on, the dialog says so, and the export does in
   its first line.
 
@@ -300,7 +328,10 @@ visualizAIR shows what was received, not what was flown. This has consequences f
   first received in the air. In a year around Hamburg it was one in a hundred. Give the number of unclear movements with
   any share per runway.
 - **The end of a flight** is something that few sources state, so the program splits a track at long pauses in which the
-  aircraft was slow. No source tells how often that is wrong.
+  aircraft was slow, and where it stood on the ground for two minutes or more between a descent and a climb. An aircraft
+  that lands and departs again with the same callsign is therefore two flights, while a touch-and-go and a shorter stop
+  stay one. This needs altitudes, and if they leave a doubt, nothing is cut. No source tells how often that is wrong.
+  Recordings from before this rule keep their flights until you import them again.
 - **Altitudes** are pressure altitudes, which means the height in a standard atmosphere, not above the sea or the
   ground. Because the difference can be 1,000 ft, flights just above or below an airspace with a limit above sea level
   can be counted wrongly.

@@ -9,8 +9,9 @@ const SEARCHED = ['callsign', 'registration', 'icao24', 'typecode'];
 /**
  * 1 for each flight that passes the filter, by flight index. `areaIds` are the flights that cross the area of the
  * filter, as the server found them; null if there is no answer yet, and then the area does not hide anything. Of the
- * altitude band, flights pass that reach it at any time. `attributes` gives the tables that the filter names; without its
- * table, a condition does not hide anything either. `moments` are the time limits for rows that say when they happened.
+ * altitude band, flights pass that reach it at any time. `attributes` gives the tables that the filter names. A condition
+ * on a table that is not there, or on a column that this recording does not have, does not hide anything either. `moments`
+ * are the time limits for rows that say when they happened.
  */
 export function visibleFlights(
   flights: FlightTable,
@@ -24,7 +25,8 @@ export function visibleFlights(
   if (filter.area && areaIds) keepOnly(visible, areaIds, flights);
   if (filter.flights) keepOnly(visible, filter.flights.ids, flights);
   for (const [column, condition] of Object.entries(filter.columns)) {
-    applyCondition(visible, flights.column(column), condition);
+    const values = flights.column(column);
+    if (values) applyCondition(visible, values, condition);
   }
   for (const [name, wanted] of Object.entries(filter.attributes)) {
     // There is only this one kind of tables. The type for the page and for plugins does not show how it filters.
@@ -95,6 +97,11 @@ function applyCondition(
     }
     return;
   }
+  if ('match' in condition) {
+    const matching = Array.isArray(values) ? matchingValues(values, condition.match) : null;
+    for (let i = 0; i < visible.length; i++) if (!matching || matching[i] === 0) visible[i] = 0;
+    return;
+  }
   let { min = -Infinity, max = Infinity } = condition;
   if (values instanceof Float32Array) {
     // 37,000 ft typed as a limit and 37,000 ft stored in metres differ in the last digit of such a number.
@@ -124,15 +131,59 @@ function searchTexts(flights: FlightTable): string[] {
   return all;
 }
 
-/** A plain word is found anywhere in a value. With `*` it describes the whole value: "dlh*" starts with "dlh". */
+const matches = new WeakMap<readonly Value[], { word: string; found: Uint8Array }>();
+
+/**
+ * 1 for each of the values that a condition `{ match: word }` accepts. The answer for the last word of a list is kept: the
+ * page asks again at every change of another filter.
+ */
+export function matchingValues(values: readonly Value[], word: string): Uint8Array {
+  const last = matches.get(values);
+  if (last?.word === word) return last.found;
+  const accepts = matcher(word.toLowerCase().replaceAll('\n', ' '));
+  const found = new Uint8Array(values.length);
+  for (let i = 0; i < found.length; i++) {
+    const value = values[i];
+    // A line break in a value would look like the end of the value.
+    if (typeof value === 'string' && value !== '')
+      found[i] = accepts(`\n${value.toLowerCase().replaceAll('\n', ' ')}\n`) ? 1 : 0;
+  }
+  matches.set(values, { word, found });
+  return found;
+}
+
+/**
+ * For texts with each value between line breaks. A plain word is found anywhere in a value. With `*` it describes the whole
+ * value: "dlh*" starts with "dlh".
+ */
 function matcher(word: string): (text: string) => boolean {
   if (!word.includes('*')) return (text) => text.includes(word);
-  const parts = word.split('*').map((part) => part.replace(/[\\^$.+?()[\]{}|]/g, '\\$&'));
-  // Without a star in front or at the end, plain search for a line break is much faster than an expression.
-  if (parts.length === 2 && parts[1] === '') {
-    const start = `\n${word.slice(0, -1)}`;
+  const parts = word.split('*');
+  const [first, last] = [parts[0]!, parts.at(-1)!];
+  // Without a star in front or at the end, plain search for a line break is the fastest.
+  if (parts.length === 2 && last === '') {
+    const start = `\n${first}`;
     return (text) => text.includes(start);
   }
-  const pattern = new RegExp(`\\n${parts.join('[^\\n]*')}\\n`);
-  return (text) => pattern.test(text);
+  const between = parts.slice(1, -1).filter(Boolean);
+  // Taking each part where it comes first is enough, and unlike a regular expression it never tries again from the start.
+  return (text) => {
+    for (let begin = 1; begin < text.length;) {
+      const end = text.indexOf('\n', begin);
+      if (describes(text, begin, end)) return true;
+      begin = end + 1;
+    }
+    return false;
+  };
+  function describes(text: string, begin: number, end: number): boolean {
+    if (end - begin < first.length + last.length) return false;
+    if (!text.startsWith(first, begin) || !text.startsWith(last, end - last.length)) return false;
+    let at = begin + first.length;
+    for (const part of between) {
+      const place = text.indexOf(part, at);
+      if (place < 0 || place + part.length > end - last.length) return false;
+      at = place + part.length;
+    }
+    return true;
+  }
 }

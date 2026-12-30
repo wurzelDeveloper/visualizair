@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import re
+import secrets
 import stat
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from typing import Any
+
+from . import patient
 
 #: Folders that systems make at the top of a disk or in the home folder. Most let nobody in, and others hold deleted files.
 _OF_SYSTEMS = {
@@ -67,7 +73,12 @@ def files_like(folder: Path, pattern: str) -> list[Path]:
 def names_in(folder: Path) -> list[str]:
     """What users and programs have put into the folder, sorted."""
     names = (entry.name for entry in folder.iterdir())
-    return sorted(name for name in names if name.lower() not in _LEFT_BY_LOOKING and not is_companion(name))
+    return sorted(name for name in names if not is_of_no_interest(name))
+
+
+def is_of_no_interest(name: str) -> bool:
+    """Whether a file with this name was made by a system, without anybody asking for it."""
+    return name.lower() in _LEFT_BY_LOOKING or is_companion(name)
 
 
 def is_companion(name: str) -> bool:
@@ -78,6 +89,46 @@ def is_companion(name: str) -> bool:
 def is_device(name: str) -> bool:
     """Whether Windows refuses files and folders with this name."""
     return _DEVICE.fullmatch(name) is not None
+
+
+def lock_file(file: int) -> None:
+    """Take the lock of an open file. ``BlockingIOError`` or ``PermissionError`` if somebody has it already. Any other
+    ``OSError``: the disk knows no locks, as some in networks. The system itself takes a lock away from a program that was
+    killed."""
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.locking(file, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def make_private(folder: Path) -> None:
+    """What somebody looks at is nothing for the other users of the computer."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def write_beside(file: Path, content: Mapping[str, Any]) -> None:
+    """JSON, written beside the file first, so that a full disk does not destroy the old one, and nobody reads half of the
+    new one.
+
+    Not with ``tempfile``: on Windows it takes a missing right for a taken name, and tries thousands of others.
+    """
+    text = json.dumps(content, allow_nan=False)
+    new = file.with_name(f".{file.stem}-{secrets.token_hex(8)}.new")
+    try:
+        # Only for the user, wherever the folder is.
+        with open(
+            new, "x", encoding="ascii", opener=lambda name, flags: os.open(name, flags, 0o600)
+        ) as stream:
+            stream.write(text)
+        patient.replace(new, file)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            new.unlink(missing_ok=True)
+        raise
 
 
 def _is_junction(folder: Path) -> bool:

@@ -11,7 +11,7 @@ tight=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges 
 
 tidy() {
     "$docker" rm -f "$name" >/dev/null 2>&1 || true
-    "$docker" volume rm "$name" >/dev/null 2>&1 || true
+    "$docker" volume rm "$name" "$name-labels" >/dev/null 2>&1 || true
 }
 trap tidy EXIT
 fail() {
@@ -20,6 +20,7 @@ fail() {
     exit 1
 }
 get() { curl -sS --max-time 20 -H "Authorization: Bearer $token" "$address$1"; }
+post() { curl -sS --max-time 20 -H "Authorization: Bearer $token" -H 'content-type: application/json' -d "$2" "$address$1"; }
 
 echo "1. A command: the example day"
 "$docker" run --rm "${tight[@]}" -v "$name:/data" "$image" testdata example --out /data/example-day
@@ -27,7 +28,9 @@ echo "1. A command: the example day"
 [[ $("$docker" run --rm "${tight[@]}" "$image" download) == *adsblol-day* ]] || fail "no source for downloads"
 
 echo "2. The server"
-"$docker" run -d --name "$name" "${tight[@]}" -p "127.0.0.1:$port:$port" -v "$name:/data" "$image" serve --port "$port" >/dev/null
+# A new volume belongs to root. Whoever mounts a folder of the computer owns it.
+"$docker" run --rm --user 0 --entrypoint chmod -v "$name-labels:/labels" "$image" 777 /labels
+"$docker" run -d --name "$name" "${tight[@]}" -p "127.0.0.1:$port:$port" -v "$name:/data" -v "$name-labels:/labels" "$image" serve --port "$port" >/dev/null
 printed=
 for _ in $(seq 60); do
     printed=$("$docker" logs "$name" 2>&1 | grep -o "http://127.0.0.1:$port/?token=[^ ]*" || true)
@@ -50,7 +53,21 @@ done < <(grep -oE '(href|src)="/[^"]+"' <<<"$page" | cut -d'"' -f2)
 "$docker" exec "$name" sh -c 'test "$(id -u)" != 0 && test -s /THIRD-PARTY-NOTICES.txt && test -s /LICENSE' || fail "user or licences"
 "$docker" logs "$name" 2>&1 | grep -iE 'traceback|not encrypted' && fail "something odd was printed"
 
-echo "4. The end"
+echo "4. A label, which another container finds"
+version=$(get /api/datasets/example-day | grep -o '"version":"[0-9a-f]*"' | head -n 1 | cut -d'"' -f4)
+flight=$("$docker" exec "$name" python -c \
+    'import visualizair as vz; print(vz.open("/data/example-day").sql("SELECT min(flight_id) FROM flights").fetchall()[0][0])')
+set=$(post /api/labels '{"title":"Smoke","by":"me"}')
+[[ $set == *'"/labels/smoke"'* ]] || fail "the label set is not in /labels"
+set=$(grep -o '"id": "[^"]*"' <<<"$set" | head -n 1 | cut -d'"' -f4)
+post /api/labels/smoke/columns '{"by":"me","title":"Good","kind":"yesno"}' >/dev/null
+given=$(post /api/datasets/example-day/labels/smoke \
+    "{\"version\":\"$version\",\"setId\":\"$set\",\"flights\":[$flight],\"column\":\"good\",\"value\":true,\"by\":\"me\",\"seen\":[]}")
+[[ $given == *'"agreement": "one"'* ]] || fail "no label: $given"
+found=$("$docker" run --rm "${tight[@]}" -v "$name-labels:/labels" "$image" labels info smoke)
+[[ $found == *'People: me 1'* ]] || fail "the label is not in the files"
+
+echo "5. The end"
 before=$(date +%s)
 "$docker" stop "$name" >/dev/null
 [ $(($(date +%s) - before)) -lt 8 ] || fail "it did not stop by itself"

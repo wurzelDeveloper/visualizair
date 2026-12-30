@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FlightDetail, OpenDataset } from '@visualizair/sdk';
-import { columnLabel, count, feet, formatValue, LOW_FT, reasonSentence, type Value } from '../format';
+import {
+  columnLabel,
+  count,
+  feet,
+  flightName,
+  formatValue,
+  LOW_FT,
+  reasonSentence,
+  type Value,
+} from '../format';
 import { useInset, useSelect, useStateKey, useViewer } from '../hooks';
+import { CardLabels } from '../labels/CardLabels';
 import { clock, dayName, duration, startOfDay } from '../time';
 import { IconButton } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -9,8 +19,15 @@ import { FlightChart } from './FlightChart';
 import { lowEnds, toCsv, trackSeries, type TrackSeries } from './track';
 import './details.css';
 
+interface DetailsProps {
+  current: OpenDataset;
+  onNotice: (text: string) => void;
+  /** Opens the panel with the label sets. */
+  onLabels: () => void;
+}
+
 /** Everything about the flight selected last. */
-export function Details({ current, onNotice }: { current: OpenDataset; onNotice: (text: string) => void }) {
+export function Details({ current, onNotice, onLabels }: DetailsProps) {
   const viewer = useViewer();
   const selection = useStateKey('selection');
   const [shown, setShown] = useState(selection.at(-1));
@@ -39,7 +56,7 @@ export function Details({ current, onNotice }: { current: OpenDataset; onNotice:
   const value = (column: string): Value => flights.value(column, index);
   const position = selection.indexOf(id);
   const turn = (by: number) => setShown(selection[(position + by + selection.length) % selection.length]);
-  const name = value('callsign') ?? value('registration') ?? value('icao24') ?? `Flight ${id}`;
+  const name = flightName(flights, id);
 
   const showItsTime = () => {
     const period = current.detail;
@@ -70,7 +87,7 @@ export function Details({ current, onNotice }: { current: OpenDataset; onNotice:
       )}
       <div className="strip">
         <div className="strip-name">
-          <h2>{String(name)}</h2>
+          <h2>{name}</h2>
           <IconButton
             icon="close"
             label="Clear the selection"
@@ -149,6 +166,7 @@ export function Details({ current, onNotice }: { current: OpenDataset; onNotice:
           ))}
         </dl>
       </div>
+      <CardLabels current={current} flight={id} selection={selection} onPanel={onLabels} />
     </aside>
   );
 }

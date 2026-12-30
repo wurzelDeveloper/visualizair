@@ -72,13 +72,13 @@ def until(corners, metres: float) -> tuple:
 def found(load):
     """``found(rows, ...)``: movement, airport and runway of each row, and the whole result."""
 
-    def run(*flights):
+    def run(*flights, **options):
         # Two aircraft high above the sea, so that no end of the others is at the edge of the data.
         far = [
             track(key, -900, 9000, lat=lat, lon=lon, altitude=10_000, step=5)
             for key, lat, lon in (("ffff01", 54.6, 2.0), ("ffff02", 40.0, 20.0))
         ]
-        ds = load([row for rows in (*far, *flights) for row in rows], overwrite=True)
+        ds = load([row for rows in (*far, *flights) for row in rows], overwrite=True, **options)
         table = vz.attributes("airports.runways", ds).arrow.to_pylist()
         return [(row["movement"], row["airport"], row["runway"]) for row in table], table, ds
 
@@ -250,7 +250,8 @@ def test_airfields_without_known_runways_are_told(found, capsys):
 def test_filters_by_runway(found):
     """One row has to meet the whole condition: nobody who landed on 23 and took off from 33 has landed on 33."""
     both = flight("aa0001", 0, "EDDH", "23", *LANDING) + flight("aa0001", 700, "EDDH", "33", *TAKE_OFF)
-    _, _, ds = found(both, flight("aa0002", 1500, "EDDH", "33", *LANDING))
+    # It is on the ground for almost seven minutes, and would be two flights otherwise.
+    _, _, ds = found(both, flight("aa0002", 1500, "EDDH", "33", *LANDING), stop_s=0)
 
     def flights(condition):
         scope = vz.Scope(attributes={"airports.runways": condition})
