@@ -25,7 +25,7 @@ export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoo
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const latest = useRef(0);
-  /** Since the last look at a folder. Its answer must not take away what somebody is typing. */
+  /** Since the last look at a folder. Its answer must not take away what somebody types, or has marked to replace it. */
   const typed = useRef(false);
   const list = useRef<HTMLUListElement>(null);
 
@@ -78,6 +78,8 @@ export function FileChooser({ hint, wholeFolder, busy, mistake, onChange, onChoo
           spellCheck={false}
           autoComplete="off"
           value={path}
+          onFocus={() => (typed.current = true)}
+          onBlur={() => setPath((now) => now || (folder?.path ?? ''))}
           onChange={(event) => {
             typed.current = true;
             setPath(event.target.value);

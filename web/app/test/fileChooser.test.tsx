@@ -10,7 +10,8 @@ const listing = (path: string): FolderAnswer => ({
   ...{ path, parent: null, folders: [], files: [], truncated: false },
 });
 
-it('leaves what is being typed alone when a folder arrives', async () => {
+/** Shows the chooser. `answers` gives the folders that it has asked for, in this order. */
+async function choose() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const answers: ((answer: FolderAnswer) => void)[] = [];
   const files = vi.fn(() => new Promise<FolderAnswer>((resolve) => answers.push(resolve)));
@@ -26,7 +27,11 @@ it('leaves what is being typed alone when a folder arrives', async () => {
       </ServicesContext>,
     ),
   );
-  const input = place.querySelector('input')!;
+  return { place, files, answers, input: place.querySelector('input')! };
+}
+
+it('leaves what is being typed alone when a folder arrives', async () => {
+  const { place, files, answers, input } = await choose();
   await act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '/data');
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -38,4 +43,13 @@ it('leaves what is being typed alone when a folder arrives', async () => {
   expect(files).toHaveBeenLastCalledWith('/data');
   await act(async () => answers[1]!(listing('/mnt/data'))); // where a link leads
   expect(input.value).toBe('/mnt/data');
+});
+
+it('waits for somebody who is about to type, and names the folder if nothing comes', async () => {
+  const { answers, input } = await choose();
+  await act(() => input.focus());
+  await act(async () => answers[0]!(listing('/home')));
+  expect(input.value).toBe('');
+  await act(() => input.blur());
+  expect(input.value).toBe('/home');
 });
