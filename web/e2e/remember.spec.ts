@@ -24,12 +24,17 @@ interface Start {
   cwd?: string;
 }
 
+/** What a browser says about the connection for events, in the words of each of them. */
+const EVENTS = /\bws:\/\/\S+\/api\/events\b/;
+
 /** One user with several starts of the program. Each start has its own server, and a browser that knows nothing. */
 class Home {
   readonly settings = mkdtempSync(join(tmpdir(), 'visualizair-home-'));
   readonly last = join(this.settings, 'visualizair', 'last');
   private server: Running | null = null;
   private page: Page | null = null;
+  /** The open page has lost its server once. */
+  private isReplaced = false;
 
   constructor(
     private readonly browser: Browser,
@@ -39,14 +44,17 @@ class Home {
   /** Ends what ran before, and opens the page. */
   async start(start: Start, prepare?: (page: Page) => Promise<unknown>): Promise<ViewerPage> {
     await this.stop();
+    this.isReplaced = false;
     await this.serve(start);
     const context = await this.browser.newContext();
     this.page = await context.newPage();
     this.page.on('pageerror', (error) => this.problems.push(String(error)));
-    this.page.on(
-      'console',
-      (message) => message.type() === 'error' && void this.problems.push(message.text()),
-    );
+    this.page.on('console', (message) => {
+      // While the page waits for its next server, the browser reports each try to reach the events again. On Windows a
+      // refusal takes seconds, so that the report may come when the server has long been there.
+      if (this.isReplaced && EVENTS.test(message.text())) return;
+      if (message.type() === 'error') this.problems.push(message.text());
+    });
     await prepare?.(this.page);
     await this.page.goto(this.address);
     return new ViewerPage(this.page);
@@ -54,6 +62,7 @@ class Home {
 
   /** Another server for the page that is open. */
   async replace(start: Start): Promise<void> {
+    this.isReplaced = true;
     await this.server?.stop();
     await this.serve(start);
   }
@@ -369,6 +378,8 @@ test('does not mix up two recordings of the same name, in the same tab and in an
   await home.replace(start(0, port));
   await viewer.page.goto(home.address);
   await expect(search(viewer.page)).toHaveValue('tst');
+  // The page may still be loading points, and the server would have to say that their files are gone.
+  await home.stop();
   for (const folder of folders) remove(folder);
 });
 
