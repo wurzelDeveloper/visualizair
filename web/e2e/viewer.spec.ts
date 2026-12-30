@@ -631,6 +631,14 @@ test('shows a recording that was replaced, also while a filter changes', async (
     await viewer.loaded();
     const search = page.getByRole('searchbox', { name: 'Search flights' });
     await search.fill('acr1');
+    // As on a slow computer, where somebody goes on typing while the new files are loading.
+    const isLoading = new Promise<void>((resolve) => {
+      void page.route(/\/flights\.arrow$/, async (route) => {
+        resolve();
+        await page.waitForTimeout(1000);
+        await route.continue();
+      });
+    });
     // As the import does it: the new folder takes the place of the old one, also on Windows while somebody reads it.
     const work = join(folder, '.work');
     cpSync(join(WORK, 'datasets', 'evening'), join(work, 'new'), { recursive: true });
@@ -638,10 +646,12 @@ test('shows a recording that was replaced, also while a filter changes', async (
       'import sys; from pathlib import Path; from visualizair.publish import publish; ' +
       'publish(*map(Path, sys.argv[1:]), True)';
     execFileSync(PYTHON, ['-c', publish, join(work, 'new'), target, work], { stdio: 'inherit' });
-    for (const text of ['tst', 'low2', 'b738', '']) {
+    for (const text of ['tst', 'low2', 'b738']) {
       await search.fill(text);
       await page.waitForTimeout(300);
     }
+    await isLoading;
+    await search.fill('');
     await expect(viewer.count()).toHaveText('3 flights on the map');
     problems.length = 0; // the browser reports the refused requests for the old points
     await page.goto('about:blank'); // the page would still send what it wants to remember

@@ -87,6 +87,8 @@ export interface LastView {
   dataset: string | null;
   general: Record<string, unknown> | null;
   state: Record<string, unknown> | null;
+  /** Of the recording, as in its `DatasetDetail`. If its files are others by now, the server answers with 409. */
+  version?: string | null;
 }
 
 // ---------------------------------------------------------------- state
@@ -451,8 +453,11 @@ export interface ViewerApi {
   readonly attributes: AttributesApi;
   readonly aero: AeroApi;
   on<K extends keyof ViewerEvents>(event: K, listener: (value: ViewerEvents[K]) => void): () => void;
-  /** Sets the state of the dataset to its defaults, unless `state` brings some. */
-  openDataset(id: string, state?: Partial<ViewerState>): Promise<void>;
+  /**
+   * Sets the state of the dataset to its defaults, unless `state` brings some. A function is called when everything is
+   * loaded, so that it can bring what somebody has changed meanwhile.
+   */
+  openDataset(id: string, state?: Partial<ViewerState> | (() => Partial<ViewerState>)): Promise<void>;
   /**
    * Called instead of `openDataset` when the viewer itself wants to open a recording: for a result from a notebook, or
    * because the files of the open one have changed. So the page can bring the state in which it was left.

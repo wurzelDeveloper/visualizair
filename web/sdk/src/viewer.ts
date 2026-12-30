@@ -376,7 +376,10 @@ export class Viewer implements ViewerApi {
   // ---------------------------------------------------------------- dataset
 
   /** The old dataset stays on the map until the new one can replace it. A later call ends an earlier one silently. */
-  async openDataset(id: string, state: Partial<ViewerState> = {}): Promise<void> {
+  async openDataset(
+    id: string,
+    state: Partial<ViewerState> | (() => Partial<ViewerState>) = {},
+  ): Promise<void> {
     this.opening?.abort();
     const controller = new AbortController();
     this.opening = controller;
@@ -386,7 +389,8 @@ export class Viewer implements ViewerApi {
         this.api.dataset(id, signal),
         this.api.flights(id, signal),
       ]);
-      if (this.opening === controller) this.showDataset(detail, flights, state);
+      if (this.opening === controller)
+        this.showDataset(detail, flights, typeof state === 'function' ? state() : state);
     } catch (error) {
       if (this.opening === controller) throw error;
     } finally {
@@ -394,7 +398,7 @@ export class Viewer implements ViewerApi {
     }
   }
 
-  private openItself(id: string, state?: Partial<ViewerState>): Promise<void> {
+  private openItself(id: string, state?: () => Partial<ViewerState>): Promise<void> {
     return this.openWith ? this.openWith(id) : this.openDataset(id, state);
   }
 
@@ -581,7 +585,7 @@ export class Viewer implements ViewerApi {
       // The numbers of the flights may have changed, so nothing of the old files can be kept. `open` itself is another
       // object after every change of a filter.
       if (version !== detail.version && this.open?.detail === detail) {
-        await this.openItself(detail.id, this.store.get());
+        await this.openItself(detail.id, () => this.store.get());
       }
     } catch (error) {
       if (!this.destroyed) this.tell(error);

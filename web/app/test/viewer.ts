@@ -30,18 +30,23 @@ export function standInViewer(damaged?: string) {
       listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
       return () => void listeners.get(event)!.delete(listener);
     },
-    openDataset: vi.fn(async (id: string, wanted: Partial<ViewerState> = {}) => {
-      if (id === damaged) throw new Error(`${id} is damaged`);
-      close();
-      const detail = { id, title: id, ...files };
-      viewer.current = { detail } as OpenDataset;
-      const before = viewer.place;
-      viewer.place = 'recording';
-      const { state } = fitState(wanted, detail, { indexOf: () => 0 });
-      store.set({ ...datasetDefaults(detail as never, CAMERA), ...state, dataset: id });
-      emit('dataset', viewer.current);
-      if (before !== 'recording') emit('place', 'recording');
-    }),
+    openDataset: vi.fn(
+      async (id: string, wanted: Partial<ViewerState> | (() => Partial<ViewerState>) = {}) => {
+        if (id === damaged) throw new Error(`${id} is damaged`);
+        const asked = typeof wanted === 'function' ? wanted() : wanted;
+        close();
+        const detail = { id, title: id, ...files };
+        viewer.current = { detail } as OpenDataset;
+        const before = viewer.place;
+        viewer.place = 'recording';
+        const { state } = fitState(asked, detail, {
+          indexOf: () => 0,
+        });
+        store.set({ ...datasetDefaults(detail as never, CAMERA), ...state, dataset: id });
+        emit('dataset', viewer.current);
+        if (before !== 'recording') emit('place', 'recording');
+      },
+    ),
     exploreAirspace: vi.fn(({ altitude, camera }: Partial<ViewerState> = {}) => {
       const wasOpen = close();
       const before = viewer.place;

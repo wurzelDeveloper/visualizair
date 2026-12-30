@@ -157,7 +157,8 @@ export function usePlaces({ notify, inform, dismiss }: Notices): Places {
       const isElsewhere = isOpen && (await memory.isElsewhere());
       const before = viewer.current?.detail;
       if (isElsewhere || before?.id !== dataset) return go(dataset);
-      await viewer.openDataset(dataset, forNewFiles(viewer.store.get(), before));
+      // Somebody may go on typing while the new files are loading.
+      await viewer.openDataset(dataset, () => forNewFiles(viewer.store.get(), before));
       const now = viewer.current?.detail;
       // It has other times now, and may be in another place.
       if (now?.id === dataset && (now.start !== before.start || now.end !== before.end)) viewer.fitDataset();

@@ -206,14 +206,16 @@ export class Memory {
   /** Another place is open. */
   private enter(state: Readonly<ViewerState>, detail: DatasetDetail | null): void {
     // The last changes of the one before.
-    void this.write();
-    // Of this recording, before its files were replaced. The server does not take them any more, but they are shown.
+    this.collect();
+    // Of this recording, before its files were replaced: the server does not take them any more, but they are shown.
     const old = detail && this.unsent.get(detail.id);
-    const isUnsent = Boolean(old?.state) && old!.version !== detail!.version;
+    const isReplaced = Boolean(old) && old!.version !== detail!.version;
+    if (isReplaced) this.unsent.delete(detail!.id);
+    void this.write();
     this.isTouched = false;
     // Without an answer about what was open last, the page has opened the first one by name, and nobody has chosen that.
     const isChosen = this.run !== null || (this.open !== null && this.open.now.dataset !== state.dataset);
-    const open: Open = { detail, base: state, now: state, isOther: isUnsent };
+    const open: Open = { detail, base: state, now: state, isOther: isReplaced && old!.state !== null };
     this.open = open;
     // The viewer is not done yet: it puts the clock where it was.
     queueMicrotask(() => {
@@ -274,8 +276,11 @@ export class Memory {
         this.arrived(dataset, entry, general);
       } catch (error) {
         const status = error instanceof ApiError ? error.status : null;
+        // The files of the open recording were replaced. It opens anew in a moment, and then `enter` needs the entry.
+        const opensAnew = status === 409 && this.open?.detail?.id === dataset;
         // It will not be taken later either. Everything else is sent again with the next change.
-        if (status !== null && [404, 409, 413, 422].includes(status)) this.arrived(dataset, entry, null);
+        if (status !== null && [404, 409, 413, 422].includes(status) && !opensAnew)
+          this.arrived(dataset, entry, null);
         // Without a server, or without the recording, the page has said so in other words. A replaced one it opens anew.
         if ((status !== null && [0, 401, 403, 404, 409].includes(status)) || this.hasComplained) continue;
         this.hasComplained = true;

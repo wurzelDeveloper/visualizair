@@ -450,27 +450,36 @@ describe('the memory', () => {
   it('says to which files a view belongs, and sends it no more if they are others', async () => {
     const { store, viewer, last, look, complain, files, wait } = remember();
     await look('a');
-    last.save.mockRejectedValueOnce(new ApiError('It was replaced', 409));
+    const replaced = new ApiError('It was replaced', 409);
+    last.save.mockRejectedValueOnce(replaced);
     store.set({ filter: FILTER });
     await wait(2000);
     expect(last.save.mock.lastCall![0]).toMatchObject({ dataset: 'a', version: 'v1', state: {} });
     last.save.mockClear();
-    store.set({ theme: 'dark' });
-    await wait(2000);
-    expect(last.save.mock.calls).toEqual([
-      [{ dataset: 'a', general: expect.objectContaining({ theme: 'dark' }), state: null, version: 'v1' }],
-    ]);
-    expect(complain).not.toHaveBeenCalled();
-
-    // Imported again just after a change: what is shown then is kept, and nobody has to touch it for that.
-    last.save.mockRejectedValueOnce(new ApiError('It was replaced', 409));
-    store.set({ altitude: [1, null] });
+    // What is shown then is kept, and nobody has to touch it for that. The old one is not even tried.
     files.version = 'v2';
-    await viewer.openDataset('a', { filter: FILTER, altitude: [1, null] });
+    await viewer.openDataset('a', () => store.get());
     await wait(4000);
-    expect(last.save.mock.lastCall![0]).toMatchObject({
-      ...{ dataset: 'a', version: 'v2', state: { altitude: [1, null], filter: { text: 'DLH' } } },
-    });
+    expect(last.save.mock.calls.map(([{ version }]) => version)).toEqual(['v2']);
+    expect(last.save.mock.lastCall![0]).toMatchObject({ dataset: 'a', state: { filter: { text: 'DLH' } } });
+
+    // Nobody has changed anything: then what the server keeps stays.
+    last.save.mockClear();
+    files.version = 'v3';
+    await viewer.openDataset('a', () => store.get());
+    await wait(4000);
+    expect(last.save.mock.calls).toEqual([[{ dataset: 'a', general: null, state: null, version: 'v3' }]]);
+
+    // Another one is open by now, so nothing waits for it.
+    last.save.mockRejectedValueOnce(replaced);
+    store.set({ altitude: [1, null] });
+    await viewer.openDataset('b');
+    await wait(4000);
+    last.save.mockClear();
+    store.set({ altitude: [2, null] });
+    await wait(4000);
+    expect(last.save.mock.calls.map(([{ dataset }]) => dataset)).toEqual(['b']);
+    expect(complain).not.toHaveBeenCalled();
   });
 
   it('takes over what is the same for all recordings, without a mark', async () => {
@@ -702,6 +711,17 @@ describe('the page', () => {
     last.opened.mockResolvedValue({ ...NOTHING, run: 'run 2' });
     await act(async () => viewer.openWith!('a'));
     expect(store.get().filter.text).toBe('DLH');
+  });
+
+  it('keeps what somebody types while the new files are loading', async () => {
+    const { viewer, store } = await start(['a'], NOTHING, { a: filtered('a') });
+    const open = viewer.openDataset.getMockImplementation()!;
+    viewer.openDataset.mockImplementationOnce(async (id, state) => {
+      store.set({ filter: { ...FILTER, text: 'LATE' } });
+      await open(id, state);
+    });
+    await act(async () => viewer.openWith!('a'));
+    expect(store.get().filter.text).toBe('LATE');
   });
 
   it('shows all times again if the open recording gets more of them, but leaves a chosen window', async () => {
