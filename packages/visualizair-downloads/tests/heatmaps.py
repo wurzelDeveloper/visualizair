@@ -44,7 +44,7 @@ def half_hour(start: int, records: Iterable[tuple[float, bytes]], step: int = 10
         moment = (start + number * step) * 1000
         body.append(struct.pack("<IIIhh", MARKER, moment >> 32, moment & 0xFFFFFFFF, step * 1000, 0))
         body += slices[number]
-    return gzip.compress(b"".join(index + body), 1)
+    return gzip.compress(b"".join(index + body), 1, mtime=0)
 
 
 def eastwards(day: str, begin: str, minutes: int, aircraft: int = 3, step: int = 10):
