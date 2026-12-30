@@ -288,8 +288,11 @@ test('keeps the filters if they cannot be read once, and says so', async ({ home
       route.request().method() === 'GET' ? route.fulfill({ status: 503, body: '{}' }) : route.continue(),
     ),
   );
+  // The message goes after a few seconds, and on a busy computer all the points take longer to come.
+  await expect(viewer.page.getByText('filters and settings of last time could not be read')).toBeVisible({
+    timeout: 30_000,
+  });
   await viewer.loaded();
-  await expect(viewer.page.getByText('filters and settings of last time could not be read')).toBeVisible();
   await expect(viewer.count()).toHaveText('43 flights on the map');
   await viewer.page.waitForTimeout(2600);
   await leave(viewer.page);
