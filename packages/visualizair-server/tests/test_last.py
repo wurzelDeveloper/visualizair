@@ -155,8 +155,14 @@ def test_thousands_of_brackets(client):
         "5", "[" * 100_000 + "]" * 100_000
     )
     answer = client.put("/api/last", content=body, headers={"content-type": "application/json"})
-    assert answer.status_code in (400, 422) and isinstance(answer.json()["detail"], str)
-    assert opened(client) == NOTHING
+    if answer.status_code == 204:  # Python 3.14 takes as many as there is room for on the stack
+        assert client.get(f"/api/last/state?dataset={DAY}").status_code == 200
+        assert opened(client)["dataset"] == DAY
+    else:
+        assert answer.status_code in (400, 422) and isinstance(answer.json()["detail"], str)
+        assert opened(client) == NOTHING
+    assert put(client, state={"a": 1}).status_code == 204
+    assert client.get(f"/api/last/state?dataset={DAY}").json() == {"a": 1}
 
 
 def test_a_long_list_of_flights(client):

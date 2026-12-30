@@ -296,21 +296,22 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
 
     @api.get("/api/last", response_model=LastOpened)
     async def last_opened() -> Response:
-        def work() -> dict[str, Any]:
+        def work() -> Response:
             start = last.start()
             place = start.place
             if place == "airspace" and library.entries() and not _all_known(library.folders, start.folders):
                 place = None  # who names another folder wants to see what is in it
             found = library.at(start.dataset) if place == "recording" and start.dataset else None
-            return {"run": last.run, "place": place, "dataset": found and found.id, "general": start.general}
+            opened = {"run": last.run, "place": place, "dataset": found and found.id}
+            return _as_kept({**opened, "general": start.general})
 
-        return _as_kept(await anyio.to_thread.run_sync(work))
+        return await anyio.to_thread.run_sync(work)
 
     @api.get("/api/last/state", response_model=dict[str, Any] | None)
     async def last_state(dataset: str | None = None) -> Response:
         """How a recording was left, or without one the airspaces alone. Null if nothing is known."""
         path = None if dataset is None else entry(dataset).path
-        return _as_kept(await anyio.to_thread.run_sync(lambda: last.state(path)))
+        return await anyio.to_thread.run_sync(lambda: _as_kept(last.state(path)))
 
     @api.put("/api/last", status_code=204)
     async def keep_last(view: LastView) -> None:
@@ -361,7 +362,10 @@ def _all_known(folders: list[Path], known: tuple[str, ...]) -> bool:
 
 
 def _as_kept(content: Any) -> Response:
-    """``JSONResponse`` fails at half a character, which a page can send: it cuts texts between the two halves of an emoji."""
+    """``JSONResponse`` fails at half a character, which a page can send: it cuts texts between the two halves of an emoji.
+
+    To be called in the thread that has read the content: how deep brackets may be nested depends on the thread.
+    """
     return Response(json.dumps(content), media_type="application/json", headers={"cache-control": "no-store"})
 
 
