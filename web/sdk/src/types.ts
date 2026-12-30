@@ -87,6 +87,8 @@ export interface LastView {
   dataset: string | null;
   general: Record<string, unknown> | null;
   state: Record<string, unknown> | null;
+  /** Of the recording, as in its `DatasetDetail`. If its files are others by now, the server answers with 409. */
+  version?: string | null;
 }
 
 // ---------------------------------------------------------------- state

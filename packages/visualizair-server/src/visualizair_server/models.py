@@ -830,6 +830,9 @@ class LastView(Model):
     dataset: str | None = Field(description="null for the airspaces alone")
     general: dict[str, Any] | None = Field(description="the part of the view that every recording shares")
     state: dict[str, Any] | None = Field(description="the part that belongs to this recording")
+    version: str | None = Field(
+        None, max_length=100, description="that of the recording; if it has another one now, nothing is kept"
+    )
 
 
 class BasemapConfig(Model):

@@ -321,7 +321,11 @@ def create_api(settings: Settings, page: Page | None = None) -> FastAPI:
 
     @api.put("/api/last", status_code=204)
     async def keep_last(view: LastView) -> None:
-        path = None if view.dataset is None else entry(view.dataset).path
+        found = None if view.dataset is None else entry(view.dataset)
+        # A page outlives its server, and the next one may show another recording under this name.
+        if found and view.version is not None and view.version != found.version:
+            raise HTTPException(409, "The recording was replaced in the meantime")
+        path = found and found.path
         try:
             await anyio.to_thread.run_sync(lambda: last.save(path, library.folders, view.general, view.state))
         except OSError as error:

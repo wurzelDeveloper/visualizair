@@ -27,6 +27,9 @@ interface Start {
 /** What a browser says about the connection for events, in the words of each of them. */
 const EVENTS = /\bws:\/\/\S+\/api\/events\b/;
 
+/** And about points and views that were on their way when the server ended. The next one may refuse them, too. */
+const GONE = /^Failed to load resource: (net::ERR_|Could not connect|The network connection|.* 409\b)/;
+
 /** One user with several starts of the program. Each start has its own server, and a browser that knows nothing. */
 class Home {
   readonly settings = mkdtempSync(join(tmpdir(), 'visualizair-home-'));
@@ -52,7 +55,7 @@ class Home {
     this.page.on('console', (message) => {
       // While the page waits for its next server, the browser reports each try to reach the events again. On Windows a
       // refusal takes seconds, so that the report may come when the server has long been there.
-      if (this.isReplaced && EVENTS.test(message.text())) return;
+      if (this.isReplaced && (EVENTS.test(message.text()) || GONE.test(message.text()))) return;
       if (message.type() === 'error') this.problems.push(message.text());
     });
     await prepare?.(this.page);

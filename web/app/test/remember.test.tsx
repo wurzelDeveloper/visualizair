@@ -176,7 +176,7 @@ describe('the memory', () => {
     const look = async (dataset: string) => {
       await stand.viewer.openDataset(dataset);
       await vi.advanceTimersByTimeAsync(2000);
-      expect(last.save.mock.lastCall![0]).toEqual({ dataset, general: null, state: null });
+      expect(last.save.mock.lastCall![0]).toEqual({ dataset, general: null, state: null, version: 'v1' });
       last.save.mockClear();
     };
     return {
@@ -234,7 +234,7 @@ describe('the memory', () => {
     last.save.mockClear();
     viewer.exploreAirspace();
     await wait(2000);
-    expect(last.save.mock.calls).toEqual([[{ dataset: null, general: null, state: null }]]);
+    expect(last.save.mock.calls).toEqual([[{ dataset: null, general: null, state: null, version: null }]]);
   });
 
   it('keeps what was set before the first recording was open', async () => {
@@ -283,7 +283,7 @@ describe('the memory', () => {
     expect(last.save).not.toHaveBeenCalled();
     await viewer.openDataset('b');
     await wait(2000);
-    expect(last.save.mock.calls).toEqual([[{ dataset: 'b', general: null, state: null }]]);
+    expect(last.save.mock.calls).toEqual([[{ dataset: 'b', general: null, state: null, version: 'v1' }]]);
   });
 
   it('waits for the end of the playback', async () => {
@@ -391,7 +391,7 @@ describe('the memory', () => {
     store.set({ theme: 'dark' });
     await wait(2000);
     expect(last.save.mock.calls).toEqual([
-      [{ dataset: 'b', general: expect.objectContaining({ theme: 'dark' }), state: null }],
+      [{ dataset: 'b', general: expect.objectContaining({ theme: 'dark' }), state: null, version: 'v1' }],
     ]);
   });
 
@@ -427,6 +427,50 @@ describe('the memory', () => {
     await wait(10_000);
     dispatchEvent(new Event('pagehide'));
     expect(last.save).not.toHaveBeenCalled();
+  });
+
+  it('waits long for a slow server while something is shown, and without an answer trusts no old view', async () => {
+    const { last, memory, look, wait } = remember();
+    await look('a');
+    const slow = (ms: number) => () =>
+      new Promise<LastOpened>((resolve) => setTimeout(() => resolve({ ...NOTHING, run: 'run 2' }), ms));
+    last.opened.mockImplementationOnce(slow(5000));
+    const isElsewhere = memory.isElsewhere();
+    await wait(5000);
+    expect(await isElsewhere).toBe(true);
+    expect(memory.run).toBe('run 2');
+    last.opened.mockRejectedValue(new ApiError('No answer', 0));
+    expect(await memory.isElsewhere()).toBe(true);
+    // Whoever does not know the first one cannot say that it is the same.
+    last.opened.mockReset().mockResolvedValue(NOTHING);
+    expect(await memory.isElsewhere()).toBe(true);
+    expect(await memory.isElsewhere()).toBe(false);
+  });
+
+  it('says to which files a view belongs, and sends it no more if they are others', async () => {
+    const { store, viewer, last, look, complain, files, wait } = remember();
+    await look('a');
+    last.save.mockRejectedValueOnce(new ApiError('It was replaced', 409));
+    store.set({ filter: FILTER });
+    await wait(2000);
+    expect(last.save.mock.lastCall![0]).toMatchObject({ dataset: 'a', version: 'v1', state: {} });
+    last.save.mockClear();
+    store.set({ theme: 'dark' });
+    await wait(2000);
+    expect(last.save.mock.calls).toEqual([
+      [{ dataset: 'a', general: expect.objectContaining({ theme: 'dark' }), state: null, version: 'v1' }],
+    ]);
+    expect(complain).not.toHaveBeenCalled();
+
+    // Imported again just after a change: what is shown then is kept, and nobody has to touch it for that.
+    last.save.mockRejectedValueOnce(new ApiError('It was replaced', 409));
+    store.set({ altitude: [1, null] });
+    files.version = 'v2';
+    await viewer.openDataset('a', { filter: FILTER, altitude: [1, null] });
+    await wait(4000);
+    expect(last.save.mock.lastCall![0]).toMatchObject({
+      ...{ dataset: 'a', version: 'v2', state: { altitude: [1, null], filter: { text: 'DLH' } } },
+    });
   });
 
   it('takes over what is the same for all recordings, without a mark', async () => {

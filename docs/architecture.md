@@ -581,7 +581,8 @@ page says so at the next start.
 Each start of the server has a random number, `run` in `GET /api/last`, which the browser tab keeps with its view. After
 another start, which may show another folder with a recording of the same name, the view of the tab does not count, and
 the server says how that recording was left. A page that stays open while the server is replaced asks for the number
-when the files of its recording have changed.
+when the files of its recording have changed. What it sends in the meantime names the version of the files that it
+shows, and a server with other files under that name does not keep it.
 
 Without a recording, `viewer.place` is `airspace` instead of `recording`. The viewer then draws only aeronautical data
 and holds no flights, so this costs a recording nothing.

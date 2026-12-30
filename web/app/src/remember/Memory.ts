@@ -26,8 +26,10 @@ const MOST_WHILE_CLOSING = 60 * 1024;
 /** Such a list of flights is more than that. It is written soon, because it cannot be written at the end. */
 const LONG_LIST = 5000;
 const WRITE_LONG_MS = 300;
-/** The map does not wait longer for what was kept. */
+/** An empty map does not wait longer for what was kept. */
 const PATIENCE_MS = 2000;
+/** While another recording is still shown, there is time, and a guess would mix up the two. */
+const PATIENCE_LATER_MS = 10_000;
 
 export interface Kept {
   state: Partial<ViewerState>;
@@ -46,6 +48,9 @@ interface Open {
   isOther: boolean;
 }
 
+/** `version`: of the files to which the state belongs. The server takes it for no others. */
+type Entry = Pick<LastView, 'state' | 'version'>;
+
 /**
  * Keeps on the server what is shown, so that the next start goes on there. It sends only what somebody has changed since
  * the place was opened, because whoever only looks, perhaps with `--fresh` or after a failed request, must not lose what
@@ -63,7 +68,7 @@ export class Memory {
    * What the server does not have yet, by recording, and the last one was opened last. `state` null: only that it was
    * opened.
    */
-  private readonly unsent = new Map<string | null, Pick<LastView, 'state'>>();
+  private readonly unsent = new Map<string | null, Entry>();
   private unsentGeneral: LastView['general'] = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writing: Promise<void> = Promise.resolve();
@@ -148,12 +153,14 @@ export class Memory {
     };
   }
 
-  /** Whether another server has taken the place of the one that the page knew. If so, nothing of the old one goes to it. */
+  /**
+   * Whether another server has taken the place of the one that the page knew. If so, nothing of the old one goes to it.
+   * Without an answer it counts as another one: what the server keeps is right in both cases.
+   */
   async isElsewhere(): Promise<boolean> {
     const before = this.run;
-    const { run } = (await this.opened()) ?? { run: before };
-    this.run = run;
-    if (before === null || run === before) return false;
+    await this.opened();
+    if (before !== null && this.run === before) return false;
     clearTimeout(this.timer);
     this.timer = undefined;
     this.unsent.clear();
@@ -171,7 +178,7 @@ export class Memory {
 
   /** Undefined if there is no answer, which is not the same as an answer that nothing was kept. */
   private async ask<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
-    const signal = AbortSignal.timeout(PATIENCE_MS);
+    const signal = AbortSignal.timeout(this.viewer.place === null ? PATIENCE_MS : PATIENCE_LATER_MS);
     for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
       try {
         return await request(signal);
@@ -200,10 +207,13 @@ export class Memory {
   private enter(state: Readonly<ViewerState>, detail: DatasetDetail | null): void {
     // The last changes of the one before.
     void this.write();
+    // Of this recording, before its files were replaced. The server does not take them any more, but they are shown.
+    const old = detail && this.unsent.get(detail.id);
+    const isUnsent = Boolean(old?.state) && old!.version !== detail!.version;
     this.isTouched = false;
     // Without an answer about what was open last, the page has opened the first one by name, and nobody has chosen that.
     const isChosen = this.run !== null || (this.open !== null && this.open.now.dataset !== state.dataset);
-    const open: Open = { detail, base: state, now: state, isOther: false };
+    const open: Open = { detail, base: state, now: state, isOther: isUnsent };
     this.open = open;
     // The viewer is not done yet: it puts the clock where it was.
     queueMicrotask(() => {
@@ -234,9 +244,11 @@ export class Memory {
   }
 
   private put(dataset: string | null, state: LastView['state']): void {
+    const version = this.open?.detail?.version ?? null;
     const before = this.unsent.get(dataset);
     this.unsent.delete(dataset); // so that it becomes the last one
-    this.unsent.set(dataset, { state: state ?? before?.state ?? null });
+    const isSame = before?.version === version;
+    this.unsent.set(dataset, { state: state ?? (isSame ? before.state : null), version });
   }
 
   /** Writes now what is not written yet. Never rejects. */
@@ -258,25 +270,21 @@ export class Memory {
       if (unsent.get(dataset) !== entry) continue;
       const general = this.unsentGeneral;
       try {
-        await this.last.save({ dataset, general, state: entry.state });
+        await this.last.save({ dataset, general, ...entry });
         this.arrived(dataset, entry, general);
       } catch (error) {
         const status = error instanceof ApiError ? error.status : null;
         // It will not be taken later either. Everything else is sent again with the next change.
-        if (status !== null && [404, 413, 422].includes(status)) this.arrived(dataset, entry, null);
-        // Without a server, or without the recording, the page has said so in other words.
-        if ((status !== null && [0, 401, 403, 404].includes(status)) || this.hasComplained) continue;
+        if (status !== null && [404, 409, 413, 422].includes(status)) this.arrived(dataset, entry, null);
+        // Without a server, or without the recording, the page has said so in other words. A replaced one it opens anew.
+        if ((status !== null && [0, 401, 403, 404, 409].includes(status)) || this.hasComplained) continue;
         this.hasComplained = true;
         this.onProblem(error instanceof Error ? error.message : String(error));
       }
     }
   }
 
-  private arrived(
-    dataset: string | null,
-    entry: Pick<LastView, 'state'>,
-    general: LastView['general'],
-  ): void {
+  private arrived(dataset: string | null, entry: Entry, general: LastView['general']): void {
     if (this.unsent.get(dataset) === entry) this.unsent.delete(dataset);
     if (!general) return;
     if (this.unsentGeneral === general) this.unsentGeneral = null;
@@ -304,7 +312,7 @@ export class Memory {
     const general = this.unsentGeneral;
     let left = MOST_WHILE_CLOSING;
     for (const [dataset, entry] of [...this.unsent]) {
-      const last = { dataset, general, state: entry.state };
+      const last = { dataset, general, ...entry };
       const bytes = bytesOf(last);
       // More than that would be refused. What was written last then counts.
       if (bytes > left) continue;

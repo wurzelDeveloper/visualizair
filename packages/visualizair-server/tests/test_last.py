@@ -130,6 +130,20 @@ def test_views_are_found_through_a_link_also_those_of_older_versions(data, tmp_p
     assert views.load(link / "small day", "x") == {"a": 1} == views.load(data / "small day", "x")
 
 
+def test_a_view_of_other_files_is_not_kept(client, restarted, data, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    shutil.copytree(data / "small day", elsewhere / "small day")
+    other = restarted([elsewhere])
+    old, new = (each.get(f"/api/datasets/{DAY}").json()["version"] for each in (client, other))
+    late = {"dataset": DAY, "general": GENERAL, "state": STATE, "version": old}
+    # The page of the first server, which has ended.
+    answer = other.put("/api/last", json=late)
+    assert answer.status_code == 409 and "replaced" in answer.json()["detail"]
+    assert opened(other) == NOTHING and other.get(f"/api/last/state?dataset={DAY}").json() is None
+    assert other.put("/api/last", json=late | {"version": new}).status_code == 204
+    assert other.get(f"/api/last/state?dataset={DAY}").json() == STATE
+
+
 def test_mistakes_in_a_request(client):
     assert put(client, "none").status_code == 404
     assert client.get("/api/last/state?dataset=none").status_code == 404
