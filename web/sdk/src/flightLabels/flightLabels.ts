@@ -83,7 +83,10 @@ export class FlightLabels implements FlightLabelsApi, AttributesSource {
   private clock = 0;
   private lastWrite = 0;
   private sending: number | null = null;
-  /** Versions that came from own labels. Their events say nothing new. */
+  /**
+   * Versions that came from own labels. The event of each says nothing new, and it comes once. After that, the same version
+   * is news: it comes back when somebody puts an older file in the place of a newer one, and the system keeps its times.
+   */
   private readonly own = new Set<string>();
   /** What came while an own label was on its way: perhaps it is about that one. */
   private postponed: Event[] = [];
@@ -182,10 +185,11 @@ export class FlightLabels implements FlightLabelsApi, AttributesSource {
   /** A set as it is after a change of the page. */
   private take(info: LabelSetInfo): LabelSetInfo {
     this.clock += 1;
-    this.own.add(info.version);
     const { answer } = this.now;
     if (!answer) return info;
     const before = answer.sets.find(({ name }) => name === info.name);
+    // Otherwise the event was here first, or there is none: that of a new set has another version.
+    if (before && before.version !== info.version) this.own.add(info.version);
     // The rows stay as they are.
     for (const table of this.tablesOf(info.name))
       if (table.version === before?.version) table.version = info.version;
@@ -259,7 +263,7 @@ export class FlightLabels implements FlightLabelsApi, AttributesSource {
   }
 
   private heed({ set, columns, version }: Event): void {
-    if (this.own.has(version)) return;
+    if (this.own.delete(version)) return;
     const before = this.now.answer?.sets.find(({ name }) => name === set)?.version;
     for (const [name, table] of this.tables) {
       const part = labelsPart(name)!;
@@ -302,6 +306,7 @@ export class FlightLabels implements FlightLabelsApi, AttributesSource {
 
   /** The connection was lost, so nobody knows what was missed. */
   reconnected(): void {
+    this.own.clear(); // their events may be among what was missed
     for (const name of this.tables.keys()) this.outdated.add(name);
     this.readSoon();
     for (const { id, state, isLost } of this.now.writes) if (state === 'failed' && isLost) this.again(id);

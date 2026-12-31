@@ -726,7 +726,6 @@ def test_a_folder_that_cannot_be_read_does_not_look_empty(rules, ds, tmp_path, m
     assert rules.version != version or rules.version == LabelSet(rules.folder).version
 
 
-@needs_rights
 def test_an_open_file_with_other_times_than_its_name_is_not_taken_for_a_changed_one(rules, ds, monkeypatch):
     """As on Windows. Then nothing would be read only once, and two programs would never agree on the version."""
     flights = [flight for (flight,) in ds.sql("SELECT flight_id FROM flights ORDER BY 1 LIMIT 2").fetchall()]
@@ -744,6 +743,7 @@ def test_an_open_file_with_other_times_than_its_name_is_not_taken_for_a_changed_
     assert rules.refresh() and rules.version == others.version and not rules.refresh()
 
 
+@needs_rights
 def test_a_file_that_can_be_read_again_is_read_again(rules):
     file = rules.folder / "people" / "lt.aaaaaa.jsonl"
     with closed(file):

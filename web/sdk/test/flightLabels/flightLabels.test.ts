@@ -293,6 +293,24 @@ describe('labels of others', () => {
     expect(api.labelTable).toHaveBeenCalledTimes(2);
   });
 
+  it('are gone when an older file takes the place of a newer one, although the page knows that version', async () => {
+    const { labels, server, values, give } = await ready();
+    const event = (version: string) => labels.receive({ set: 'eddh', columns: null, version });
+    give(20, 'vfr');
+    await settle();
+    event('own1');
+    const older = { answer: server.answer, rows: { ...server.rows } };
+    give(40, 'ifr');
+    await settle();
+    event('own2');
+    await settle(5000);
+    expect(values('rules')).toEqual({ 10: 'vfr', 20: 'vfr', 30: 'ifr', 40: 'ifr' });
+    Object.assign(server, older);
+    event('own1');
+    await settle(1000);
+    expect(values('rules')).toEqual({ 10: 'vfr', 20: 'vfr', 30: 'ifr' });
+  });
+
   it('wait until it is known whether an event is about the own label', async () => {
     const { labels, server, give, api } = await ready();
     let release = () => undefined as void;

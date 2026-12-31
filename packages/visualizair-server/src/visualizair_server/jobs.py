@@ -85,6 +85,10 @@ class Job:
     def answer(self) -> models.Job:
         return models.Job(**{name: getattr(self, name) for name in models.Job.model_fields})
 
+    def succeed(self, result: str | None = None) -> None:
+        """All at once, because somebody may ask while the server still tidies up."""
+        self.state, self.progress, self.text, self.result = "done", 1.0, "", result
+
     def fail(self, message: str, detail: str | None = None) -> None:
         self.state, self.error = "failed", models.JobError(message=message, detail=detail)
 
@@ -177,7 +181,7 @@ class Jobs:
             return same
         job = Job(question.kind, title, id)
         if stored:
-            job.state, job.progress, job.result = "done", 1.0, id
+            job.succeed(id)
             self._remember(job)
         else:
             self.start(job, lambda: self._calculate(job, question))
@@ -239,7 +243,7 @@ class Jobs:
                         # Somebody has labelled meanwhile. The result is right, but not the one that has this name.
                         id = await asyncio.to_thread(self._results.name_anew, work)
                     await asyncio.to_thread(self._results.publish, work, id)
-                    job.state, job.result = "done", id
+                    job.succeed(id)
                 self.note(job, question.name, outcome)
             finally:
                 self._workers.give_back(worker)
@@ -289,7 +293,7 @@ class Jobs:
                 new = await asyncio.to_thread(self._library.at, target)
                 if new is None:
                     raise Refused(500, f"{target} was imported, but cannot be shown. The terminal says why.")
-                job.state, job.result = "done", new.id
+                job.succeed(new.id)
             self.note(job, job.title, outcome)
 
     async def inspect(
@@ -321,7 +325,7 @@ class Jobs:
                     self._workers.give_back(worker)
                 self.note(job, job.title, outcome)
                 if outcome.kind == "done":
-                    job.state = "done"
+                    job.succeed()
                     found.append(outcome.answer)
 
         job.task = asyncio.create_task(self._finish(job, look))
@@ -375,8 +379,6 @@ class Jobs:
         except Exception as error:
             traceback.print_exc()
             job.fail(f"The server made a mistake ({type(error).__name__}). Its terminal shows the details.")
-        if job.state == "done":
-            job.progress, job.text = 1.0, ""
         self._tell(job)
 
     async def run(

@@ -1,6 +1,7 @@
 """Attributes of flights: calculated once for the whole recording, stored like the result of an analysis."""
 
 import shutil
+import threading
 from dataclasses import replace
 
 import pyarrow as pa
@@ -82,6 +83,24 @@ def test_a_table_is_stored_and_found_again(shared):
     }
     again = ask(shared, "events.halves")
     assert (again["state"], again["result"]) == ("done", first["result"]) and again["id"] != first["id"]
+
+
+def test_a_job_is_done_as_a_whole_also_while_the_server_still_tidies_up(own, monkeypatch):
+    asked, answered = threading.Event(), threading.Event()
+    discard = own.results.discard
+
+    def slow(work):
+        asked.set()
+        answered.wait(20)
+        discard(work)
+
+    monkeypatch.setattr(own.results, "discard", slow)
+    with serve(own) as client:
+        job = ask(client, "events.halves")
+        assert asked.wait(20)
+        now = client.get(f"/api/jobs/{job['id']}").json()
+        answered.set()
+        assert (now["state"], now["progress"], now["text"]) == ("done", 1, "") and now["result"]
 
 
 def test_the_page_gets_all_rows(shared):

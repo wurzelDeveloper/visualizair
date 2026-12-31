@@ -177,7 +177,7 @@ class Exports:
                 if outcome.kind == "done":
                     file = Path(outcome.answer)
                     id = await asyncio.to_thread(self._files.publish, file, f"{name}.zip")
-                    job.state, job.progress, job.result = "done", 1.0, id
+                    job.succeed(id)
                 self._jobs.note(job, job.title, outcome)
             except OSError as error:
                 if is_disk_full(error):

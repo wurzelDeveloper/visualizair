@@ -545,6 +545,31 @@ def test_open_pages_hear_of_labels(client, rules, folder):
     assert rows(table(client))[0]["agreement"] == "differ"
 
 
+@pytest.fixture
+def times_of_windows(monkeypatch):
+    """There a copy keeps the time of the last change, and nothing else tells it from the file that it replaces."""
+    monkeypatch.setattr(files, "facts_of", lambda found: (found.st_size, found.st_mtime_ns, 0))
+
+
+def test_an_older_file_with_its_old_times_is_news(times_of_windows, client, rules, folder):
+    first, second = flights_of(client)[:2]
+    with client.websocket_connect(f"ws://{HOST}/api/events") as page:
+        older = label(client, first, "vfr")["version"]
+        (file,) = (folder / "rules" / "people").iterdir()
+        content, times = file.read_bytes(), file.stat()
+        newer = label(client, second, "ifr")["version"]
+        assert len(rows(table(client))) == 2
+        copy = file.with_suffix(".copy")
+        copy.write_bytes(content)
+        os.utime(copy, ns=(times.st_atime_ns, times.st_mtime_ns))
+        os.replace(copy, file)
+        told = [page.receive_json()["version"] for _ in range(3)]
+    assert told == [older, newer, older] and older != newer
+    assert [row["value"] for row in rows(table(client))] == ["vfr"]
+    (problem,) = ask(client, "GET", "/api/labels")["sets"][0]["problems"]
+    assert "1 line that was here before is missing" in problem
+
+
 # --- When something goes wrong ----------------------------------------------------------------------------------
 
 

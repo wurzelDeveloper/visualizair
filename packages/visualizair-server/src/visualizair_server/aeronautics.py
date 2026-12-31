@@ -156,7 +156,7 @@ class Aeronautics:
                 problems.append(f"Loaded: {', '.join(loaded)}.")
             job.fail(" ".join(problems), "\n\n".join(filter(None, details)) or None)
         else:
-            job.state = "done"
+            job.succeed(job.result)
 
     async def _give_back(self, worker: Worker) -> None:
         """The process is not used again, because it may have a lot of memory."""
@@ -212,7 +212,7 @@ class Aeronautics:
                 await self._give_back(worker)
             if outcome.kind == "done":
                 await self.look()
-                job.state, job.result = "done", outcome.answer
+                job.succeed(outcome.answer)
             self._jobs.note(job, job.title, outcome)
 
     async def _files(self, request: models.AeroInspectRequest) -> list[str]:
