@@ -10,6 +10,7 @@ import sys
 import textwrap
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import conftest
 import pyarrow as pa
@@ -726,6 +727,23 @@ def test_a_folder_that_cannot_be_read_does_not_look_empty(rules, ds, tmp_path, m
 
 
 @needs_rights
+def test_an_open_file_with_other_times_than_its_name_is_not_taken_for_a_changed_one(rules, ds, monkeypatch):
+    """As on Windows. Then nothing would be read only once, and two programs would never agree on the version."""
+    flights = [flight for (flight,) in ds.sql("SELECT flight_id FROM flights ORDER BY 1 LIMIT 2").fetchall()]
+    rules.set(ds, flights[0], "rules", "vfr", by="lt")
+    real = os.fstat
+
+    def other_times(opened):
+        facts = real(opened)
+        return SimpleNamespace(st_size=facts.st_size, st_mode=facts.st_mode, st_mtime_ns=1, st_ctime_ns=1)
+
+    monkeypatch.setattr(os, "fstat", other_times)
+    others = LabelSet(rules.folder)
+    assert others.version == rules.version and not others.refresh()
+    others.set(ds, flights[1], "rules", "ifr", by="ab")
+    assert rules.refresh() and rules.version == others.version and not rules.refresh()
+
+
 def test_a_file_that_can_be_read_again_is_read_again(rules):
     file = rules.folder / "people" / "lt.aaaaaa.jsonl"
     with closed(file):

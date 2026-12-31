@@ -240,7 +240,7 @@ class LabelSet:
                 continue
             self._unreadable.pop(name, None)
             try:
-                content, stats[name] = files.read_file(self.folder / files.PEOPLE / name)
+                content = files.read_file(self.folder / files.PEOPLE / name, stats[name][0])
             except OSError as error:
                 self._unreadable[name] = error.strerror or str(error)
                 starts_over = self._files.pop(name, None) is not None or starts_over

@@ -44,7 +44,7 @@ const test = base.extend<{ office: Office }>({
     let server = await run();
     port = new URL(server.address).port;
     let running = true;
-    const folder = join(settings, 'visualizair', process.platform === 'win32' ? 'data/labels' : 'labels');
+    const folder = join(settings, 'visualizair/labels');
     await use({
       folder,
       replace() {
@@ -98,6 +98,10 @@ async function newPage(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   return context.newPage();
 }
+
+/** Windows moves no folder while the server reads a file in it. */
+const move = (from: string, to: string) =>
+  expect(() => renameSync(from, to)).toPass({ intervals: [50], timeout: 10_000 });
 
 const card = (page: Page) => page.getByRole('region', { name: 'Labels', exact: true });
 const value = (page: Page, name: string) => card(page).getByRole('button', { name, exact: true });
@@ -433,10 +437,10 @@ test('says that the folder of the set is gone, and goes on when it is back', asy
   await viewer.tab('Labels');
   const [name] = readdirSync(office.folder);
   const away = join(office.folder, '..', 'away');
-  renameSync(join(office.folder, name!), away);
+  await move(join(office.folder, name!), away);
   await expect(page.getByText('The folder of the set “Rules at day” is no longer there')).toBeVisible();
   await expect(card(page)).toHaveCount(0);
-  renameSync(away, join(office.folder, name!));
+  await move(away, join(office.folder, name!));
   await expect(page.getByRole('button', { name: '1 labelled' })).toBeVisible();
   await expect(value(page, 'VFR')).toHaveAttribute('aria-pressed', 'true');
 });

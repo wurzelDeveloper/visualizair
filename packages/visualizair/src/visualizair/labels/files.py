@@ -63,7 +63,7 @@ def read_about(folder: Path) -> About:
     try:
         if file.stat().st_size > _MAX_ABOUT:
             raise ValueError("it is too large")
-        found = json.loads(read_file(file)[0])
+        found = json.loads(read_file(file, _MAX_ABOUT))
         if not isinstance(found, dict) or found.get("format") != FORMAT:
             raise ValueError("it is something else")
         version = found.get("version")
@@ -227,16 +227,16 @@ class PersonFile:
             return None
 
 
-def read_file(file: Path) -> tuple[bytes, Facts]:
-    """The content, and size and times that belong to it. Only of a real file: a pipe with such a name would never end."""
+def read_file(file: Path, size: int) -> bytes:
+    """The content up to ``size``, which ``stats_of`` has given. What comes after it belongs to the next time. The times of
+    the open file are no use: Windows gives others for it than for its name. Only of a real file: a pipe with such a name
+    would never end."""
 
-    def read() -> tuple[bytes, Facts]:
+    def read() -> bytes:
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | _AT_ONCE
         with open(os.open(file, flags), "rb") as stream:
-            facts = os.fstat(stream.fileno())
-            _check_file(facts)
-            content = stream.read(facts.st_size)  # what comes after it belongs to the next time
-        return content, facts_of(facts)
+            _check_file(os.fstat(stream.fileno()))
+            return stream.read(size)
 
     return patient.patiently(read)
 
