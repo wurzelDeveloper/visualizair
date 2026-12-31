@@ -21,7 +21,7 @@ jobs:
   python:
     name: Python ${{ matrix.python }}, ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 45
+    timeout-minutes: 75 # macOS takes three times as long as Linux: about 45
     strategy:
       fail-fast: false
       matrix:
