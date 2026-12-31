@@ -101,7 +101,8 @@ them with each recording and writes them into pictures and exports.
 |---|---|
 | [Getting started](docs/getting-started.md) | from nothing to the example day, then your own files |
 | [Guide to the page](docs/guide.md) | filters, playback, 3D, analyses, pictures, export |
-| [Label flights](docs/labels.md) | your own columns, checking each other, gold sets for machine learning |
+| [Label flights](docs/labels.md) | your own columns, checking each other, gold sets for machine learning, a labelling project step by step |
+| [How labels are stored](docs/label-files.md) | every file and field of a label set and a gold set, reading them without the program, backups, messages |
 | [Download flights](docs/downloads.md) | from adsb.lol and OpenSky: which source for what, keys, terms |
 | [Docker](docs/docker.md) | folders, ports, safety, Podman, Compose |
 | [Airspaces and procedures](docs/airspaces.md) | where they come from, what their heights mean, and how to draw your own |

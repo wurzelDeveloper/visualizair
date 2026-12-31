@@ -361,7 +361,8 @@ The page gives an export two threads, because with eight, playback seemed to los
 ### Labels
 
 What people say about flights lies beside the recordings, because it has to outlast them: a new import numbers the
-flights anew, and the same flight can be in several recordings. [Label flights](labels.md) is the guide for users.
+flights anew, and the same flight can be in several recordings. [Label flights](labels.md) is the guide for users, and
+[How labels are stored](label-files.md) is the reference of the format, with every kind of line and every field.
 
 ```text
 labels/north-germany/
@@ -1218,7 +1219,7 @@ imports `app`, so plugins do not depend on the page.
 | Inferred arrivals and departures in other regions, and at airfields with poor reception. Between small airfields a few kilometres apart, 5 to 8 % of them seem to be at the wrong one | They stay a list of their own; the thresholds stand together at the top of the plugin |
 | Charts of plugins that calculate their own columns (`pivot`, `fold`): wrong names there give an empty chart | The page says that there is nothing to draw |
 | Whether flights are split correctly. No source gives a true answer to compare with, also not for the cut at a stop on the ground | Thresholds are options; the split rule is stored with the data |
-| Labels on Windows and macOS, in Safari, with a touch screen or a screen reader, on real cloud and network drives, after a full disk or a loss of power, and in a team. Merging with Git was tried once, on Linux | Each person works on a copy of the set, and the copies are merged |
+| Labels in the hands of a person on Windows and macOS, where only the automatic tests have run, in Safari, with a touch screen or a screen reader, on real cloud and network drives, after a full disk or a loss of power, and in a team. Merging with Git was tried once, on Linux | Each person works on a copy of the set, and the copies are merged |
 | Units in files that were smoothed or resampled, where the 25 ft steps are gone | The import asks |
 | Docker Desktop, and folders of the computer in it. The commands ran with Podman on Linux; with Docker itself, GitHub builds the image and starts it, on x86 and arm64 | Recommend `pip` for large imports |
 | Exports in Excel, R and QGIS. DuckDB, Arrow and shapely read them in tests, `traffic` was tried by hand | Repair the format; the tables are plain Parquet and CSV |

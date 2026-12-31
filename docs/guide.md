@@ -140,7 +140,9 @@ Filters of your own, such as "was in a holding", come from
 In the tab **Labels** you can write down what is in no data, such as the flight rules or what a flight was for. You
 define the columns yourself, others can check your labels, and all of them become filters, colours and columns of an
 export. **L** goes to the labels of the selected flight and back. [Label flights](labels.md) explains it from the first
-label to a data set for machine learning.
+label to a data set for machine learning, with [a plan for several
+people](labels.md#a-labelling-project-from-start-to-finish), and [How labels are stored](label-files.md) describes the
+files.
 
 ## 3D
 
